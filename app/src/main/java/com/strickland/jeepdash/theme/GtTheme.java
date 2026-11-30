@@ -298,6 +298,7 @@ public final class GtTheme implements Theme {
             if (s.nextLook != null) x = button(c, "switch", x, top, s.nextLook, false) - 8;
             x = button(c, "menu", x, top, "SETUP", false) - 8;
             x = button(c, "logs", x, top, "LOGS", false) - 8;
+            if (s.status == LinkService.Status.LIVE) x = button(c, "mark", x, top, "MARK", false) - 8;
             if (s.canEdit) x = button(c, "edit", x, top, "EDIT", false) - 8;
             if (s.music) button(c, "music", x, top, "\u266A MUSIC", s.musicOpen);
         }

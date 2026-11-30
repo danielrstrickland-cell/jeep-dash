@@ -34,7 +34,7 @@ public final class Catalog {
         add(new Param("map_v", "MAP sensor", "V", new int[]{0x17}, (a, b) -> a * VOLT,
                 null, null, 0, 5, 2));
         add(new Param("spark", "Timing", "°", new int[]{0x2f}, (a, b) -> signed(a) * 0.5,
-                0x0e, (a, b) -> a / 2.0 - 64, -10, 40, 2));
+                0x0e, (a, b) -> a / 2.0 - 64, -10, 40, 3));
         add(new Param("speed", "Speed", "mph", new int[]{0x0c, 0x0d}, (a, b) -> (a * 256 + b) / 64.0,
                 0x0d, (a, b) -> a * 0.621371, 0, 110, 3));
         add(new Param("iat", "Intake air", "°F", new int[]{0x1e}, (a, b) -> cToF(a - 64),
@@ -42,7 +42,7 @@ public final class Catalog {
         add(new Param("throttle", "Throttle", "%", new int[]{0x12}, (a, b) -> a * 100 / 255.0,
                 0x11, (a, b) -> a * 100 / 255.0, 0, 100, 3));
         add(new Param("map_kpa", "Manifold", "kPa", new int[]{0x18}, (a, b) -> a * KPA,
-                0x0b, (a, b) -> a, 0, 105, 2));
+                0x0b, (a, b) -> a, 0, 105, 3));
         add(new Param("batt_v", "Battery", "V", new int[]{0x0f}, (a, b) -> a * 0.0625,
                 null, null, 10, 16, 1));
         add(new Param("charge_v", "Charge target", "V", new int[]{0x3a}, (a, b) -> a * 0.0625,

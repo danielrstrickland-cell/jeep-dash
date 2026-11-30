@@ -180,4 +180,32 @@ public class PollSchedulerTest {
         T.ok(!s.hasJeepLineValues(), "a tablet-only screen asks the Jeep for nothing");
         T.ok(s.next(now).param == null, "no read");
     }
+
+    public static void everyValueListedKeepsTheQuickOnesFast() {
+        java.util.List<Param> all = new java.util.ArrayList<>();
+        for (Param p : Catalog.all()) if (!p.tablet && p.sciIds != null) all.add(p);
+        java.util.List<Param> cycle = PollScheduler.weighted(all);
+        T.ok(all.size() > 20, "the Jeep has many values: " + all.size());
+        for (String id : new String[]{"rpm", "speed", "throttle", "spark", "map_kpa"}) {
+            int last = -1, worst = 0, first = -1;
+            for (int i = 0; i < cycle.size(); i++)
+                if (cycle.get(i).id.equals(id)) {
+                    if (first < 0) first = i;
+                    if (last >= 0) worst = Math.max(worst, i - last);
+                    last = i;
+                }
+            worst = Math.max(worst, cycle.size() - last + first);       // round to the next cycle
+            T.ok(worst <= PollScheduler.SLOW_BETWEEN + 5 + 1, id + " read again within a dozen reads: " + worst);
+        }
+        for (Param p : all) T.ok(cycle.contains(p), p.id + " still read");
+    }
+
+    public static void aShortListIsWeightedAsBefore() {
+        java.util.List<Param> few = java.util.Arrays.asList(Catalog.byId("rpm"), Catalog.byId("coolant"), Catalog.byId("spark"));
+        java.util.List<Param> cycle = PollScheduler.weighted(few);
+        int rpm = 0, coolant = 0;
+        for (Param p : cycle) { if (p.id.equals("rpm")) rpm++; if (p.id.equals("coolant")) coolant++; }
+        T.eq(3, rpm, "three of rpm");
+        T.eq(1, coolant, "one of coolant");
+    }
 }

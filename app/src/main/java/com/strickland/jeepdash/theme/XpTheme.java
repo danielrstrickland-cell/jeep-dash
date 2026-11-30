@@ -514,12 +514,14 @@ public final class XpTheme implements Theme {
             button(c, "snap", x + bw + 6, by, bw, bh, s.snap ? "Snap to grid: on" : "Snap to grid: off", pal.task, pal.taskEdge, false);
             button(c, "done", x + 2 * (bw + 6), by, bw, bh, "Done", pal.doneFill, pal.doneEdge, true);
         } else {
-            int n = s.canEdit ? 4 : 3;
+            boolean mark = s.status == LinkService.Status.LIVE;
+            int n = (s.canEdit ? 4 : 3) + (mark ? 1 : 0);
             float bw = Math.min(170, (room - 6 * (n - 1)) / n);
             button(c, "tab:gauges", x, by, bw, bh, "Gauges", "gauges".equals(s.tab) ? pal.taskOn : pal.task, pal.taskEdge, false);
             button(c, "tab:viz", x + bw + 6, by, bw, bh, "Visualizer", "viz".equals(s.tab) ? pal.taskOn : pal.task, pal.taskEdge, false);
             button(c, "logs", x + 2 * (bw + 6), by, bw, bh, "Drive log", pal.task, pal.taskEdge, false);
             if (s.canEdit) button(c, "edit", x + 3 * (bw + 6), by, bw, bh, "Edit gauges", pal.task, pal.taskEdge, false);
+            if (mark) button(c, "mark", x + (n - 1) * (bw + 6), by, bw, bh, "Mark", pal.task, pal.taskEdge, false);
         }
 
         // a balloon above the tray when there is something to tell the driver (a learning alert when nothing else)

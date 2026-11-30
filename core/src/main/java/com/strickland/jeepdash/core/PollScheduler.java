@@ -116,14 +116,30 @@ public final class PollScheduler {
         queue.clear();
     }
 
-    /** Spreads reads by weight: weight 3 appears three times per cycle for every once of weight 1. */
-    private static List<Param> weighted(List<Param> ps) {
+    /** A cycle longer than this (Record everything) has its quick values read between every few others. */
+    static final int LONG_CYCLE = 30, SLOW_BETWEEN = 6;
+
+    /**
+     * Spreads reads by weight: weight 3 appears three times per cycle for every once of weight 1. A long
+     * cycle instead reads the quick values (weight 3: rpm, speed, throttle, timing, manifold) again after
+     * every SLOW_BETWEEN other reads, so they stay fast with every value on the list.
+     */
+    static List<Param> weighted(List<Param> ps) {
         int max = 0;
         for (Param p : ps) max = Math.max(max, p.weight);
         List<Param> cycle = new ArrayList<>();
         for (int round = 0; round < max; round++)
             for (Param p : ps) if (round < p.weight) cycle.add(p);
-        return cycle;
+        if (cycle.size() <= LONG_CYCLE || max < 3) return cycle;
+        List<Param> quick = new ArrayList<>(), slow = new ArrayList<>();
+        for (Param p : ps) (p.weight >= 3 ? quick : slow).add(p);
+        if (quick.isEmpty() || slow.isEmpty()) return cycle;
+        List<Param> spread = new ArrayList<>(quick);
+        for (int i = 0; i < slow.size(); i++) {
+            spread.add(slow.get(i));
+            if ((i + 1) % SLOW_BETWEEN == 0 && i + 1 < slow.size()) spread.addAll(quick);
+        }
+        return spread;
     }
 
     /**

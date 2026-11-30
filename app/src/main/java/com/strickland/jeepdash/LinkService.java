@@ -1367,8 +1367,42 @@ public class LinkService extends Service {
         }
     }
 
+    private long engineRanMs;           // the last time engine speed was over STALL_FROM_RPM (stall watch)
+    private boolean stallCaught;        // the stall since then already has its capture
+    static final double STALL_FROM_RPM = 400, STALL_TO_RPM = 200;
+    static final long STALL_WITHIN_MS = 3000;
+
+    /**
+     * The driver's Mark button: keeps 30 s before and after now, sampled ten times a second, as a log of its
+     * own. False when a capture is already running (that one covers this moment too).
+     */
+    public boolean mark() {
+        RollingCapture m = misfire;
+        boolean started = m != null && m.trigger(now(), "mark");
+        note("-- marked by the driver" + (started ? "" : " (inside a capture already running)"));
+        return started || (m != null && m.pending());
+    }
+
+    /** Ticker thread: the engine stopped by itself (it was running a moment ago, the link still answers): capture it. */
+    private void watchForStall() {
+        Long at = values.timeOf("rpm");
+        if (at == null || status != Status.LIVE) return;
+        long t = now();
+        Double rpm = values.get("rpm", t);
+        if (rpm == null) return;
+        if (rpm >= STALL_FROM_RPM) {
+            engineRanMs = at;
+            stallCaught = false;
+        } else if (rpm < STALL_TO_RPM && !stallCaught && engineRanMs > 0 && at - engineRanMs <= STALL_WITHIN_MS) {
+            stallCaught = true;
+            RollingCapture m = misfire;
+            if (m != null && m.trigger(t, "engine-stopped")) note("-- engine stopped: capture kept (30 s either side)");
+        }
+    }
+
     /** Ticker thread: feeds the misfire buffer while the link is up; a capture cut short by a lost link is saved as it is. */
     private void sampleMisfire() {
+        watchForStall();
         RollingCapture m = misfire;
         if (m == null) return;
         if (status == Status.LIVE && runner != null) saveMisfire(m.sample(now(), values));
@@ -1379,6 +1413,13 @@ public class LinkService extends Service {
 
     /** Writes a finished capture to misfire-yyyyMMdd-HHmmss-P0303.csv in the app's own storage folder. */
     private void saveMisfire(RollingCapture.Capture c) {
+        if (c != null && !"".equals(c.reason)) {
+            // next to the drive logs, so it is in the Drive logs list to share; the app's own folder as before too
+            String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
+            android.net.Uri u = DriveLogStore.saveText(this, "drive-" + stamp + "-" + c.reason + ".csv", c.toCsv(),
+                    "text/comma-separated-values");
+            if (u != null) note("capture saved with the drive logs: drive-" + stamp + "-" + c.reason + ".csv");
+        }
         if (c == null) return;
         try {
             java.io.File dir = getExternalFilesDir("misfire");

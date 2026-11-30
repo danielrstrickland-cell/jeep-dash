@@ -849,6 +849,11 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case "tab:gauges": view.chrome.tab = "gauges"; view.invalidate(); break;
             case "tab:viz": openVisualizer(); break;
             case "logs": showLogs(); break;
+            case "mark":
+                if (service != null && service.mark())
+                    Toast.makeText(this, "Marked. Keeping 30 s before and after, ten readings a second; it goes in Drive logs.", Toast.LENGTH_LONG).show();
+                else Toast.makeText(this, "Not linked to the truck: nothing to mark.", Toast.LENGTH_SHORT).show();
+                break;
             case "edit":
                 view.chrome.tab = "gauges";
                 view.chrome.editing = true;

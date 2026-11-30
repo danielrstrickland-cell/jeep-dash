@@ -248,6 +248,7 @@ public final class JeepTheme implements Theme {
             x = pill(c, "switch", x, top, s.nextLook == null ? "XP STYLE" : s.nextLook, true, false) - 10;
             x = pill(c, "menu", x, top, "SETUP", false, false) - 10;
             x = pill(c, "logs", x, top, "LOGS", false, false) - 10;
+            if (s.status == LinkService.Status.LIVE) x = pill(c, "mark", x, top, "MARK", false, false) - 10;
             if (s.canEdit) x = pill(c, "edit", x, top, "EDIT", false, false) - 10;
             if (s.music) pill(c, "music", x, top, "\u266A MUSIC", false, s.musicOpen);
         }
