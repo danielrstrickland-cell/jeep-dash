@@ -171,11 +171,11 @@ public final class VizTune {
                     toggle("readout", "Excursion readout"), toggle("port", "Port air"),
                     toggle("rings", "LED ring"), toggle("sway", "Camera sway")},
             {GAIN, new Knob("mode", "Display", 0, 6, 0, false,
-                    new String[]{"Dolphin", "Race", "Cube", "Piston", "Shapes", "Meter1", "Meter2"}),
+                    new String[]{"Dolphin", "Race", "Clock", "VU", "Cube", "Piston", "Clips"}),
                     new Knob("color", "Display colour", 0, 2, 0, false, new String[]{"OEL", "P9000", "Profile"}),
                     new Knob("tint", "P9000 colour", 0, 3, 0, false, new String[]{"Blue", "Green", "Yellow", "Orange"}),
                     slider("jump", "Dolphin jumps", 0, 2, 1), slider("halo", "Glow", 0, 1.5f, 1),
-                    toggle("grid", "Dot grid"), toggle("text", "Track and time")},
+                    toggle("grid", "Dot grid"), toggle("text", "Track and time"), toggle("side", "Level column"), slider("clipfps", "Clip speed", 4, 30, 12)},
     };
     private static final Knob[] SHARED = {GAIN, GLOW};
 
@@ -192,6 +192,7 @@ public final class VizTune {
         if (id.equals("angle")) return "\u00B0";
         if (id.equals("tune")) return " Hz";
         if (id.equals("hold")) return " s";
+        if (id.equals("clipfps")) return " fps";
         return null;
     }
 

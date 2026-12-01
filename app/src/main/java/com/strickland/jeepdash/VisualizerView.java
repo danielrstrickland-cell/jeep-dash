@@ -32,6 +32,8 @@ public class VisualizerView extends View {
         void onDashButton();
         /** prev, play or next on the music window. */
         void onMusic(String part);
+        /** Pick .lkd clips (or a zip of them) for the DEH display. */
+        default void onImportClips() {}
     }
 
     private static final int HISTORY = 128;                 // sound frames kept for the speaker delay
@@ -99,7 +101,7 @@ public class VisualizerView extends View {
             build(VizTune.MANDEL, GpuMandel::new);
             build(VizTune.SUBS, () -> new GpuSubs(motion));
         }
-        painter.gpu[VizTune.DOLPHINS] = new DehLook();                    // plain drawing: every tablet
+        painter.gpu[VizTune.DOLPHINS] = new DehLook(new java.io.File(getContext().getFilesDir(), "deh"));                    // plain drawing: every tablet
         painter.look = VizTune.savedLook(prefs.getInt("look2", 0), painter.choices);  // retired looks become Smooth
         painter.color = Math.floorMod(prefs.getInt("color", 1), VizPainter.COLORS.length);
         int bars = prefs.getInt("bars", 32);
@@ -503,6 +505,9 @@ public class VisualizerView extends View {
             p.testing = gfx.testing;
         } else if (p.simple && p.rowShare.contains(x, y) && getContext() instanceof Activity) {
             gfx.share((Activity) getContext());
+        } else if (p.rowClips.contains(x, y)) {
+            p.drawerOpen = false;
+            host.onImportClips();
         } else if (p.rowHide.contains(x, y)) {
             p.drawerOpen = false;
             p.hidden = true;

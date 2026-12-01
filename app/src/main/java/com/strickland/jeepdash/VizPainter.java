@@ -80,7 +80,8 @@ public final class VizPainter {
     public final RectF menuButton = new RectF(), drawerRect = new RectF(), drawerClose = new RectF();
     public final RectF rowDash = new RectF(), lookPrev = new RectF(), lookNext = new RectF();
     public final RectF colorPrev = new RectF(), colorNext = new RectF(), rowTune = new RectF();
-    public final RectF rowEffects = new RectF(), rowHide = new RectF();
+    public final RectF rowEffects = new RectF(), rowHide = new RectF(), rowClips = new RectF();
+    public String clipsNote = "\u203A";   // the DEH display's Import clips row: how many are loaded
     private float sliderX0, sliderX1;
     private int xpBody, xpInk, xpMuted, xpTitle0, xpTitle1, xpEdge, xpLine, xpTrack, xpFill, xpTabOn, xpTabOff,
             xpButtonFill, xpButtonEdge;
@@ -379,7 +380,7 @@ public final class VizPainter {
         c.drawLine(x + dw, 0, x + dw, h, paint);
 
         boolean milk = look == VizTune.MILK && milkReady;
-        float rowH = Math.min(78 * u, (h - bar - 20 * u) / (milk ? 11 : 8)), left = x + 24 * u, right = x + dw - 24 * u, r = bar + 8 * u;
+        float rowH = Math.min(78 * u, (h - bar - 20 * u) / (milk ? 11 : look == VizTune.DOLPHINS ? 9 : 8)), left = x + 24 * u, right = x + dw - 24 * u, r = bar + 8 * u;
         r = row(c, rowDash, left, right, r, rowH, "Dash", "\u203A", u);
         divider(c, left, right, r, u);
         r = chooser(c, lookPrev, lookNext, left, right, r, rowH, "Look", LOOKS[look], u);
@@ -392,6 +393,8 @@ public final class VizPainter {
             milkStar.setEmpty();
             milkPlay.setEmpty();
         }
+        if (look == VizTune.DOLPHINS) r = row(c, rowClips, left, right, r, rowH, "Import .lkd clips", clipsNote, u);
+        else rowClips.setEmpty();
         // bars: a slider with six stops
         text(c, "Bars", left, r + rowH * 0.42f, 21 * u, xpInk, Paint.Align.LEFT);
         text(c, String.valueOf(shown), right, r + rowH * 0.42f, 20 * u, xpInk, Paint.Align.RIGHT);

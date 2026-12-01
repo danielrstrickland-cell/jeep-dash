@@ -310,6 +310,37 @@ public class VisualizerActivity extends Activity
         else music.transport("prev".equals(part) ? -1 : "next".equals(part) ? 1 : 0);
     }
 
+    private static final int PICK_CLIPS = 7;
+
+    @Override
+    public void onImportClips() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("*/*");
+        pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try {
+            startActivityForResult(pick, PICK_CLIPS);
+        } catch (RuntimeException e) {
+            android.widget.Toast.makeText(this, "No file picker on this device", android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_CLIPS || result != RESULT_OK || data == null) return;
+        java.util.List<android.net.Uri> uris = new java.util.ArrayList<>();
+        if (data.getClipData() != null)
+            for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        new Thread(() -> {
+            int n = DehClips.importFrom(getContentResolver(), uris, new java.io.File(getFilesDir(), "deh"));
+            runOnUiThread(() -> android.widget.Toast.makeText(this,
+                    n > 0 ? n + " DEH clips loaded. Pick Clips under Display in the tune window." : "No .lkd clips found in those files",
+                    android.widget.Toast.LENGTH_LONG).show());
+        }, "deh-import").start();
+    }
+
     @Override
     public void onDashButton() {
         startActivity(new Intent(this, DashActivity.class));
