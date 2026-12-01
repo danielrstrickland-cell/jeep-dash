@@ -170,8 +170,11 @@ public final class VizTune {
                     toggle("box", "Show box"), toggle("cut", "Cutaway (box off)"),
                     toggle("readout", "Excursion readout"), toggle("port", "Port air"),
                     toggle("rings", "LED ring"), toggle("sway", "Camera sway")},
-            {GAIN, GLOW, slider("jump", "Jump height", 0, 2, 1), toggle("grid", "LCD grid"),
-                    toggleOff("profile", "Use colour profile")},
+            {GAIN, slider("jump", "Jump height", 0, 2, 1),
+                    new Knob("color", "Display colour", 0, 2, 0, false, new String[]{"OEL", "P9000", "Profile"}),
+                    new Knob("tint", "P9000 colour", 0, 3, 0, false, new String[]{"Blue", "Green", "Yellow", "Orange"}),
+                    slider("halo", "Glow", 0, 1.5f, 1), toggle("grid", "Dot grid"),
+                    toggle("swimmer", "Swimmer"), toggle("meter", "Level meter")},
     };
     private static final Knob[] SHARED = {GAIN, GLOW};
 
