@@ -110,8 +110,10 @@ final class MilkDrop implements TextureView.SurfaceTextureListener {
     volatile int quality = VizTune.BALANCED, mode = MilkPlaylist.FAVOUR, pace = 2;
     volatile float refresh = 90;
     // auto detail, per preset: lowered when the preset cannot keep up, raised when it has room, and remembered
-    private static final float START_DETAIL = 0.7f, MIN_DETAIL = 0.35f;
-    private float detail = START_DETAIL, winTime;
+    private static final float MIN_DETAIL = 0.35f;
+    /** Where an unplayed preset starts: 70%, or 50% on a low-end device. */
+    volatile float startDetail = 0.7f;
+    private float detail = 0.7f, winTime;
     private int winFrames, goodWins;
     private int vsyncs;
     private String settingsShown = "";
@@ -341,7 +343,7 @@ final class MilkDrop implements TextureView.SurfaceTextureListener {
         if (preset == null || pm == 0) return;
         logPreset();
         if (current != null) detailPrefs().edit().putFloat(MilkPlaylist.name(current), detail).apply();
-        detail = detailPrefs().getFloat(MilkPlaylist.name(preset), START_DETAIL);
+        detail = detailPrefs().getFloat(MilkPlaylist.name(preset), startDetail);
         winTime = 0;
         winFrames = 0;
         goodWins = 0;

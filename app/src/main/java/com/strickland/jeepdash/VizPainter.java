@@ -50,6 +50,8 @@ public final class VizPainter {
     public float fps = 60;
     /** Screen refreshes per picture (from the Quality setting) and the time each picture has, in seconds. */
     public int pace = 1;
+    /** For Quality "Auto": each look's refreshes per picture, from the last graphics test (0 = not tested). */
+    public final int[] autoPace = new int[16];
     public float frameBudget = 1 / 90f;
     // MilkDrop (projectM, drawn in its own view under this one): what the side menu and name flash show
     public boolean milkReady;

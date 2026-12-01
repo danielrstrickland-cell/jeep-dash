@@ -87,8 +87,9 @@ public class VisualizerView extends View {
         prefs = context.getSharedPreferences(cayenne ? "viz_p" : "viz", Context.MODE_PRIVATE);
         painter.simple = cayenne;
         painter.choices = cayenne ? VizTune.porscheChoices(MilkDrop.ready()) : VizTune.CHOICES;
+        boolean low = VizDevice.lowEnd(context);
         SwirlLook plain = new SwirlLook();                          // the old main-processor swirl, as a fallback
-        GpuSwirl xp = GpuSwirl.supported() ? new GpuSwirl() : null;
+        GpuSwirl xp = GpuSwirl.supported() ? new GpuSwirl(low ? 3 : 2) : null;
         painter.swirl = (c, w, h, dt, sec, p) -> {
             if (xp != null && xp.working()) xp.draw(c, w, h, dt, sec, p);
             else plain.draw(c, w, h, dt, sec, p);
@@ -109,6 +110,23 @@ public class VisualizerView extends View {
             painter.tune.set(VizTune.GLOBAL, "storm", 0);
             painter.tune.set(VizTune.GLOBAL, "bloom", 0.4f);
             painter.color = 7;                                          // the 80s face's colours
+        }
+        if (low && !prefs.contains("tune")) {                       // a low-end machine starts light: Auto, no extras
+            painter.tune.set(VizTune.GLOBAL, "quality", VizTune.AUTO);
+            painter.tune.set(VizTune.GLOBAL, "bloom", 0);
+            painter.tune.set(VizTune.GLOBAL, "storm", 0);
+            if (!prefs.contains("bars")) painter.shown = 32;
+        }
+        String paces = prefs.getString("autopace", "");             // what the last graphics test found, per look
+        for (String part : paces.split(",")) {
+            String[] kv = part.split(":");
+            if (kv.length != 2) continue;
+            try {
+                int look = Integer.parseInt(kv[0]), n = Integer.parseInt(kv[1]);
+                if (look >= 0 && look < painter.autoPace.length) painter.autoPace[look] = n;
+            } catch (NumberFormatException ignored) {
+                // skip a damaged entry
+            }
         }
         for (int i = 0; i < VizPainter.PRESETS; i++) painter.presetInfo[i] = describe(prefs.getString("preset" + i, null));
     }
@@ -139,6 +157,7 @@ public class VisualizerView extends View {
     /** MilkDrop's view and engine, set by the screen when this tablet can run it. */
     void attachMilk(MilkDrop m) {
         milk = m;
+        if (m != null && VizDevice.lowEnd(getContext())) m.startDetail = 0.5f;
         painter.milkReady = m != null;
     }
 
@@ -278,10 +297,13 @@ public class VisualizerView extends View {
         lastNs = now;
         if (dt > 0) painter.fps += (1 / dt - painter.fps) * Math.min(1, dt * 2);
         gfx.frame(painter, dt, getContext());
+        if (painter.testing && !gfx.testing) save();               // keep what the test found for Auto quality
         painter.testing = gfx.testing;
         applyMode();
         float refresh = getDisplay() != null ? getDisplay().getRefreshRate() : 60;
-        painter.pace = VizTune.pace(Math.round(painter.tune.get(VizTune.GLOBAL, "quality")), refresh);
+        int quality = Math.round(painter.tune.get(VizTune.GLOBAL, "quality"));
+        int tested = painter.look < painter.autoPace.length ? painter.autoPace[painter.look] : 0;
+        painter.pace = quality == VizTune.AUTO && tested > 0 ? tested : VizTune.pace(quality, refresh);
         painter.frameBudget = painter.pace / Math.max(30f, refresh);
         Spectrum s = spectrum;
         if (s != null) {
@@ -529,7 +551,10 @@ public class VisualizerView extends View {
             invalidate();
             return;
         }
-        prefs.edit().putInt("look2", painter.look).putInt("color", painter.color).putInt("bars", painter.shown)
+        StringBuilder paces = new StringBuilder();
+        for (int i = 0; i < painter.autoPace.length; i++)
+            if (painter.autoPace[i] > 0) paces.append(paces.length() == 0 ? "" : ",").append(i).append(':').append(painter.autoPace[i]);
+        prefs.edit().putString("autopace", paces.toString()).putInt("look2", painter.look).putInt("color", painter.color).putInt("bars", painter.shown)
                 .putString("tune", painter.tune.save()).apply();
         invalidate();
     }

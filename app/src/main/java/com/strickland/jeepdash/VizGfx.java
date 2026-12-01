@@ -43,6 +43,7 @@ final class VizGfx {
     private final String startedWhen = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
     private final StringBuilder summary = new StringBuilder();
     private final java.util.List<String> overBudget = new java.util.ArrayList<>();
+    private final StringBuilder autoLine = new StringBuilder();
     private HandlerThread metricsThread;
     private Window.OnFrameMetricsAvailableListener listener;
     private Window window;
@@ -136,6 +137,13 @@ final class VizGfx {
                     Diag.info(DiagLog.GFX, "test " + line);
                 }
                 summary.append(line).append('\n');
+                if (effectsOn() && stats.gpu() > 0) {                    // Auto quality: what this look can hold
+                    float refresh = p.pace / p.frameBudget;
+                    double ms = Math.max(stats.gpu(), stats.cpu());
+                    int n = VizTune.autoPace(ms, refresh);
+                    if (p.look < p.autoPace.length) p.autoPace[p.look] = n;
+                    autoLine.append(String.format(Locale.US, "%s %.0f fps (%.1f ms)  ", VizPainter.LOOKS[p.look], refresh / n, ms));
+                }
                 next(p);
             }
             return;
@@ -194,6 +202,7 @@ final class VizGfx {
         savedLook = p.look;
         summary.setLength(0);
         overBudget.clear();
+        autoLine.setLength(0);
         Diag.info(DiagLog.GFX, "test start  " + effects(p) + "  " + heat());
         testing = true;
         step = -1;
@@ -228,6 +237,7 @@ final class VizGfx {
         p.changeLook(savedLook);
         String over = overBudget.isEmpty() ? "every look within budget" : "over budget: " + String.join(", ", overBudget);
         Diag.info(DiagLog.GFX, (done ? "test done, " + over : "test stopped") + "  " + heat() + "\n" + summary);
+        if (done && autoLine.length() > 0) Diag.info(DiagLog.GFX, "auto quality: " + autoLine);
         p.message = done ? "Graphics test done, " + over + ". Share the log from Tune › Presets" : null;
         lookShown = -1;
     }

@@ -26,6 +26,8 @@ final class DolphinLook implements VizPainter.Extra {
     private static final int DOLPHINS = 2, COLS = 24, ROWS = 12;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private android.graphics.Bitmap grid;
+    private int gridW, gridH, gridColor;
     private final float[] x = {0.2f, 0.65f}, jump = new float[DOLPHINS], high = new float[DOLPHINS];
     private float wave, lastBeat;
     private int next;
@@ -42,10 +44,18 @@ final class DolphinLook implements VizPainter.Extra {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xFF041A0E);
         c.drawRoundRect(left - px, top - px, right + px, bottom + px, px, px, paint);
-        if (p.tune.on(look, "grid")) {                                  // the unlit LCD cells
-            paint.setColor(dim);
-            for (float y = top; y < bottom; y += px * 1.5f)
-                for (float gx = left; gx < right; gx += px * 1.5f) c.drawRect(gx, y, gx + px * 0.8f, y + px * 0.8f, paint);
+        if (p.tune.on(look, "grid")) {                                  // the unlit LCD cells, drawn once and reused
+            if (grid == null || gridW != w || gridH != h || gridColor != dim) {
+                grid = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+                Canvas g = new Canvas(grid);
+                paint.setColor(dim);
+                for (float y = top; y < bottom; y += px * 1.5f)
+                    for (float gx = left; gx < right; gx += px * 1.5f) g.drawRect(gx, y, gx + px * 0.8f, y + px * 0.8f, paint);
+                gridW = w;
+                gridH = h;
+                gridColor = dim;
+            }
+            c.drawBitmap(grid, 0, 0, null);
         }
 
         // the sea: a rolling wave of lit cells

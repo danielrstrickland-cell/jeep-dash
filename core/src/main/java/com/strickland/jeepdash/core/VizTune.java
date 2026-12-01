@@ -52,12 +52,24 @@ public final class VizTune {
      * The Quality choices, as steady frame rates the tablet's 90 Hz screen can show evenly: every third screen
      * refresh (30), every second (45) or every one (90).
      */
-    public static final String[] QUALITY = {"Max \u00B7 30", "Balanced \u00B7 45", "Smooth \u00B7 90"};
-    private static final float[] TARGET_FPS = {30, 45, 90};
+    public static final String[] QUALITY = {"Max \u00B7 30", "Balanced \u00B7 45", "Smooth \u00B7 90", "Auto"};
+    private static final float[] TARGET_FPS = {30, 45, 90, 30};
+    /** Auto: full detail, each look at the steadiest rate the graphics test measured for it (30 until tested). */
+    public static final int AUTO = 3;
+
+    /**
+     * For Auto: screen refreshes per picture that a look measured at {@code frameMs} (its slower of GPU and main
+     * thread time) can hold, keeping 20% spare: every refresh, every second, or every third.
+     */
+    public static int autoPace(double frameMs, float refreshHz) {
+        double refresh = 1000.0 / refreshHz;
+        for (int n = 1; n < 3; n++) if (frameMs <= refresh * n * 0.8) return n;
+        return 3;
+    }
 
     /** How many screen refreshes each picture stays up for, at this refresh rate. */
     public static int pace(int quality, float refreshHz) {
-        float target = TARGET_FPS[Math.max(0, Math.min(2, quality))];
+        float target = TARGET_FPS[Math.max(0, Math.min(3, quality))];
         return Math.max(1, Math.round(refreshHz / target));
     }
 
@@ -68,10 +80,10 @@ public final class VizTune {
     /** The lowest share of the Quality detail the look may drop to when frames run slow. */
     public static float floor(int priority) { return FLOOR[Math.max(0, Math.min(2, priority))]; }
     public static final int MAX_QUALITY = 0, BALANCED = 1, SMOOTH_90 = 2;
-    private static final float[] DETAIL = {1f, 0.9f, 0.6f};
+    private static final float[] DETAIL = {1f, 0.9f, 0.6f, 1f};
 
     /** How much of full resolution the 3D looks draw at, for a Quality choice. */
-    public static float detail(int quality) { return DETAIL[Math.max(0, Math.min(2, quality))]; }
+    public static float detail(int quality) { return DETAIL[Math.max(0, Math.min(3, quality))]; }
     private static final Knob[] EFFECTS = {
             slider("bloom", "Glow (bloom)", 0, 1.5f, 0.7f),
             slider("crt", "CRT filter", 0, 1, 0),
@@ -80,7 +92,7 @@ public final class VizTune {
             slider("delay", "Speaker delay", 0, 0.5f, 0.2f),
             toggle("autodelay", "Auto speaker delay"),
             slider("tilt", "G-meter tilt", 0, 2, 1),
-            new Knob("quality", "Quality", 0, 2, BALANCED, false, QUALITY),
+            new Knob("quality", "Quality", 0, 3, BALANCED, false, QUALITY),
             toggleOff("fps", "Show FPS"),
             toggle("autohide", "Fade menu button"),
             toggleOff("dark", "Dark menus"),

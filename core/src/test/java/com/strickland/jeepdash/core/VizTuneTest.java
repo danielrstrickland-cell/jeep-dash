@@ -105,4 +105,15 @@ public class VizTuneTest {
         T.near(0.3, VizTune.floor(2), 1e-6, "Smooth may go down to 30%");
         T.eq(1, Math.round(new VizTune().get(VizTune.ROAD, "priority")), "Balance to start");
     }
+
+    public static void autoQualityPicksFromTheTest() {
+        T.eq(1, VizTune.autoPace(6, 90), "6 ms fits every refresh at 90 Hz");
+        T.eq(2, VizTune.autoPace(14, 90), "14 ms: every second refresh, 45 fps");
+        T.eq(3, VizTune.autoPace(25, 90), "25 ms: every third, 30 fps");
+        T.eq(1, VizTune.autoPace(12, 60), "12 ms fits 60 Hz");
+        T.eq(2, VizTune.autoPace(20, 60), "20 ms: 30 fps on a 60 Hz screen");
+        T.eq(2, VizTune.pace(VizTune.AUTO, 60), "untested: 30 fps");
+        T.near(1, VizTune.detail(VizTune.AUTO), 1e-6, "full detail");
+        T.eq("Auto", VizTune.QUALITY[VizTune.AUTO], "the fourth choice");
+    }
 }

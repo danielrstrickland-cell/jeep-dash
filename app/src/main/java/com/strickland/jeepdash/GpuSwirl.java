@@ -52,7 +52,10 @@ final class GpuSwirl implements VizPainter.Extra {
             + "    return half4(max(col.rgb / 6.0 * half(keep) - 0.004, half3(0.0)), 1.0);\n"
             + "}\n";
 
-    private static final int SHRINK = 2;                         // the feedback picture is half the screen size
+    private final int shrink;                                    // the feedback picture is a half (or third) of the screen
+
+    /** shrink: 2 draws the smoke at half the screen size, 3 at a third (for low-end devices). */
+    GpuSwirl(int shrink) { this.shrink = Math.max(1, shrink); }
     private final RuntimeShader warp = new RuntimeShader(WARP);
     private final Paint warpPaint = new Paint(), line = new Paint(Paint.ANTI_ALIAS_FLAG), show = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Path ribbon = new Path();
@@ -71,7 +74,7 @@ final class GpuSwirl implements VizPainter.Extra {
     boolean working() { return !broken; }
 
     private void ensure(int w, int h) {
-        int nw = Math.max(64, w / SHRINK), nh = Math.max(64, h / SHRINK);
+        int nw = Math.max(64, w / shrink), nh = Math.max(64, h / shrink);
         if (renderer != null && nw == bw && nh == bh) return;
         release();
         bw = nw;
