@@ -66,6 +66,19 @@ public final class WatchTheme implements Theme {
             {{0.57f, 0.22f}, {0.37f, 0.31f}, {0.22f, 0.50f}},
     };
     private static final float[] BRIDGE_W = {0.07f, 0.05f, 0.05f, 0.045f, 0.045f};
+    /** A side watch's smaller movement, the same parts in fewer pieces (shares of its own radius). */
+    private static final float[][] SIDE_TRAIN = {
+            {-0.24f, -0.20f, 0.15f, 48, 1.0f, 0},
+            {0.22f, -0.24f, 0.11f, 40, -1.4f, 0},
+            {0f, 0f, 0.11f, 36, -1.1f, 0},
+            {-0.27f, 0.13f, 0.065f, 15, 5.0f, 1},
+    };
+    private static final float[] SIDE_BALANCE = {0.27f, 0.08f, 0.11f};
+    private static final float[][][] SIDE_BRIDGES = {
+            {{-0.55f, -0.04f}, {-0.24f, -0.20f}, {-0.02f, -0.53f}},
+            {{0.55f, -0.10f}, {0.27f, 0.08f}, {0.12f, 0.52f}},
+    };
+    private static final float[] SIDE_BRIDGE_W = {0.06f, 0.05f};
 
     private final GtTheme chromeLook = new GtTheme();
     private final SharedPreferences prefs;
@@ -189,6 +202,9 @@ public final class WatchTheme implements Theme {
         Bitmap floor, bridges, chapter, glass, balance;
         Bitmap[] gears;
         Shader handSteel;
+        float[][] train;
+        float[] bal;
+        float open;
     }
 
     private static Art.Scale scaleFor(Param p) {
@@ -234,40 +250,7 @@ public final class WatchTheme implements Theme {
         phase += dt * rpm / 60.0 * 0.012;        // the train runs with the engine
         beat += dt;                               // the balance beats always, like a running watch
 
-        layer(c, a.floor, cx, cy, R * OPEN);
-        for (int i = 0; i < TRAIN.length; i++) {
-            float[] t = TRAIN[i];
-            float gr = t[2] * R * 1.12f;
-            c.save();
-            c.translate(cx + t[0] * R, cy + t[1] * R);
-            if (!light) c.rotate((float) (phase * 360 * t[4] % 360));
-            layer(c, a.gears[i], 0, 0, gr);
-            c.restore();
-        }
-        // balance, hairspring and the pallet fork
-        float bx = cx + BALANCE[0] * R, by = cy + BALANCE[1] * R, br = BALANCE[2] * R;
-        double swing = Math.sin(beat * Math.PI * 2 * 2.5);
-        c.save();
-        c.translate(bx, by);
-        c.rotate((float) (swing * (light ? 40 : 200)));
-        layer(c, a.balance, 0, 0, br * 1.15f);
-        c.restore();
-        if (!light) {
-            c.save();
-            c.translate(bx, by);
-            float breathe = (float) (1 + 0.05 * swing);
-            c.scale(br * 0.78f * breathe, br * 0.78f * breathe);
-            pt.reset();
-            pt.setAntiAlias(true);
-            pt.setStyle(Paint.Style.STROKE);
-            pt.setStrokeWidth(0.012f);
-            pt.setColor(BLUE_HI);
-            c.drawPath(hair, pt);
-            c.restore();
-        }
-        drawFork(c, cx + (BALANCE[0] - 0.16f) * R, cy + (BALANCE[1] - 0.02f) * R, R, swing);
-
-        layer(c, a.bridges, cx, cy, R * OPEN);
+        drawMovement(c, a, cx, cy, R, light);
         // the ratchet wheel on the barrel bridge, steel, turning as the barrel winds
         c.save();
         c.translate(cx + TRAIN[0][0] * R, cy + TRAIN[0][1] * R);
@@ -348,13 +331,33 @@ public final class WatchTheme implements Theme {
         a.sig = sig;
         float open = R * OPEN;
 
+        buildMovement(a, R, OPEN, TRAIN, BALANCE, BRIDGES, BRIDGE_W, true);
+        Canvas k;
+
+        // the bezel, knurling, chapter flange with the scale, the inner polished ring; open in the middle
+        a.chapter = canvasBitmap(R * 2);
+        k = centred(a.chapter);
+        chapter(k, p, R, sc, true);
+
+        a.glass = canvasBitmap(R * 2);
+        glass(centred(a.glass), R);
+        a.handSteel = new LinearGradient(0, -R * 0.03f, 0, R * 0.03f, new int[]{0xfff8fafc, 0xffb9bec6, 0xff5d626a},
+                new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP);
+        arts.put(g.key, a);
+        return a;
+    }
+
+    /** The movement's drawn-once pictures: perlage floor, wheels, balance, and the bridges over them. */
+    private void buildMovement(Pics a, float R, float openFrac, float[][] train, float[] bal, float[][][] bridges,
+                               float[] bridgeW, boolean ratchet) {
+        float open = R * openFrac;
         // the floor: anthracite main plate with perlage (overlapping circular graining)
         a.floor = canvasBitmap(open * 2);
         Canvas k = centred(a.floor);
         Paint q = new Paint(Paint.ANTI_ALIAS_FLAG);
         q.setColor(0xff1b1d21);
         k.drawCircle(0, 0, open, q);
-        float step = R * 0.05f, rad = R * 0.034f;
+        float step = Math.max(2.5f, R * 0.05f), rad = step * 0.68f;
         for (float y = -open; y <= open; y += step * 0.85f) {
             for (float x = -open + ((Math.round((y + open) / (step * 0.85f)) % 2) * step / 2); x <= open; x += step) {
                 if (Math.hypot(x, y) > open) continue;
@@ -368,10 +371,13 @@ public final class WatchTheme implements Theme {
         k.drawCircle(0, 0, open, q);
 
         // the wheels (and the ratchet as the last one)
-        a.gears = new Bitmap[TRAIN.length + 1];
-        for (int i = 0; i < TRAIN.length; i++) a.gears[i] = gear(TRAIN[i][2] * R, (int) TRAIN[i][3], TRAIN[i][5] > 0);
-        a.gears[TRAIN.length] = gear(0.13f * R, 54, true);
-        a.balance = balance(BALANCE[2] * R);
+        a.train = train;
+        a.bal = bal;
+        a.open = openFrac;
+        a.gears = new Bitmap[train.length + (ratchet ? 1 : 0)];
+        for (int i = 0; i < train.length; i++) a.gears[i] = gear(train[i][2] * R, (int) train[i][3], train[i][5] > 0);
+        if (ratchet) a.gears[train.length] = gear(0.13f * R, 54, true);
+        a.balance = balance(bal[2] * R);
 
         // bridges: Geneva stripes, polished bevels, jewels and blued screws
         a.bridges = canvasBitmap(open * 2);
@@ -380,26 +386,49 @@ public final class WatchTheme implements Theme {
         Path clip = new Path();
         clip.addCircle(0, 0, open, Path.Direction.CW);
         k.clipPath(clip);
-        for (int b = 0; b < BRIDGES.length; b++) bridge(k, BRIDGES[b], BRIDGE_W[b] * R, R);
-        for (float[] t : TRAIN) jewel(k, t[0] * R, t[1] * R, R * 0.022f);
-        jewel(k, BALANCE[0] * R, BALANCE[1] * R, R * 0.026f);
-        for (float[][] br : BRIDGES) {
+        for (int b = 0; b < bridges.length; b++) bridge(k, bridges[b], bridgeW[b] * R, R);
+        for (float[] t : train) jewel(k, t[0] * R, t[1] * R, R * 0.022f);
+        jewel(k, bal[0] * R, bal[1] * R, R * 0.026f);
+        for (float[][] br : bridges) {
             float[] e = br[br.length - 1];
             screw(k, e[0] * R, e[1] * R, R * 0.022f, b2(e));
         }
         k.restore();
+    }
 
-        // the bezel, knurling, chapter flange with the scale, the inner polished ring; open in the middle
-        a.chapter = canvasBitmap(R * 2);
-        k = centred(a.chapter);
-        chapter(k, p, R, sc, true);
-
-        a.glass = canvasBitmap(R * 2);
-        glass(centred(a.glass), R);
-        a.handSteel = new LinearGradient(0, -R * 0.03f, 0, R * 0.03f, new int[]{0xfff8fafc, 0xffb9bec6, 0xff5d626a},
-                new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP);
-        arts.put(g.key, a);
-        return a;
+    /** Floor, turning wheels, beating balance with its hairspring and fork, then the bridges over them. */
+    private void drawMovement(Canvas c, Pics a, float cx, float cy, float R, boolean light) {
+        layer(c, a.floor, cx, cy, R * a.open);
+        for (int i = 0; i < a.train.length; i++) {
+            float[] t = a.train[i];
+            c.save();
+            c.translate(cx + t[0] * R, cy + t[1] * R);
+            if (!light) c.rotate((float) (phase * 360 * t[4] % 360));
+            layer(c, a.gears[i], 0, 0, t[2] * R * 1.12f);
+            c.restore();
+        }
+        float bx = cx + a.bal[0] * R, by = cy + a.bal[1] * R, br = a.bal[2] * R;
+        double swing = Math.sin(beat * Math.PI * 2 * 2.5);
+        c.save();
+        c.translate(bx, by);
+        c.rotate((float) (swing * (light ? 40 : 200)));
+        layer(c, a.balance, 0, 0, br * 1.15f);
+        c.restore();
+        if (!light) {
+            c.save();
+            c.translate(bx, by);
+            float breathe = (float) (1 + 0.05 * swing);
+            c.scale(br * 0.78f * breathe, br * 0.78f * breathe);
+            pt.reset();
+            pt.setAntiAlias(true);
+            pt.setStyle(Paint.Style.STROKE);
+            pt.setStrokeWidth(0.012f);
+            pt.setColor(BLUE_HI);
+            c.drawPath(hair, pt);
+            c.restore();
+        }
+        drawFork(c, bx - 0.16f * R * (a.bal[0] >= 0 ? 1 : -1), by - 0.02f * R, R, swing);
+        layer(c, a.bridges, cx, cy, R * a.open);
     }
 
     private static float b2(float[] e) { return (e[0] * 31 + e[1] * 17) % 3; }
@@ -794,7 +823,7 @@ public final class WatchTheme implements Theme {
         Art.Scale sc = scaleFor(p);
         String pid = partnerOf(p.id);
         Param pp = pid == null ? null : com.strickland.jeepdash.core.Catalog.byId(pid);
-        String sig = "s" + g.key + R + p.id + p.unit + sc.redFrom + (pp == null ? "" : pp.id) + density;
+        String sig = "s" + g.key + R + p.id + p.unit + sc.redFrom + (pp == null ? "" : pp.id) + density + overTach(g);
         Pics a = arts.get(g.key);
         if (a == null || !sig.equals(a.sig)) {
             if (a != null) recycle(a);
@@ -804,19 +833,14 @@ public final class WatchTheme implements Theme {
             Canvas k = centred(a.chapter);
             chapter(k, p, R, sc, false);
             if (pp != null) innerScale(k, pp, R);
+            if (!overTach(g)) buildMovement(a, R, 0.57f, SIDE_TRAIN, SIDE_BALANCE, SIDE_BRIDGES, SIDE_BRIDGE_W, false);
             a.glass = canvasBitmap(R * 2);
             glass(centred(a.glass), R);
             arts.put(g.key, a);
         }
         boolean light = light();
-        // a side watch (not over the tach) gets a dark floor in its open middle; the sub-dials show the movement
-        if (R > 0 && !overTach(g)) {
-            pt.reset();
-            pt.setAntiAlias(true);
-            pt.setShader(new RadialGradient(cx, cy, R * 0.6f, new int[]{0xff1e2125, 0xff0e0f12}, null, Shader.TileMode.CLAMP));
-            c.drawCircle(cx, cy, R * 0.58f, pt);
-            pt.setShader(null);
-        }
+        // a side watch shows its own movement through the open dial; the sub-dials show the tach's
+        if (a.floor != null) drawMovement(c, a, cx, cy, R, light);
         layer(c, a.chapter, cx, cy, R);
         if (flash) {
             pt.reset();
