@@ -52,6 +52,20 @@ public interface Theme {
     /** Where a button was drawn by the last drawChrome (dp), or null; the music window opens beside "music". */
     default RectF buttonRect(String action) { return null; }
 
+    /** A second reading this look draws on the same gauge (the watch's volts and intake air), or null. */
+    default String partnerOf(String paramId) { return null; }
+
+    /** The partner's reading, set just before drawGauge for a gauge that has one. */
+    default void partner(Double value) { }
+
+    /** True while the look moves by itself (the watch's movement): DashView keeps drawing at frameDelayMs. */
+    default boolean animating() { return false; }
+
+    default long frameDelayMs() { return 33; }
+
+    /** How long the whole dash took to draw, for looks that pick their own detail level. */
+    default void frameDrawn(long drawNs) { }
+
     /** How this look dresses the music window: its own colours and lettering on the shared layout. */
     default MusicPainter.Dress musicDress() { return MusicPainter.plain(); }
 }

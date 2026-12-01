@@ -126,7 +126,7 @@ public final class HoloFaceTest {
     }
 
     public static void theHoloLookIsTheJeepsAlone() {
-        T.eq(Arrays.asList("p_retro", "p_gt"), Arrays.asList(HoloFace.looks(true)), "the Porsche keeps its two looks");
+        T.eq(Arrays.asList("p_retro", "p_gt", "p_watch"), Arrays.asList(HoloFace.looks(true)), "the Porsche: 80s, GT and the watch");
         T.eq(Arrays.asList("xp", "jeep", "retro", "holo"), Arrays.asList(HoloFace.looks(false)), "Jeep looks");
         DashMenu.State s = new DashMenu.State();
         s.porsche = true;

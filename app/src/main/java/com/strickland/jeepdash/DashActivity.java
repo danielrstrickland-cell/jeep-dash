@@ -73,6 +73,7 @@ import java.util.Set;
 public class DashActivity extends Activity implements LinkService.Listener, ServiceConnection, DashView.Host {
 
     private SharedPreferences prefs;
+    private com.strickland.jeepdash.theme.WatchTheme watchTheme;   // kept: it holds its drawn-once dial pictures
     private DashView view;
     private XpTheme xp;
     private JeepTheme jeep;
@@ -160,6 +161,9 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case "jeep": return jeep;
             case "retro": case "p_retro": return new RetroTheme(look);
             case "p_gt": return new GtTheme();
+            case "p_watch":
+                if (watchTheme == null) watchTheme = new com.strickland.jeepdash.theme.WatchTheme(prefs);
+                return watchTheme;
             case "holo":
                 if (holoTheme == null) holoTheme = new HoloTheme(this, holoState);
                 return holoTheme;
@@ -172,6 +176,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case "jeep": return "JEEP STYLE";
             case "retro": case "p_retro": return "80s DIGITAL";
             case "p_gt": return "GT STYLE";
+            case "p_watch": return "WATCH";
             case "holo": return "HOLO";
             default: return "XP STYLE";
         }
@@ -378,6 +383,9 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 // two-reading panels need both; the truck's wheels need road speed
                 ids = HoloFace.withCompanions(ids);
                 shown = HoloFace.withCompanions(shown);
+            } else if ("p_watch".equals(look)) {
+                ids = HoloFace.withWatchCompanions(ids);         // volts with intake air, the gear window's speed
+                shown = HoloFace.withWatchCompanions(shown);
             }
             // the service adds what the fuel counter needs, and keeps it read while another screen is in front
             service.setDashGauges(shown);
@@ -846,6 +854,12 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     public void onDashAction(String action) {
         switch (action) {
             case "switch": switchLook(); break;
+            case "watch_detail":
+                if (watchTheme != null) {
+                    watchTheme.cycleDetail();
+                    view.invalidate();
+                }
+                break;
             case "tab:gauges": view.chrome.tab = "gauges"; view.invalidate(); break;
             case "tab:viz": openVisualizer(); break;
             case "logs": showLogs(); break;

@@ -210,8 +210,11 @@ public class DashView extends View implements HoloLoop.Layers {
 
     private boolean musicStrip;
 
+    private long drawStartNs;
+
     @Override
     protected void onDraw(Canvas c) {
+        drawStartNs = System.nanoTime();
         if (theme == null || wDp <= 0) return;
         long now = LinkService.now();
         double dt = lastFrameMs == 0 ? 1000 : Math.min(1000, now - lastFrameMs);
@@ -258,6 +261,8 @@ public class DashView extends View implements HoloLoop.Layers {
                         if (v != null) v = Units.convert(v, p.unit, d.unit);
                         if (s != null) s = Units.convert(s, p.unit, d.unit);
                     }
+                    String partnerId = theme.partnerOf(p.id);
+                    if (partnerId != null) theme.partner(values == null ? null : values.get(partnerId, now));
                     theme.drawGauge(c, g, d, v, s, warn && blink, chrome.editing);
                 }
             }
@@ -268,7 +273,10 @@ public class DashView extends View implements HoloLoop.Layers {
         drawMusic(c);
         c.restore();
         if (holo != null && loop != null && loop.running()) return;        // HoloLoop paces the Holo look
-        if (moving) postInvalidateOnAnimation();
+        theme.frameDrawn(System.nanoTime() - drawStartNs);
+        if (moving && !theme.animating()) postInvalidateOnAnimation();
+        else if (theme.animating() && "gauges".equals(chrome.tab)) postInvalidateDelayed(theme.frameDelayMs());
+        else if (moving) postInvalidateOnAnimation();
         else if (musicStrip) postInvalidateDelayed(33);                  // the Music EQ strip moves with the music
         else if (flashing) postInvalidateDelayed(100);
         // one pending at a time, so it never adds frames of its own while readings are coming in

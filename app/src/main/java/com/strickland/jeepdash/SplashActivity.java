@@ -354,7 +354,7 @@ public class SplashActivity extends Activity implements ServiceConnection, LinkS
         CarBoot(Context context) {
             super(context);
             String look = context.getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).getString("look_p", "p_retro");
-            art = "p_gt".equals(look) ? new GtBoot() : new RetroBoot();
+            art = "p_gt".equals(look) || "p_watch".equals(look) ? new GtBoot() : new RetroBoot();
             Arrays.fill(state, BootArt.NOT_YET);
             Arrays.fill(result, "");
         }

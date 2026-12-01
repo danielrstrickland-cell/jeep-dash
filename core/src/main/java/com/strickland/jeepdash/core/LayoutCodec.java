@@ -102,6 +102,19 @@ public final class LayoutCodec {
             float colW = (1280 - 2 * 24 - 5 * 12) / 6f;
             for (int i = 0; i < row.length; i++)
                 put(l, sx, sy, "g" + (4 + i), row[i], GaugeType.DIGITAL, 24 + i * (colW + 12), 484, colW, 236);
+        } else if ("p_watch".equals(look)) {
+            // the skeleton watch (approved mockup): a big tachometer with its movement showing, three sub-dials
+            // inside it (speed at 9, boost at 3, volts with intake air at 6), the gear window above the volts,
+            // and two smaller watches either side
+            put(l, sx, sy, "g1", "rpm", GaugeType.DIAL, 290, 40, 700, 720);
+            put(l, sx, sy, "g2", "speed", GaugeType.DIAL, 355, 300, 200, 200);
+            put(l, sx, sy, "g3", "boost_c", GaugeType.DIAL, 725, 300, 200, 200);
+            put(l, sx, sy, "g4", "batt_v", GaugeType.DIAL, 545, 498, 190, 190);
+            put(l, sx, sy, "g5", "gear", GaugeType.DIGITAL, 576, 432, 128, 58);
+            put(l, sx, sy, "g6", "coolant", GaugeType.DIAL, 24, 90, 250, 250);
+            put(l, sx, sy, "g7", "oil_temp", GaugeType.DIAL, 24, 460, 250, 250);
+            put(l, sx, sy, "g8", "boost_set", GaugeType.DIAL, 1006, 90, 250, 250);
+            put(l, sx, sy, "g9", "boost_peak_c", GaugeType.DIAL, 1006, 460, 250, 250);
         } else if ("jeep".equals(look)) {
             // cluster panel is 40..1240 x 40..600; big dials centred in it, four small ones between them
             put(l, sx, sy, "g1", "speed", GaugeType.DIAL, 80, 130, 380, 380);

@@ -25,7 +25,7 @@ public final class HoloFace {
 
     /** The looks a car offers, in the order the switch button steps through them. Holo (and its 3D truck) is the Jeep's. */
     public static String[] looks(boolean porsche) {
-        return porsche ? new String[]{"p_retro", "p_gt"} : new String[]{"xp", "jeep", "retro", "holo"};
+        return porsche ? new String[]{"p_retro", "p_gt", "p_watch"} : new String[]{"xp", "jeep", "retro", "holo"};
     }
 
     // ---------------- styles ----------------
@@ -71,6 +71,23 @@ public final class HoloFace {
 
     /** The second reading a panel shows beside this one ("-12 / +1"); null for most. */
     public static String partner(String paramId) { return PARTNER.get(paramId); }
+
+    /** The watch look (Porsche): volts share a sub-dial with intake air, the gear window shows road speed too. */
+    public static String watchPartner(String paramId) {
+        if ("batt_v".equals(paramId)) return "iat";
+        if ("gear".equals(paramId) || "gear_ecu".equals(paramId)) return "speed";
+        return null;
+    }
+
+    /** The ids plus their watch-look partners. The given set is not changed. */
+    public static Set<String> withWatchCompanions(Set<String> ids) {
+        Set<String> out = new LinkedHashSet<>(ids);
+        for (String id : ids) {
+            String p = watchPartner(id);
+            if (p != null) out.add(p);
+        }
+        return out;
+    }
 
     /** The ids plus their partners, so a two-reading panel gets both read. The given set is not changed. */
     public static Set<String> withCompanions(Set<String> ids) {
