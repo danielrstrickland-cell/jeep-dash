@@ -192,7 +192,10 @@ public final class WatchTheme implements Theme {
         Double partner = partnerValue;
         partnerValue = null;
         if (g.type == GaugeType.DIGITAL) window(c, g, p, value, partner, flashOn);
-        else if ("rpm".equals(p.id)) tach(c, g, p, shown, flashOn);
+        else if ("rpm".equals(p.id)) {
+            tach(c, g, p, shown, flashOn);
+            oilLamp(c, g, partner);
+        }
         else subDial(c, g, p, value, shown, partner, flashOn);
     }
 
@@ -302,6 +305,26 @@ public final class WatchTheme implements Theme {
         if (!Float.isNaN(pendDeg)) mainHand(c, a, pendX, pendY, pendR, pendDeg, light);
         hub(c, pendX, pendY, pendR * 0.065f);
         if (!light) layer(c, a.glass, pendX, pendY, pendR);
+    }
+
+    /** Amber until the oil is warm enough for full boost (see CayenneWatch.OIL_WARM_F); nothing once it is. */
+    private void oilLamp(Canvas c, GaugeSpec g, Double oil) {
+        if (oil == null || oil >= com.strickland.jeepdash.core.CayenneWatch.OIL_WARM_F) return;
+        float R = Math.min(g.w, g.h) / 2, cx = g.x + g.w / 2, cy = g.y + g.h / 2;
+        float x = cx - R * 0.13f, y = cy + R * 0.705f, lr = R * 0.02f;
+        pt.reset();
+        pt.setAntiAlias(true);
+        pt.setShader(new RadialGradient(x, y, lr * 3.5f, new int[]{0x99ffa000, 0x00ffa000}, null, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, lr * 3.5f, pt);
+        pt.setShader(null);
+        pt.setColor(0xffffb020);
+        c.drawCircle(x, y, lr, pt);
+        pt.setTypeface(Art.BOLD);
+        pt.setLetterSpacing(0.12f);
+        pt.setTextSize(R * 0.036f);
+        pt.setColor(0xffffb020);
+        c.drawText("OIL " + Math.round(oil) + "°", x + lr * 2.2f, y + R * 0.012f, pt);
+        pt.setLetterSpacing(0);
     }
 
     private static int alpha(int rgb, int alpha) { return (Math.max(0, Math.min(255, alpha)) << 24) | rgb; }

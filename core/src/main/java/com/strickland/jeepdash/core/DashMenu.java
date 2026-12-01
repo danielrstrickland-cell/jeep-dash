@@ -13,7 +13,7 @@ import java.util.Locale;
 public final class DashMenu {
     private DashMenu() { }
 
-    public static final String RECORD_ALL = "record_all";
+    public static final String RECORD_ALL = "record_all", SERVICE = "service";
     public static final String VEHICLE = "vehicle", FAST = "fast", SPEED_CORRECTION = "speed_correction",
             BLUETOOTH = "bluetooth", LINK_LOG = "link_log",
             EDIT = "edit", ADD = "add", SNAP = "snap", RESET = "reset",
@@ -28,6 +28,7 @@ public final class DashMenu {
     /** What the menu needs to know, filled in by the dash each time it opens. */
     public static final class State {
         public boolean porsche;
+        public String serviceLine;             // the Cayenne's oil-change countdown; null on the Jeep
         public String look = "xp";
         public String nextLook;
         public boolean linked;                 // the link service is bound
@@ -70,6 +71,7 @@ public final class DashMenu {
         car.add(new Entry(RECORD_ALL, "Record everything in the drive log: " + onOff(s.recordAll)
                 + (s.recordAll ? " (every value read; each updates less often)" : " (only what is on screen)")));
         car.add(new Entry(SPEED_CORRECTION, correctionLabel(s.speedCorrectionPct)));
+        if (s.porsche && s.serviceLine != null) car.add(new Entry(SERVICE, s.serviceLine + ": tap when changed, or to set the interval"));
         car.add(new Entry(BLUETOOTH, "Android Bluetooth settings (to pair the dongle)"));
         car.add(new Entry(LINK_LOG, "Share link log (for troubleshooting)"));
         add(out, "Car and connection", car);

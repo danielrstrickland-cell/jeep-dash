@@ -232,9 +232,9 @@ public class KwpTest {
     }
 
     public static void everyPorscheValueHasAGaugeRange() {
-        T.eq(45, PorscheCatalog.all().size(), "the nine recorded values, the boost sensor, battery volts, peak boost,"
+        T.eq(55, PorscheCatalog.all().size(), "the nine recorded values, the boost sensor, battery volts, peak boost,"
                 + " boost and peak boost three more ways each,"
-                + " the sixteen from the warm-idle capture, the six worked out by the screen itself and the four fuel gauges, and the music EQ strip");
+                + " the sixteen from the warm-idle capture, the six worked out by the screen itself and the four fuel gauges, the music EQ strip and the ten watch and service figures");
         for (Param p : PorscheCatalog.all()) T.ok(!p.unit.isEmpty(), p.id + " has a unit to show in the gauge picker");
         for (Param p : PorscheCatalog.all()) {
             T.ok(p.max > p.min, p.id + " has a scale");

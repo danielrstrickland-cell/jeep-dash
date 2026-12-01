@@ -47,6 +47,7 @@ public final class TestMain {
             DelayEstimatorTest.class,
             MotionTest.class,
             OrbitViewTest.class,
+            CayenneWatchTest.class,
             WatchLayoutTest.class,
             TrailWorldTest.class,
             KwpTest.class,

@@ -234,6 +234,17 @@ public final class PorscheCatalog {
         screen("mpg_avg", "MPG this drive", "mpg", 0, 40);
         screen("fuel_used", "Fuel used this drive", "gal", 0, 10);
         screen("fuel_gph", "Fuel flow", "gal/h", 0, 50);        // the turbo goes past 30 at full throttle
+        // worked out from the readings above (see CayenneWatch and ServiceCountdown)
+        screen("boost_short", "Boost short of target", "psi", 0, 10);
+        screen("cam_gap", "Cam gap between banks", "deg", 0, 20);
+        screen("bank_gap", "Fuel trim gap, bank 1 - 2", "%", -25, 25);
+        screen("warmup", "Oil warm-up", "%", 0, 100);
+        screen("cooldown", "Turbo cool-down", "s", 0, 120);
+        screen("sixty_130", "60-130 time", "s", 0, 30);
+        screen("quarter", "Quarter mile", "s", 0, 25);
+        screen("quarter_mph", "Quarter-mile trap speed", "mph", 0, 160);
+        screen("hp_est", "Power (estimate from air flow)", "hp", 0, 600);
+        screen("oil_due", "Oil change due", "mi", -2000, 10000);
         // not a reading: the music, as a segmented equalizer strip drawn in the face's own style (see VizStrip)
         screen("music_eq", "Music EQ", "music", 0, 1);
     }

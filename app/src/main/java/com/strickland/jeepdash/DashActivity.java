@@ -338,12 +338,40 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         return out;
     }
 
+    /** The Cayenne's oil change: mark it done, or pick the interval. */
+    private void chooseService() {
+        if (service == null) return;
+        com.strickland.jeepdash.core.ServiceCountdown c = service.oilCountdown();
+        String[] items = new String[com.strickland.jeepdash.core.ServiceCountdown.INTERVALS.length + 1];
+        items[0] = "Oil changed today (start the count again)";
+        for (int i = 0; i < com.strickland.jeepdash.core.ServiceCountdown.INTERVALS.length; i++) {
+            int m = com.strickland.jeepdash.core.ServiceCountdown.INTERVALS[i];
+            items[i + 1] = String.format(java.util.Locale.US, "Every %,d miles%s", m, m == c.interval() ? " (now)" : "");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(c.label())
+                .setItems(items, (d, which) -> {
+                    if (which == 0) c.oilChanged();
+                    else c.setInterval(com.strickland.jeepdash.core.ServiceCountdown.INTERVALS[which - 1]);
+                    service.saveOilCountdown();
+                })
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    /** The Cayenne watch's line, if it has one now. */
+    private String cayenneLine() {
+        if (service == null || !Catalog.porsche()) return null;
+        return service.cayenne().notice(service.values().get("speed", LinkService.now()));
+    }
+
     private void refreshNotice() {
         noticeAt = LinkService.now();
         if (service != null && !Catalog.porsche())
             service.values().put("normal", NormalStore.get(this).drivesLearned(), noticeAt);
         String n = NormalStore.get(this).notice(gaugeUnits());
-        String line = !tabletLine.isEmpty() ? tabletLine : n == null ? "" : n;
+        String cay = cayenneLine();
+        String line = !tabletLine.isEmpty() ? tabletLine : cay != null ? cay : n == null ? "" : n;
         if (!line.equals(view.chrome.notice)) {
             view.chrome.notice = line;
             view.invalidate();
@@ -356,6 +384,19 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         if (n.isEmpty()) return;
         if (n.equals(tabletLine)) {
             showTabletHeat();
+            return;
+        }
+        if (n.equals(cayenneLine())) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Worth a look")
+                    .setMessage(n + "\n\nThe dash noticed this from the engine computer's own readings. It is a hint "
+                            + "of where to look, not a diagnosis. Dismiss hides it until the next drive.")
+                    .setPositiveButton("Dismiss", (d, w) -> {
+                        service.cayenne().dismiss(service.values().get("speed", LinkService.now()));
+                        refreshNotice();
+                    })
+                    .setNegativeButton("Close", null)
+                    .show();
             return;
         }
         new AlertDialog.Builder(this)
@@ -1034,6 +1075,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         s.codes = service != null && service.codesAvailable();
         s.fastAvailable = service != null && service.fastRefreshAvailable();
         s.recordAll = service != null && service.recordAll();
+        if (s.porsche && service != null) s.serviceLine = service.oilCountdown().label();
         if (s.fastAvailable) {
             PollRunner.Fast f = service.fastRefresh();
             s.fast = f == PollRunner.Fast.ON ? "on" : f == PollRunner.Fast.OFF ? "off" : "backed_off";
@@ -1092,6 +1134,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 if (service != null) service.setRecordAll(!service.recordAll());
                 break;
             case DashMenu.SPEED_CORRECTION: chooseSpeedCorrection(); break;
+            case DashMenu.SERVICE: chooseService(); break;
             case DashMenu.BLUETOOTH: openBluetoothSettings(); break;
             case DashMenu.LINK_LOG: shareLinkLog(); break;
             case DashMenu.EDIT: onDashAction("edit"); break;

@@ -169,6 +169,11 @@ public class LinkService extends Service {
     // keep going (and reach the drive log) whichever screen is in front. The screen's sensors add to carMotion:
     // the first shove of a launch and GPS speed standing in (see TabletSensors).
     private final Motion carMotion = new Motion();
+    // the Cayenne's health watches and timers, and its oil-change countdown (see CayenneWatch, ServiceCountdown)
+    private final com.strickland.jeepdash.core.CayenneWatch cayenne = new com.strickland.jeepdash.core.CayenneWatch();
+    private com.strickland.jeepdash.core.ServiceCountdown oil;
+    private long oilTickAt = -1;
+    private static final String OIL_PREF = "oil_countdown_p";
     private final Gears gears = Catalog.porsche() ? Gears.porsche() : Gears.jeep();
     private static final String GEARING_KEY = Catalog.porsche() ? "gearing_p" : "gearing";
     private static final long RPM_WITHIN_MS = 1500;        // engine and road speed this close in time make a pair
@@ -233,6 +238,7 @@ public class LinkService extends Service {
         ids = TimingPulled.withInputs(ids, dashShown, Catalog.porsche());     // timing pulled, likewise
         // the learning alerts: engine speed, then road speed and coolant near idle, the idle values at warm idle
         if (normal != null) ids = NormalReadings.withInputs(ids, Catalog.porsche(), learnNearIdle, learnStoppedWarm);
+        if (Catalog.porsche()) ids = com.strickland.jeepdash.core.CayenneWatch.withInputs(ids, learnStoppedWarm);
         ids = SpeedVolume.withSpeed(ids, volumeStrength);         // speed is read while volume follows it
         active = SoundEngine.withInputs(ids, this, Catalog.porsche());   // and what the Sound hub's DSP follows
         activeDirty = true;
@@ -445,6 +451,33 @@ public class LinkService extends Service {
     }
 
     private void putIf(String id, Double v, long now) { if (v != null) values.put(id, v, now); }
+
+    // ---------------- the Cayenne's watches and service countdown ----------------
+
+    public com.strickland.jeepdash.core.CayenneWatch cayenne() { return cayenne; }
+
+    /** The oil-change countdown (Cayenne), loaded on first use. */
+    public synchronized com.strickland.jeepdash.core.ServiceCountdown oilCountdown() {
+        if (oil == null) oil = com.strickland.jeepdash.core.ServiceCountdown.parse(
+                getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).getString(OIL_PREF, null));
+        return oil;
+    }
+
+    public void saveOilCountdown() {
+        getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).edit().putString(OIL_PREF, oilCountdown().format()).apply();
+    }
+
+    /** Ticker thread: the watches read the latest values; road speed counts miles toward the oil change. */
+    private void watchCayenne() {
+        if (!Catalog.porsche()) return;
+        long now = now();
+        cayenne.tick(values, now);
+        com.strickland.jeepdash.core.ServiceCountdown c = oilCountdown();
+        Double mph = values.get("speed", now);
+        if (mph != null && oilTickAt >= 0 && c.add(mph, (now - oilTickAt) / 1000.0)) saveOilCountdown();
+        oilTickAt = now;
+        values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, c.milesLeft(), now);
+    }
 
     // ---------------- timing pulled (Jeep) ----------------
 
@@ -1322,6 +1355,7 @@ public class LinkService extends Service {
         workOutMotion();
         countFuel();
         workOutTiming();
+        watchCayenne();
         sampleMisfire();
         if (++tickCount % 5 == 0) followSpeed();
         if (tickCount % 5 == 0 && !Catalog.porsche()) {
@@ -1349,6 +1383,7 @@ public class LinkService extends Service {
         if (dataLately && !driving) {
             driving = true;
             driveStartedMs = t;
+            cayenne.newDrive();
         } else if (driving && !dataLately && t - lastDataMs > LOG_CLOSE_MS) {
             driving = false;
         }

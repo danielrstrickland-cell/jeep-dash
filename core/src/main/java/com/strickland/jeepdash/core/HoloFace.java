@@ -75,6 +75,7 @@ public final class HoloFace {
     /** The watch look (Porsche): volts share a sub-dial with intake air, the gear window shows road speed too. */
     public static String watchPartner(String paramId) {
         if ("batt_v".equals(paramId)) return "iat";
+        if ("rpm".equals(paramId)) return "oil_temp";        // the tach's oil warm-up lamp
         if ("gear".equals(paramId) || "gear_ecu".equals(paramId)) return "speed";
         return null;
     }
