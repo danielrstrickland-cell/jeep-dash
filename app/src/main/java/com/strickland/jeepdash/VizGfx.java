@@ -204,7 +204,7 @@ final class VizGfx {
 
     private void next(VizPainter p) {
         step++;
-        if (step >= VizTune.CHOICES.length * 2) {
+        if (step >= p.choices.length * 2) {
             finish(p, true);
             return;
         }
@@ -215,8 +215,8 @@ final class VizGfx {
             p.tune.set(VizTune.GLOBAL, "crt", 0);
             p.tune.set(VizTune.GLOBAL, "storm", 0);
         }
-        p.changeLook(VizTune.CHOICES[step / 2]);
-        p.message = "Graphics test " + (step + 1) + " of " + VizTune.CHOICES.length * 2 + ": "
+        p.changeLook(p.choices[step / 2]);
+        p.message = "Graphics test " + (step + 1) + " of " + p.choices.length * 2 + ": "
                 + VizPainter.LOOKS[p.look] + (effectsOn() ? ", effects on" : ", effects off");
         stepTime = 0;
         stats.clear();

@@ -103,7 +103,7 @@ public final class DashMenu {
         music.add(new Entry(MUSIC_BUTTON, "Music button: " + onOff(s.musicButton)));
         if (s.linked)
             music.add(new Entry(VOLUME, "Volume follows speed (experimental): " + SpeedVolume.Strength.of(s.volume).name().toLowerCase(Locale.US)));
-        if (!s.porsche) music.add(new Entry(VISUALIZER, "Music visualizer"));
+        music.add(new Entry(VISUALIZER, "Music visualizer"));
         if (!s.porsche) music.add(new Entry(SOUND, "Sound (EQ, Calibrate, adaptive; or two-finger swipe up)"));
         if (!s.porsche) music.add(new Entry(PLAYER, "Lossless player (your files, with room correction)"));
         add(out, "Music", music);

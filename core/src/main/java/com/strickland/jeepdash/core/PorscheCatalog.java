@@ -234,6 +234,8 @@ public final class PorscheCatalog {
         screen("mpg_avg", "MPG this drive", "mpg", 0, 40);
         screen("fuel_used", "Fuel used this drive", "gal", 0, 10);
         screen("fuel_gph", "Fuel flow", "gal/h", 0, 50);        // the turbo goes past 30 at full throttle
+        // not a reading: the music, as a segmented equalizer strip drawn in the face's own style (see VizStrip)
+        screen("music_eq", "Music EQ", "music", 0, 1);
     }
 
     private static void screen(String id, String name, String unit, double min, double max) {

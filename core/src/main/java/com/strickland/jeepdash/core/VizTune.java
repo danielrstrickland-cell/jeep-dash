@@ -101,15 +101,29 @@ public final class VizTune {
     public static final int SMOOTH = 1;
 
     /** A saved look, or Smooth when it was the boom meters or makes no sense. */
-    public static int savedLook(int saved) {
-        for (int c : CHOICES) if (c == saved) return saved;
+    public static int savedLook(int saved) { return savedLook(saved, CHOICES); }
+
+    /** A saved look, if it is one of these choices; otherwise Smooth. */
+    public static int savedLook(int saved, int[] choices) {
+        for (int c : choices) if (c == saved) return saved;
         return SMOOTH;
     }
 
     /** The look after this one, for the LOOK button. */
-    public static int nextLook(int look) {
-        for (int c : CHOICES) if (c > look) return c;
-        return CHOICES[0];
+    public static int nextLook(int look) { return nextLook(look, CHOICES); }
+
+    /** The next look among these choices (they are in order), round to the first. */
+    public static int nextLook(int look, int[] choices) {
+        for (int c : choices) if (c > look) return c;
+        return choices[0];
+    }
+
+    /**
+     * The looks on the Cayenne's head unit (a much smaller graphics chip): only the light ones, plus MilkDrop
+     * when the head unit can run it. Blocks, Smooth, Bass ring, Swirl, MilkDrop, Dolphins.
+     */
+    public static int[] porscheChoices(boolean milk) {
+        return milk ? new int[]{0, 1, 3, 4, MILK, DOLPHINS} : new int[]{0, 1, 3, 4, DOLPHINS};
     }
 
     /** Indexed by look: blocks, smooth, (the boom meters' old place), bass ring, swirl. */

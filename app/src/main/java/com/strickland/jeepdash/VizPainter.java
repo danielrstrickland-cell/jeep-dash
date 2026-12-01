@@ -22,7 +22,7 @@ public final class VizPainter {
     public static final int[] COUNTS = {16, 24, 32, 48, 64, 96};    // how many bars are drawn
     /** By look number; number 2 (the boom meters) was taken out, see VizTune.CHOICES. */
     public static final String[] LOOKS = {"Blocks", "Smooth", "", "Bass ring", "Swirl", "Ferrofluid", "MilkDrop", "Road", "Lava lamp", "Mandelbrot", "Street racer", "Sub cam", "Dolphins"};
-    public static final String[] COLORS = {"RPM", "Vice", "Factory", "XP", "Fire", "Ice", "Classic"};
+    public static final String[] COLORS = {"RPM", "Vice", "Factory", "XP", "Fire", "Ice", "Classic", "80s", "Roma"};
     /** low, middle, high, accent. The first profile follows the engine instead. */
     private static final int[][] PROFILES = {
             null,
@@ -32,6 +32,8 @@ public final class VizPainter {
             {0xFFD81E05, 0xFFFF7A0F, 0xFFFFD21F, 0xFFFFFFFF},      // Fire
             {0xFF1B4DFF, 0xFF39C2FF, 0xFFD6F8FF, 0xFFFFFFFF},      // Ice
             {0xFF19C23A, 0xFFE8D21A, 0xFFFF2A1A, 0xFFFFFFFF},      // Classic stereo
+            {0xFF19E05A, 0xFFFFB000, 0xFFFF2A1A, 0xFFFFE9A0},      // 80s: the digital dash's green, amber, red
+            {0xFF7A0A12, 0xFFD3142B, 0xFFC9CED6, 0xFFFFFFFF},      // Roma: deep red, rosso, silver
     };
     private static final Typeface BOLD = Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
     private static final float[] SWEEP_STOPS = {0f, 0.5f, 1f};
@@ -92,6 +94,10 @@ public final class VizPainter {
     public final RectF[] presetSave = rects(PRESETS), presetLoad = rects(PRESETS);
     public final String[] presetInfo = {"Empty", "Empty", "Empty"};
     public final RectF gfxTest = new RectF(), gfxShare = new RectF();
+    /** The Cayenne's head unit: fewer settings (no tune window), only the light looks. */
+    public boolean simple;
+    public int[] choices = VizTune.CHOICES;
+    public final RectF rowTest = new RectF(), rowShare = new RectF();
     public boolean testing;                 // the graphics test is running
 
     // a look change fades and zooms from the old look into the new one
@@ -394,11 +400,23 @@ public final class VizPainter {
         track(c, sliderX0, sliderX1, knob, sy, u);
         r += rowH;
         divider(c, left, right, r, u);
-        r = row(c, rowTune, left, right, r, rowH, "Tune this look", "\u203A", u);
-        r = row(c, rowEffects, left, right, r, rowH, "Effects and presets", "\u203A", u);
+        if (simple) {                                                   // the Cayenne: set and forget
+            rowTune.setEmpty();
+            rowEffects.setEmpty();
+        } else {
+            rowTest.setEmpty();
+            rowShare.setEmpty();
+            r = row(c, rowTune, left, right, r, rowH, "Tune this look", "\u203A", u);
+            r = row(c, rowEffects, left, right, r, rowH, "Effects and presets", "\u203A", u);
+        }
         r = row(c, rowHide, left, right, r, rowH, "Hide controls", "3 fingers", u);
-        if (music) row(c, musicButton, left, right, r, rowH, "Music", musicOpen ? "Close" : "\u203A", u);
+        if (music) r = row(c, musicButton, left, right, r, rowH, "Music", musicOpen ? "Close" : "\u203A", u);
         else musicButton.setEmpty();
+        if (simple) {
+            divider(c, left, right, r, u);
+            r = row(c, rowTest, left, right, r, rowH, testing ? "Stop graphics test" : "Graphics test", "about 80 s", u);
+            row(c, rowShare, left, right, r, rowH, "Share graphics log", "\u203A", u);
+        }
     }
 
     /** MilkDrop's rows: which preset, Prev / Lock / Next, the star, and what to play. */

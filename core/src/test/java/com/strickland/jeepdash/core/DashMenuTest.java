@@ -125,13 +125,13 @@ public class DashMenuTest {
         T.eq(null, find(m, DashMenu.XP_MODE), "none on 80s digital");
     }
 
-    public static void thePorscheHasNoVisualizerOrFastRefresh() {
+    public static void thePorscheHasTheVisualizerButNoFastRefresh() {
         DashMenu.State s = jeepXp();
         s.porsche = true;
         s.look = "p_gt";
         s.fastAvailable = false;
         List<DashMenu.Group> m = DashMenu.build(s);
-        T.eq(null, find(m, DashMenu.VISUALIZER), "no visualizer on the Cayenne");
+        T.ok(find(m, DashMenu.VISUALIZER) != null, "the Cayenne has the (light) visualizer too");
         T.eq(null, find(m, DashMenu.FAST), "fast refresh is the Jeep line's");
         T.eq("Vehicle: Porsche Cayenne", find(m, DashMenu.VEHICLE).label, "vehicle");
     }

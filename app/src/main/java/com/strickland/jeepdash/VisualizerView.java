@@ -83,7 +83,10 @@ public class VisualizerView extends View {
         super(context);
         this.host = host;
         density = context.getResources().getDisplayMetrics().density;
-        prefs = context.getSharedPreferences("viz", Context.MODE_PRIVATE);
+        boolean cayenne = com.strickland.jeepdash.core.Catalog.porsche();
+        prefs = context.getSharedPreferences(cayenne ? "viz_p" : "viz", Context.MODE_PRIVATE);
+        painter.simple = cayenne;
+        painter.choices = cayenne ? VizTune.porscheChoices(MilkDrop.ready()) : VizTune.CHOICES;
         SwirlLook plain = new SwirlLook();                          // the old main-processor swirl, as a fallback
         GpuSwirl xp = GpuSwirl.supported() ? new GpuSwirl() : null;
         painter.swirl = (c, w, h, dt, sec, p) -> {
@@ -96,11 +99,17 @@ public class VisualizerView extends View {
             build(VizTune.SUBS, () -> new GpuSubs(motion));
         }
         painter.gpu[VizTune.DOLPHINS] = new DolphinLook();                // plain drawing: every tablet
-        painter.look = VizTune.savedLook(prefs.getInt("look2", 0));      // the old boom meters become Smooth
+        painter.look = VizTune.savedLook(prefs.getInt("look2", 0), painter.choices);  // retired looks become Smooth
         painter.color = Math.floorMod(prefs.getInt("color", 1), VizPainter.COLORS.length);
         int bars = prefs.getInt("bars", 32);
         for (int n : VizPainter.COUNTS) if (n == bars) painter.shown = n;
         painter.tune = VizTune.load(prefs.getString("tune", null));
+        if (cayenne && !prefs.contains("tune")) {                    // the Cayenne's set-and-forget starting point
+            painter.tune.set(VizTune.GLOBAL, "autodelay", 0);          // the head unit plays straight to its amp
+            painter.tune.set(VizTune.GLOBAL, "storm", 0);
+            painter.tune.set(VizTune.GLOBAL, "bloom", 0.4f);
+            painter.color = 7;                                          // the 80s face's colours
+        }
         for (int i = 0; i < VizPainter.PRESETS; i++) painter.presetInfo[i] = describe(prefs.getString("preset" + i, null));
     }
 
@@ -280,7 +289,7 @@ public class VisualizerView extends View {
             sound(s, now);
         }
         motion.step(dt, painter.tune.get(VizTune.GLOBAL, "tilt"));
-        autoDelay.setEnabled(running && painter.tune.on(VizTune.GLOBAL, "autodelay"));
+        autoDelay.setEnabled(running && !painter.simple && painter.tune.on(VizTune.GLOBAL, "autodelay"));
         painter.sloshX = motion.sloshX();
         painter.sloshY = motion.sloshY();
         painter.safeTop = safeTop();
@@ -446,7 +455,7 @@ public class VisualizerView extends View {
         } else if (p.rowDash.contains(x, y)) {
             host.onDashButton();
         } else if (p.lookPrev.contains(x, y) || p.lookNext.contains(x, y)) {
-            p.changeLook(p.lookNext.contains(x, y) ? VizTune.nextLook(p.look) : prevLook(p.look));
+            p.changeLook(p.lookNext.contains(x, y) ? VizTune.nextLook(p.look, p.choices) : prevLook(p.look, p.choices));
         } else if (p.colorPrev.contains(x, y)) {
             p.color = Math.floorMod(p.color - 1, VizPainter.COLORS.length);
         } else if (p.colorNext.contains(x, y)) {
@@ -466,6 +475,12 @@ public class VisualizerView extends View {
             milk.saveStars();
         } else if (milk != null && p.milkPlay.contains(x, y)) {
             p.tune.set(VizTune.MILK, "play", (Math.round(p.tune.get(VizTune.MILK, "play")) + 1) % 3);
+        } else if (p.simple && p.rowTest.contains(x, y)) {
+            gfx.startTest(p);
+            p.drawerOpen = !gfx.testing;
+            p.testing = gfx.testing;
+        } else if (p.simple && p.rowShare.contains(x, y) && getContext() instanceof Activity) {
+            gfx.share((Activity) getContext());
         } else if (p.rowHide.contains(x, y)) {
             p.drawerOpen = false;
             p.hidden = true;
@@ -475,10 +490,10 @@ public class VisualizerView extends View {
         }
     }
 
-    private static int prevLook(int look) {
-        int n = VizTune.CHOICES.length;
-        for (int i = 0; i < n; i++) if (VizTune.CHOICES[i] == look) return VizTune.CHOICES[(i + n - 1) % n];
-        return VizTune.CHOICES[0];
+    private static int prevLook(int look, int[] choices) {
+        int n = choices.length;
+        for (int i = 0; i < n; i++) if (choices[i] == look) return choices[(i + n - 1) % n];
+        return choices[0];
     }
 
     /** A tap inside the tune window; a tap outside it closes it. */

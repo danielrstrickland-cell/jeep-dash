@@ -208,6 +208,8 @@ public class DashView extends View implements HoloLoop.Layers {
         if (w > 0 && h > 0) host.onDashSize(wDp, hDp);
     }
 
+    private boolean musicStrip;
+
     @Override
     protected void onDraw(Canvas c) {
         if (theme == null || wDp <= 0) return;
@@ -216,6 +218,7 @@ public class DashView extends View implements HoloLoop.Layers {
         lastFrameMs = now;
         boolean blink = (now / 250) % 2 == 0;      // 2 Hz
         boolean moving = false, flashing = false;
+        musicStrip = false;
 
         c.save();
         c.scale(density, density);
@@ -238,6 +241,13 @@ public class DashView extends View implements HoloLoop.Layers {
                 for (GaugeSpec g : layout.gauges) {
                     Param p = Catalog.byId(g.paramId);
                     if (p == null) continue;
+                    if ("music_eq".equals(p.id)) {                  // the Music EQ strip draws itself (see VizStrip)
+                        int style = theme instanceof com.strickland.jeepdash.theme.RetroTheme ? VizStrip.RETRO
+                                : theme instanceof com.strickland.jeepdash.theme.GtTheme ? VizStrip.ROMA : VizStrip.PLAIN;
+                        VizStrip.draw(c, g.x, g.y, g.w, g.h, style, chrome.editing);
+                        musicStrip = true;
+                        continue;
+                    }
                     Double v = values == null ? null : values.get(p.id, now);
                     Double s = tween(g.key, p, v, dt);
                     if (s != null && !s.equals(v)) moving = true;
@@ -259,6 +269,7 @@ public class DashView extends View implements HoloLoop.Layers {
         c.restore();
         if (holo != null && loop != null && loop.running()) return;        // HoloLoop paces the Holo look
         if (moving) postInvalidateOnAnimation();
+        else if (musicStrip) postInvalidateDelayed(33);                  // the Music EQ strip moves with the music
         else if (flashing) postInvalidateDelayed(100);
         // one pending at a time, so it never adds frames of its own while readings are coming in
         removeCallbacks(idleRedraw);
