@@ -21,7 +21,7 @@ public final class VizPainter {
     public static final int BANDS = 96;                              // how finely the sound is analysed
     public static final int[] COUNTS = {16, 24, 32, 48, 64, 96};    // how many bars are drawn
     /** By look number; number 2 (the boom meters) was taken out, see VizTune.CHOICES. */
-    public static final String[] LOOKS = {"Blocks", "Smooth", "", "Bass ring", "Swirl", "Ferrofluid", "MilkDrop", "Road", "Lava lamp", "Mandelbrot", "Street racer", "Sub cam", "Dolphins"};
+    public static final String[] LOOKS = {"Blocks", "Smooth", "", "Bass ring", "Swirl", "Ferrofluid", "MilkDrop", "Road", "Lava lamp", "Mandelbrot", "Street racer", "Sub cam", "DEH display"};
     public static final String[] COLORS = {"RPM", "Vice", "Factory", "XP", "Fire", "Ice", "Classic", "80s", "Roma"};
     /** low, middle, high, accent. The first profile follows the engine instead. */
     private static final int[][] PROFILES = {
@@ -61,6 +61,8 @@ public final class VizPainter {
     public long milkChangedMs;
     public final RectF milkPrev = new RectF(), milkLock = new RectF(), milkNext = new RectF();
     public final RectF milkStar = new RectF(), milkPlay = new RectF(), milkDownload = new RectF();             // frames a second, smoothed, for the optional counter
+    public String trackTitle;            // the song, for the DEH display's text line; null when not known
+    public java.util.function.LongSupplier trackPos;   // play time in ms, -1 when not known
     public Double speed;                 // mph from the Jeep, null when not connected
 
     // What to draw; the view fills these in before every frame.

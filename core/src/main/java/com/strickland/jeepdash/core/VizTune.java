@@ -132,7 +132,7 @@ public final class VizTune {
 
     /**
      * The looks on the Cayenne's head unit (a much smaller graphics chip): only the light ones, plus MilkDrop
-     * when the head unit can run it. Blocks, Smooth, Bass ring, Swirl, MilkDrop, Dolphins.
+     * when the head unit can run it. Blocks, Smooth, Bass ring, Swirl, MilkDrop, DEH display.
      */
     public static int[] porscheChoices(boolean milk) {
         return milk ? new int[]{0, 1, 3, 4, MILK, DOLPHINS} : new int[]{0, 1, 3, 4, DOLPHINS};
@@ -170,11 +170,12 @@ public final class VizTune {
                     toggle("box", "Show box"), toggle("cut", "Cutaway (box off)"),
                     toggle("readout", "Excursion readout"), toggle("port", "Port air"),
                     toggle("rings", "LED ring"), toggle("sway", "Camera sway")},
-            {GAIN, slider("jump", "Jump height", 0, 2, 1),
+            {GAIN, new Knob("mode", "Display", 0, 6, 0, false,
+                    new String[]{"Dolphin", "Race", "Cube", "Piston", "Shapes", "Meter1", "Meter2"}),
                     new Knob("color", "Display colour", 0, 2, 0, false, new String[]{"OEL", "P9000", "Profile"}),
                     new Knob("tint", "P9000 colour", 0, 3, 0, false, new String[]{"Blue", "Green", "Yellow", "Orange"}),
-                    slider("halo", "Glow", 0, 1.5f, 1), toggle("grid", "Dot grid"),
-                    toggle("swimmer", "Swimmer"), toggle("meter", "Level meter")},
+                    slider("jump", "Dolphin jumps", 0, 2, 1), slider("halo", "Glow", 0, 1.5f, 1),
+                    toggle("grid", "Dot grid"), toggle("text", "Track and time")},
     };
     private static final Knob[] SHARED = {GAIN, GLOW};
 

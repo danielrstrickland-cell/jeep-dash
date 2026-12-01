@@ -39,6 +39,7 @@ final class MusicSession implements MediaSessionManager.OnActiveSessionsChangedL
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<MediaController> watched = new ArrayList<>();
     private MediaController followed;
+    private volatile PlaybackState followedState;   // kept so the play time can be read every frame without asking
     private MediaSessionManager sessions;
     private boolean access, running;
 
@@ -196,12 +197,23 @@ final class MusicSession implements MediaSessionManager.OnActiveSessionsChangedL
         }
         int i = NowPlaying.pick(playing, since);
         followed = i < 0 ? null : watched.get(i);
+        followedState = followed == null ? null : followed.getPlaybackState();
         onChange.run();
     }
 
     boolean access() { return access; }
 
     boolean hasSession() { return followed != null; }
+
+    /** Where the song is now, in milliseconds, counted on from the last update while it plays; -1 when unknown. */
+    long positionMs() {
+        PlaybackState s = followedState;
+        if (followed == null || s == null || s.getPosition() < 0) return -1;
+        long p = s.getPosition();
+        if (s.getState() == PlaybackState.STATE_PLAYING && s.getLastPositionUpdateTime() > 0)
+            p += (long) ((android.os.SystemClock.elapsedRealtime() - s.getLastPositionUpdateTime()) * s.getPlaybackSpeed());
+        return Math.max(0, p);
+    }
 
     String title() { return meta(MediaMetadata.METADATA_KEY_TITLE); }
 
