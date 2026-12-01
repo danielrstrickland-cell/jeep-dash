@@ -87,6 +87,7 @@ public class VisualizerActivity extends Activity
         super.onStart();
         view.setRunning(true);
         if (music == null) music = new MusicSession(this, this::onMusicChanged);
+        view.painter.trackPos = music::positionMs;
         view.painter.music = MusicSession.buttonOn(this);
         if (!view.painter.music) view.painter.musicOpen = false;
         else {
@@ -297,6 +298,8 @@ public class VisualizerActivity extends Activity
         m.musicTitle = NowPlaying.titleLine(a, on, music.title(), music.artist(), 60);
         m.musicArtist = NowPlaying.artistLine(a, on, music.title(), music.artist(), 60);
         m.musicPlaying = music.playing();
+        String t = a && on ? music.title() : null, by = a && on ? music.artist() : null;
+        view.painter.trackTitle = t == null ? null : by == null || by.isEmpty() ? t : by + " - " + t;
         view.invalidate();
     }
 

@@ -99,7 +99,7 @@ public class VisualizerView extends View {
             build(VizTune.MANDEL, GpuMandel::new);
             build(VizTune.SUBS, () -> new GpuSubs(motion));
         }
-        painter.gpu[VizTune.DOLPHINS] = new DolphinLook();                // plain drawing: every tablet
+        painter.gpu[VizTune.DOLPHINS] = new DehLook();                    // plain drawing: every tablet
         painter.look = VizTune.savedLook(prefs.getInt("look2", 0), painter.choices);  // retired looks become Smooth
         painter.color = Math.floorMod(prefs.getInt("color", 1), VizPainter.COLORS.length);
         int bars = prefs.getInt("bars", 32);
