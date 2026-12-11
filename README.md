@@ -30,6 +30,18 @@ The XP look's Brightness setting is Auto (default), Always light or Always dark.
 
 ## Help
 
+**Auto-share drive logs (Diagnostics > Drive logs > Auto-share).** Pick a folder once, for example a Google Drive folder, with the system folder picker (choose it under Drive in the left list). From then on every finished drive log, MARK capture, engine-stopped capture and performance or benchmark file is copied there by itself, once each. No sign-in is needed; the Drive app does the upload. Wi-Fi only is the default; tap the button to allow any connection. Only date-and-time file names are used.
+
+**Fuel calibration without the tablet or dongle.** If some drives since the last fill-up were not counted, type the trip-odometer miles since that fill-up in the Calibrate box. Only the share of miles the dash counted is compared with the pump's gallons, so missed drives no longer cause an error. It needs at least 20% of the miles counted and 2 gal.
+
+**Performance log (Drive logs > Performance log).** Saves frame times for the 3D dash and the whole window (main thread, GPU, buffer swap, late frames, heat), graphics test results and errors, and opens the share sheet. Auto-share sends it too.
+
+**Frame rate (menu > Look > Frame rate).** Auto follows the Quality mode; Max runs the 3D dash at the screen's fastest rate (90 on the tablet), or pick 60 or 30. A lower rate runs cooler.
+
+**Benchmark / debug run (menu > Look).** A scripted, repeatable run of about 3 minutes: what each layer costs, each render feature switched off in turn, the three frame-rate caps, and a stress phase that raises the render scale until the frame rate falls over. It gives a score and per-test numbers, saves a jeepdash-bench file and Auto-share sends it. Run it before and after a change to compare. Leave the screen alone while it runs.
+
+**Graphics toggles and Resolution scale (menu > Look).** Switch MSAA, 3D bloom, shadows, ambient occlusion, glow layers and scanlines on or off, or change the render scale, to try a fix without a new build. They reset on restart (or with Reset).
+
 **Pause for Jeep Tune.** When the Jeep Tune app is reading the engine computer, Jeep Dash lets go of the dongle so both apps don't fight over it. The dash shows "Paused — Jeep Tune reading". It reconnects by itself when the read ends, or after 90 seconds of silence, so you don't need to do anything.
 
 **Tune log (Diagnostics menu).** Pick one of four profiles: Idle, Cruise, Cold start, or Pull. Follow the on-screen steps, tap Next step as you go, then tap Stop and save. To share the file, tap Send to Claude, which opens the share sheet. Pick Google Drive and the tuning folder.
