@@ -50,6 +50,7 @@ public final class TestMain {
             CayenneWatchTest.class,
             WatchLayoutTest.class,
             TrailWorldTest.class,
+            DriveSceneTest.class,
             KwpTest.class,
             SciCodesTest.class,
             FastRefreshTest.class,
