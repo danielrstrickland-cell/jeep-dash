@@ -744,7 +744,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         if (request == DriveShare.REQ_PICK) {
             if (result == RESULT_OK) {
                 DriveShare.picked(this, data);
-                showMessage("Auto-share", "Folder chosen. " + DriveShare.status(this));
+                showMessage("Auto-share", DriveShare.status(this));
             }
             return;
         }
@@ -1089,9 +1089,11 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle("Auto-share drive logs")
                 .setMessage("Each finished log (drives, MARK and engine-stopped captures) is copied to a folder you pick, "
-                        + "such as a Google Drive folder, so you do not have to send it. Pick the folder under Drive in the "
-                        + "list on the left. Only the file is sent, named by date and time.\n\nSends on: "
+                        + "such as a Google Drive folder, so you do not have to send it. Tap Pick folder, open the menu "
+                        + "(three lines, top left), choose Drive, open or make a folder and tap Use this folder. "
+                        + "Not the tablet's own storage. Only the file is sent, named by date and time.\n\nSends on: "
                         + (DriveShare.wifiOnly(this) ? "Wi-Fi only" : "any connection")
+                        + "\nFolder: " + (!on ? "none" : DriveShare.onDrive(this) ? "Google Drive" : "NOT Drive (change it)")
                         + "\nStatus: " + DriveShare.status(this))
                 .setPositiveButton(on ? "Change folder" : "Pick folder", (dlg, w) -> {
                     try {
@@ -1100,13 +1102,16 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                         showMessage("Auto-share", "This tablet has no folder picker.");
                     }
                 })
-                .setNegativeButton("Close", null);
+                .setNegativeButton(DriveShare.wifiOnly(this) ? "Any connection" : "Wi-Fi only", (dlg, w) -> {
+                    DriveShare.setWifiOnly(this, !DriveShare.wifiOnly(this));
+                    DriveShare.kick(this);
+                    showAutoShare();
+                });
         if (on) {
-            b.setNeutralButton(DriveShare.wifiOnly(this) ? "Any connection" : "Wi-Fi only", (dlg, w) -> {
-                DriveShare.setWifiOnly(this, !DriveShare.wifiOnly(this));
-                DriveShare.kick(this);
-                showAutoShare();
-            });
+            b.setNeutralButton("Test now", (dlg, w) -> new Thread(() -> {
+                final String res = DriveShare.test(getApplicationContext());
+                runOnUiThread(() -> showMessage("Auto-share test", res));
+            }, "share-test").start());
         }
         b.show();
         if (on) DriveShare.kick(this);

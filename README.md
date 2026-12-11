@@ -32,6 +32,8 @@ The XP look's Brightness setting is Auto (default), Always light or Always dark.
 
 **Auto-share drive logs (Diagnostics > Drive logs > Auto-share).** Pick a folder once, for example a Google Drive folder, with the system folder picker (choose it under Drive in the left list). From then on every finished drive log, MARK capture, engine-stopped capture and performance or benchmark file is copied there by itself, once each. No sign-in is needed; the Drive app does the upload. Wi-Fi only is the default; tap the button to allow any connection. Only date-and-time file names are used.
 
+**Picking the Drive folder, step by step.** Drive logs > Auto-share > Pick folder. In the picker tap the menu (three lines, top left), choose Drive, open or create a folder, tap Use this folder. If you pick a folder on the tablet's own storage the app says so and does not keep it. Tap Test now to write a small test file and see success or the exact error. Wi-Fi only is on by default; Test now ignores it.
+
 **Fuel calibration without the tablet or dongle.** If some drives since the last fill-up were not counted, type the trip-odometer miles since that fill-up in the Calibrate box. Only the share of miles the dash counted is compared with the pump's gallons, so missed drives no longer cause an error. It needs at least 20% of the miles counted and 2 gal.
 
 **Performance log (Drive logs > Performance log).** Saves frame times for the 3D dash and the whole window (main thread, GPU, buffer swap, late frames, heat), graphics test results and errors, and opens the share sheet. Auto-share sends it too.

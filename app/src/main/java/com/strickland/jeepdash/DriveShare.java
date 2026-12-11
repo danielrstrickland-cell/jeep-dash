@@ -48,6 +48,46 @@ final class DriveShare {
         prefs(c).edit().remove(K_TREE).putString(K_STATUS, "Off.").apply();
     }
 
+    /** True when the folder is provided by the Google Drive app (not the tablet's own storage or an SD card). */
+    static boolean isDrive(Uri tree) {
+        return tree != null && "com.google.android.apps.docs.storage".equals(tree.getAuthority());
+    }
+
+    /** True when a folder has been kept and it is a Drive folder. */
+    static boolean onDrive(Context c) {
+        String t = prefs(c).getString(K_TREE, null);
+        return t != null && isDrive(Uri.parse(t));
+    }
+
+    /**
+     * Writes a small test file to the chosen folder and says exactly what happened. Runs on the calling thread
+     * (call it from a background thread); the result is also kept as the status.
+     */
+    static String test(Context c) {
+        String treeStr = prefs(c).getString(K_TREE, null);
+        if (treeStr == null) return "No folder picked yet.";
+        Uri tree = Uri.parse(treeStr);
+        String where = isDrive(tree) ? "Google Drive folder" : "folder on the tablet's own storage (not Drive: nothing will reach Drive)";
+        String name = "jeepdash-test-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".txt";
+        String result;
+        try {
+            ContentResolver r = c.getContentResolver();
+            Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+            Uri dst = DocumentsContract.createDocument(r, parent, "text/plain", name);
+            if (dst == null) throw new java.io.IOException("the folder refused a new file (no write permission?)");
+            try (OutputStream out = r.openOutputStream(dst, "w")) {
+                if (out == null) throw new java.io.IOException("could not open the new file for writing");
+                out.write("Jeep Dash auto-share test\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            result = "Wrote " + name + " to the " + where + ". "
+                    + (isDrive(tree) ? "It should show in Drive within a minute or two." : "Pick a Drive folder instead.");
+        } catch (java.io.IOException | RuntimeException e) {
+            result = "Test failed on the " + where + ": " + e.getClass().getSimpleName() + ": " + e.getMessage();
+        }
+        prefs(c).edit().putString(K_STATUS, result).apply();
+        return result;
+    }
+
     /** Opens the system folder picker; the answer goes to DashActivity.onActivityResult. */
     static Intent pickIntent() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
@@ -60,6 +100,11 @@ final class DriveShare {
     static void picked(Context c, Intent data) {
         if (data == null || data.getData() == null) return;
         Uri tree = data.getData();
+        if (!isDrive(tree)) {
+            prefs(c).edit().putString(K_STATUS, "Not saved: that folder is on the tablet's own storage, not Google Drive. "
+                    + "Pick again and choose Drive in the left-hand list.").apply();
+            return;
+        }
         try {
             c.getContentResolver().takePersistableUriPermission(tree,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
