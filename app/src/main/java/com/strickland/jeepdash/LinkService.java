@@ -232,6 +232,11 @@ public class LinkService extends Service {
 
     /** Works the read list out again (also after a fill-up was marked). */
     public void refreshActive() {
+        if (stallOn && !Catalog.porsche()) {            // hot stall watch: only its few values, so each updates faster
+            active = com.strickland.jeepdash.core.StallWatch.idSet();
+            activeDirty = true;
+            return;
+        }
         FuelUse f = fuel;
         Set<String> ids = FuelUse.withInputs(wanted(), dashShown, Catalog.porsche(), f != null && f.fillStarted());
         ids = Motion.withCarInputs(ids, dashShown);              // gear, pull and 0-60 behind another screen
@@ -607,6 +612,33 @@ public class LinkService extends Service {
         if (r instanceof PollRunner) ((PollRunner) r).setFastRefresh(on);
     }
 
+    // ---------------- hot stall watch (reads only) ----------------
+
+    private volatile boolean stallOn;
+    private final com.strickland.jeepdash.core.StallWatch stallWatch = new com.strickland.jeepdash.core.StallWatch();
+
+    public boolean stallWatchAvailable() { return !Catalog.porsche(); }
+    public boolean stallWatchOn() { return stallOn; }
+
+    /** Hot stall watch on or off. On: only its values are read, with the fast refresh, until it is turned off. */
+    public void setStallWatch(boolean on) {
+        if (on == stallOn || Catalog.porsche()) return;
+        stallOn = on;
+        getSharedPreferences("link", MODE_PRIVATE).edit().putBoolean("stall_watch", on).apply();
+        Poller r = runner;
+        if (r instanceof PollRunner) ((PollRunner) r).setFastRefresh(on || getSharedPreferences("link", MODE_PRIVATE).getBoolean("fast", false));
+        refreshActive();
+    }
+
+    /** One line for the menu and its dialog: waiting for warm, armed, or what the last event looked like. */
+    public String stallWatchStatus() {
+        com.strickland.jeepdash.core.StallWatch.Event e = stallWatch.last();
+        String now = stallWatch.armed() ? "armed, watching" : "waiting for the engine to warm up (170F)";
+        if (e == null) return now;
+        return now + "\nLast: " + e.cause.label + " (" + e.trigger + ")" + (e.detail.isEmpty() ? "" : " - " + e.detail)
+                + "\n" + e.cause.why;
+    }
+
     /** True when stored codes can be read on this vehicle (both cars now). */
     public boolean codesAvailable() { return true; }
 
@@ -710,6 +742,7 @@ public class LinkService extends Service {
         volumeStrength = SpeedVolume.Strength.of(getSharedPreferences("link", MODE_PRIVATE).getString(VOLUME_PREF, null));
         SharedPreferences dash = getSharedPreferences(DashApp.PREFS, MODE_PRIVATE);
         recordAll = getSharedPreferences("link", MODE_PRIVATE).getBoolean("record_all", false);
+        stallOn = !Catalog.porsche() && getSharedPreferences("link", MODE_PRIVATE).getBoolean("stall_watch", false);
         savedGearing = dash.getFloat(GEARING_KEY, 0);
         gears.restore(savedGearing);                // what earlier drives taught it about this car
         speedCorrection = SpeedCorrection.clamp(dash.getFloat(correctionKey(), 0));
@@ -1289,7 +1322,7 @@ public class LinkService extends Service {
             r = new KwpRunner(s, values, LinkService::now);
         } else {
             PollRunner jeep = new PollRunner(s, new PollScheduler(OTHER_LINE_EVERY_MS), values, LinkService::now);
-            jeep.setFastRefresh(getSharedPreferences("link", MODE_PRIVATE).getBoolean("fast", false));
+            jeep.setFastRefresh(stallOn || getSharedPreferences("link", MODE_PRIVATE).getBoolean("fast", false));
             r = jeep;
         }
         r.setTrace(trace);
@@ -1439,6 +1472,16 @@ public class LinkService extends Service {
     private void sampleMisfire() {
         watchForStall();
         RollingCapture m = misfire;
+        if (stallOn && m != null && status == Status.LIVE) {
+            com.strickland.jeepdash.core.StallWatch.Event e = stallWatch.sample(values, now());
+            if (e != null) {
+                m.trigger(now(), e.reason());
+                note("-- hot stall watch: " + e.cause.label + " (" + e.trigger + ") " + e.detail);
+                final String msg = "Stall watch: likely " + e.cause.label + " - " + e.cause.why;
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show());
+            }
+        }
         if (m == null) return;
         if (status == Status.LIVE && runner != null) saveMisfire(m.sample(now(), values));
         else if (m.pending()) saveMisfire(m.finish());

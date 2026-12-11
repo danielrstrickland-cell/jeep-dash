@@ -73,6 +73,7 @@ public final class TestMain {
             ListenLogTest.class,
             PauseGateTest.class,
             RollingCaptureTest.class,
+            StallWatchTest.class,
             MisfireCodesTest.class,
             TuneLogTest.class,
             SpeedCalibrationTest.class,

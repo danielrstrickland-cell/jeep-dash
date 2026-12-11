@@ -14,7 +14,7 @@ public final class DashMenu {
     private DashMenu() { }
 
     public static final String RECORD_ALL = "record_all", SERVICE = "service";
-    public static final String VEHICLE = "vehicle", FAST = "fast", SPEED_CORRECTION = "speed_correction",
+    public static final String VEHICLE = "vehicle", FAST = "fast", STALL_WATCH = "stall_watch", SPEED_CORRECTION = "speed_correction",
             BLUETOOTH = "bluetooth", LINK_LOG = "link_log",
             EDIT = "edit", ADD = "add", SNAP = "snap", RESET = "reset",
             SWITCH_LOOK = "switch_look", XP_SCHEME = "xp_scheme", XP_MODE = "xp_mode", JEEP_BACKLIGHT = "jeep_backlight",
@@ -33,6 +33,7 @@ public final class DashMenu {
         public String nextLook;
         public boolean linked;                 // the link service is bound
         public boolean codes, fastAvailable;
+        public boolean stallAvailable, stallOn;   // hot stall watch (Jeep line only)
         public String fast = "off";            // off, on, backed_off
         public boolean recordAll;              // the drive log gets every value, not only the ones on screen
         public String xpScheme, xpMode, jeepBacklight;
@@ -71,6 +72,8 @@ public final class DashMenu {
         List<Entry> car = new ArrayList<>();
         car.add(new Entry(VEHICLE, "Vehicle: " + (s.porsche ? "Porsche Cayenne" : "Jeep Grand Cherokee")));
         if (s.linked && s.fastAvailable) car.add(new Entry(FAST, fastLabel(s.fast)));
+        if (s.linked && s.stallAvailable) car.add(new Entry(STALL_WATCH, "Hot stall watch (reads only): " + onOff(s.stallOn)
+                + (s.stallOn ? " (only its 10 values are read, fast; tap for status)" : " (fast reads of a few values, saves a capture and names the likely cause)")));
         car.add(new Entry(RECORD_ALL, "Record everything in the drive log: " + onOff(s.recordAll)
                 + (s.recordAll ? " (every value read; each updates less often)" : " (only what is on screen)")));
         car.add(new Entry(SPEED_CORRECTION, correctionLabel(s.speedCorrectionPct)));

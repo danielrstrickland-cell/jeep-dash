@@ -1188,6 +1188,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         s.codes = service != null && service.codesAvailable();
         s.fastAvailable = service != null && service.fastRefreshAvailable();
         s.recordAll = service != null && service.recordAll();
+        s.stallAvailable = service != null && service.stallWatchAvailable();
+        s.stallOn = service != null && service.stallWatchOn();
         if (s.porsche && service != null) s.serviceLine = service.oilCountdown().label();
         if (s.fastAvailable) {
             PollRunner.Fast f = service.fastRefresh();
@@ -1240,12 +1242,33 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 .setNegativeButton("Back", (dlg, which) -> showMenu()), holoOn, holoState.fx.animateMs > 0);
     }
 
+    /** Hot stall watch: tap to turn on (with what it does), or see its status and turn it off. Reads only. */
+    private void stallWatchDialog() {
+        if (service == null) return;
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this).setTitle("Hot stall watch");
+        if (service.stallWatchOn()) {
+            b.setMessage("On: " + service.stallWatchStatus()
+                    + "\n\nReading only RPM, volts, manifold, throttle, timing, both fuel trims, coolant, intake air and idle steps. "
+                    + "Gauges for anything else stay blank until you turn this off.")
+                    .setPositiveButton("Turn off", (d, w) -> service.setStallWatch(false))
+                    .setNegativeButton("Close", null);
+        } else {
+            b.setMessage("Reads only a few values, fast, once the engine is warm. If RPM drops, volts dip or fuel trim jumps "
+                    + "it saves a capture (30 s either side, with the drive logs) and says whether it looks like the crank sensor, "
+                    + "battery cables or fuel. Writes nothing to the engine computer.")
+                    .setPositiveButton("Turn on", (d, w) -> service.setStallWatch(true))
+                    .setNegativeButton("Cancel", null);
+        }
+        b.show();
+    }
+
     private void runEntry(String id) {
         switch (id) {
             case DashMenu.VEHICLE: confirmVehicle(); break;
             case DashMenu.FAST:
                 if (service != null) service.setFastRefresh(service.fastRefresh() != PollRunner.Fast.ON);
                 break;
+            case DashMenu.STALL_WATCH: stallWatchDialog(); break;
             case DashMenu.RECORD_ALL:
                 if (service != null) service.setRecordAll(!service.recordAll());
                 break;
