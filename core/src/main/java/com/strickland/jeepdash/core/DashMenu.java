@@ -22,7 +22,7 @@ public final class DashMenu {
             FUEL = "fuel",
             CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan",
             AUTO_START = "auto_start", UPDATE = "update", LISTEN = "listen", PROBE = "probe", TUNE_LOG = "tune_log",
-            TRUCK = "truck", ADD_TRUCK = "add_truck", QUALITY = "quality", FPS = "fps", PROFILE = "profile", GFX_TOGGLES = "gfx_toggles", GFX_SCALE = "gfx_scale", EFFECTS = "effects", CALM = "calm",
+            TRUCK = "truck", ADD_TRUCK = "add_truck", QUALITY = "quality", FPS = "fps", PROFILE = "profile", GFX_TOGGLES = "gfx_toggles", GFX_SCALE = "gfx_scale", RES = "res", EFFECTS = "effects", CALM = "calm",
             HEAT = "heat", CRASH = "crash";
 
     /** What the menu needs to know, filled in by the dash each time it opens. */
@@ -45,6 +45,7 @@ public final class DashMenu {
         public String scanProgress;            // a value scan under way; null when none
         public boolean hasTruck;               // the Holo look's layout has its 3D truck view
         public String truckMotion = "realistic";   // how hard the truck leans (TruckSettings wording)
+        public String resChoice = "Full";          // the 3D view's render size: Full or 1080p
         public String fpsChoice = "Auto";        // the Holo frame-rate cap: Auto, Max, 60 or 30
         public String quality = QualityMode.HIGH;  // the Holo look's Quality mode
         public boolean effects = true;         // Holo: hologram effects on
@@ -97,6 +98,7 @@ public final class DashMenu {
             look.add(new Entry(TRUCK, "3D truck: model, lighting, motion (" + s.truckMotion + ")"));
             look.add(new Entry(QUALITY, "Quality mode: " + s.quality));
             look.add(new Entry(FPS, "Frame rate: " + s.fpsChoice));
+            look.add(new Entry(RES, "3D resolution: " + s.resChoice));
             look.add(new Entry(PROFILE, "Benchmark / debug run (about 3 minutes)"));
             look.add(new Entry(GFX_TOGGLES, "Graphics toggles (testing)"));
             look.add(new Entry(GFX_SCALE, "Resolution scale (testing)"));

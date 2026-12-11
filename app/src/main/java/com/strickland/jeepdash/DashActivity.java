@@ -564,6 +564,10 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         String chosen = QualityMode.pick(prefs.getString(HoloSettingsDialog.QUALITY, null));
         QualityMode base = QualityMode.of(HeatGuard.mode(chosen, heatCap));
         QualityMode q = GfxDebug.scene(base);
+        if ("1080p".equals(prefs.getString(RES_PREF, "Full")) && GfxDebug.scale == null && view.getWidth() > 1920) {
+            // render the 3D view as if the screen were 1920 wide, then the screen scales it up; gauges stay sharp
+            q = q.with(q.renderScale * 1920f / view.getWidth(), null, null, null, null, null);
+        }
         boolean paused = heatCap >= HeatGuard.CAP_2D;
         holoState.mode = q;
         if (frameWatch != null && !benchRunning) frameWatch.context(look + " " + q.name + (heatCap > 0 ? " (heat cap " + heatCap + ")" : "")
@@ -1172,6 +1176,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         if (l != null) for (GaugeSpec g : l.gauges) s.hasTruck |= g.type == GaugeType.TRUCK;
         s.truckMotion = HoloSettingsDialog.motionLabel(prefs.getFloat(HoloSettingsDialog.MOTION, 0.35f));
         s.fpsChoice = prefs.getString(FPS_PREF, "Auto");
+        s.resChoice = prefs.getString(RES_PREF, "Full");
         s.quality = QualityMode.pick(prefs.getString(HoloSettingsDialog.QUALITY, null));
         s.effects = prefs.getBoolean(HoloSettingsDialog.EFFECTS, true);
         s.calm = prefs.getBoolean(HoloSettingsDialog.CALM, true);
@@ -1265,6 +1270,12 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                     applyQuality();
                 });
                 break;
+            case DashMenu.RES:
+                pick("3D resolution", new String[]{"Full", "1080p"}, prefs.getString(RES_PREF, "Full"), v -> {
+                    prefs.edit().putString(RES_PREF, v).apply();
+                    applyQuality();
+                });
+                break;
             case DashMenu.PROFILE: benchmark(); break;
             case DashMenu.GFX_TOGGLES: showGfxToggles(); break;
             case DashMenu.GFX_SCALE: showGfxScale(); break;
@@ -1285,7 +1296,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         }
     }
 
-    private static final String FPS_PREF = "holo_fps";
+    private static final String FPS_PREF = "holo_fps", RES_PREF = "holo_res";
     private boolean benchRunning;
 
     private static final class Step {
@@ -1326,7 +1337,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         final Runnable base = () -> { layers(false, false, false); GfxDebug.reset(); applyQuality(); };
         steps.add(new Step("FEATURES", "baseline", base));
         steps.add(new Step("FEATURES", "render scale 50%", () -> { base.run(); GfxDebug.scale = 0.5f; applyQuality(); }));
-        steps.add(new Step("FEATURES", "render scale 75%", () -> { base.run(); GfxDebug.scale = 0.75f; applyQuality(); }));
+        steps.add(new Step("FEATURES", "render scale 75% (same as 1080p on this screen)", () -> { base.run(); GfxDebug.scale = 0.75f; applyQuality(); }));
         steps.add(new Step("FEATURES", "MSAA off", () -> { base.run(); GfxDebug.msaa = false; applyQuality(); }));
         steps.add(new Step("FEATURES", "3D bloom off", () -> { base.run(); GfxDebug.bloom3d = false; applyQuality(); }));
         steps.add(new Step("FEATURES", "shadows off", () -> { base.run(); GfxDebug.shadow = false; applyQuality(); }));
