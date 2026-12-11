@@ -199,7 +199,7 @@ public final class HoloTheme implements Theme {
     private float[] shift(float depth, float x, float y, float w, float h) {
         GaugeSpec g = new GaugeSpec("", "", GaugeType.HEX, x, y, 0, 0);
         g.depth = Math.round(depth);
-        float[] q = HoloFace.project(g, w, h, 0, st.parallaxYaw, st.parallaxPitch);
+        float[] q = HoloFace.project(g, w, h, 0, st.hudYaw, st.hudPitch);
         return new float[]{q[0] - x, q[1] - y};
     }
 
@@ -368,7 +368,7 @@ public final class HoloTheme implements Theme {
         if (!editing) {
             src[0] = g.x; src[1] = g.y; src[2] = g.x + g.w; src[3] = g.y;
             src[4] = g.x + g.w; src[5] = g.y + g.h; src[6] = g.x; src[7] = g.y + g.h;
-            float[] q = HoloFace.project(g, w, h, 1, st.parallaxYaw, st.parallaxPitch);
+            float[] q = HoloFace.project(g, w, h, 1, st.hudYaw, st.hudPitch);
             mx.setPolyToPoly(src, 0, q, 0, 4);
             c.concat(mx);
         }
@@ -412,7 +412,7 @@ public final class HoloTheme implements Theme {
     public void drawGlow(Canvas c, GaugeSpec g, Param pr, Double shown, float w, float h) {
         if (g.type == GaugeType.TRUCK) return;
         c.save();
-        float[] q = HoloFace.project(g, w, h, 1, st.parallaxYaw, st.parallaxPitch);
+        float[] q = HoloFace.project(g, w, h, 1, st.hudYaw, st.hudPitch);
         src[0] = g.x; src[1] = g.y; src[2] = g.x + g.w; src[3] = g.y;
         src[4] = g.x + g.w; src[5] = g.y + g.h; src[6] = g.x; src[7] = g.y + g.h;
         mx.setPolyToPoly(src, 0, q, 0, 4);

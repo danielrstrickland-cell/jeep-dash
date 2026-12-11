@@ -11,7 +11,13 @@ import com.strickland.jeepdash.core.QualityMode;
 public final class HoloState {
     public QualityMode mode = QualityMode.of(QualityMode.HIGH);
     public HoloEffects fx = HoloEffects.of(mode, true, false);
+    /** The 3D camera's swing round the truck: the tilt parallax plus the owner's own drag (degrees). */
     public double parallaxYaw, parallaxPitch;
+    /**
+     * The tilt parallax alone (a few degrees): what the flat gauge layers slide with. The owner's drag and pinch
+     * move only the truck and its platform, so the gauges stay put like a head-up display.
+     */
+    public double hudYaw, hudPitch;
     /** The truck view's framing, or null before there is one. */
     public HoloFraming framing;
     /** The truck in the scene (TruckModel.LENGTH long). */

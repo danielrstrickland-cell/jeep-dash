@@ -369,6 +369,8 @@ public final class HoloStage implements Stage {
         double zoom = orbit.zoom() * (trail ? 0.62 : 1);
         state.parallaxYaw = py;
         state.parallaxPitch = pp;
+        state.hudYaw = feed.parallax.yawDeg();
+        state.hudPitch = feed.parallax.pitchDeg();
         // under a twentieth of a degree is less than a pixel: the sensor's jitter alone must not keep the GPU drawing
         boolean camMoved = Double.isNaN(lastYaw) || Math.abs(py - lastYaw) > 0.05 || Math.abs(pp - lastPitch) > 0.05
                 || zoom != lastZoom;
