@@ -1036,8 +1036,9 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     private void showLogs() {
         final List<Uri> logs = DriveLogStore.list(this);
-        String[] names = new String[logs.size()];
-        for (int i = 0; i < names.length; i++) names[i] = DriveLogStore.label(this, logs.get(i));
+        String[] names = new String[logs.size() + 1];
+        names[0] = "Send all unsent logs (share sheet, pick Drive)";
+        for (int i = 1; i < names.length; i++) names[i] = DriveLogStore.label(this, logs.get(i - 1));
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(logs.isEmpty() ? "Drive logs" : "Drive logs: tap one to share")
                 .setNeutralButton("Auto-share" + (DriveShare.on(this) ? " (on)" : ""), (dlg, w) -> showAutoShare())
@@ -1048,7 +1049,13 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         } else {
             b.setItems(names, (dlg, which) -> {
                 try {
-                    DriveLogStore.share(this, logs.get(which));
+                    if (which == 0) {
+                        Intent all = DriveShare.unsentIntent(this);
+                        if (all == null) showMessage("Drive logs", "Nothing waiting: every log has been sent.");
+                        else startActivity(all);
+                        return;
+                    }
+                    DriveLogStore.share(this, logs.get(which - 1));
                 } catch (RuntimeException e) {
                     showMessage("Drive logs", "Could not open the share sheet. The file is in Downloads/JeepDash.");
                 }
@@ -1091,7 +1098,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 .setMessage("Each finished log (drives, MARK and engine-stopped captures) is copied to a folder you pick, "
                         + "such as a Google Drive folder, so you do not have to send it. Tap Pick folder, open the menu "
                         + "(three lines, top left), choose Drive, open or make a folder and tap Use this folder. "
-                        + "Not the tablet's own storage. Only the file is sent, named by date and time.\n\nSends on: "
+                        + "Not the tablet's own storage. If the picker says it could not create a folder, make the folder in the Drive app "
+                        + "first and pick that existing folder. Only the file is sent, named by date and time.\n\nSends on: "
                         + (DriveShare.wifiOnly(this) ? "Wi-Fi only" : "any connection")
                         + "\nFolder: " + (!on ? "none" : DriveShare.onDrive(this) ? "Google Drive" : "NOT Drive (change it)")
                         + "\nStatus: " + DriveShare.status(this))

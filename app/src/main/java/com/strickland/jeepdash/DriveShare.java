@@ -88,6 +88,25 @@ final class DriveShare {
         return result;
     }
 
+    /** The logs not yet handed over, as one share-sheet intent (the fallback when the folder will not work); null when none. */
+    static Intent unsentIntent(Context c) {
+        Set<String> done = prefs(c).getStringSet(K_DONE, new HashSet<>());
+        java.util.ArrayList<Uri> out = new java.util.ArrayList<>();
+        List<Uri> all = DriveLogStore.list(c);
+        all.addAll(DriveLogStore.listNamed(c, "jeepdash-%"));
+        for (Uri u : all) {
+            String n = DriveLogStore.nameOf(c, u);
+            if (n != null && !done.contains(n) && !n.equals(DriveLogStore.openName())) out.add(u);
+            if (out.size() >= 20) break;
+        }
+        if (out.isEmpty()) return null;
+        Intent i = new Intent(Intent.ACTION_SEND_MULTIPLE);
+        i.setType("*/*");
+        i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, out);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return Intent.createChooser(i, "Send logs (pick Drive)");
+    }
+
     /** Opens the system folder picker; the answer goes to DashActivity.onActivityResult. */
     static Intent pickIntent() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
