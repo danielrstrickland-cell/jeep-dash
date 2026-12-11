@@ -38,6 +38,8 @@ The XP look's Brightness setting is Auto (default), Always light or Always dark.
 
 **Fuel calibration without the tablet or dongle.** If some drives since the last fill-up were not counted, type the trip-odometer miles since that fill-up in the Calibrate box. Only the share of miles the dash counted is compared with the pump's gallons, so missed drives no longer cause an error. It needs at least 20% of the miles counted and 2 gal.
 
+**Log names.** Drive logs are named in plain words when the drive ends: "Fri Dec 11 5.26pm, 20 min drive.csv". A capture made during that drive starts with the same time: "Fri Dec 11 5.26pm, end engine stopped 5.46pm.csv", "..., mark 5.30pm.csv", "..., misfire P0303 ...". A drive's log now closes 90 seconds after the data stops (it was 5 minutes), so it is shared a few minutes sooner. While a drive is still being written it keeps a temporary drive-date-time name.
+
 **Performance log (Drive logs > Performance log).** Saves frame times for the 3D dash and the whole window (main thread, GPU, buffer swap, late frames, heat), graphics test results and errors, and opens the share sheet. Auto-share sends it too.
 
 **Frame rate (menu > Look > Frame rate).** Auto follows the Quality mode; Max runs the 3D dash at the screen's fastest rate (90 on the tablet), or pick 60 or 30. A lower rate runs cooler.
