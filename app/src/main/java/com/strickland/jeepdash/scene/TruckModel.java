@@ -146,6 +146,9 @@ public final class TruckModel {
             throw new IllegalArgumentException("That model needs files beside it. Export it as one .glb with everything packed in.");
         }
         bothSides(asset);
+        noCulling(engine, asset);
+        int tinted = tintGlass(engine, asset);
+        Trail.step("gltf glass tinted " + tinted);
         Trail.step("gltf asyncBeginLoad");
         resources.asyncBeginLoad(asset);
         Trail.step("gltf releaseSourceData");
@@ -167,6 +170,62 @@ public final class TruckModel {
         } catch (RuntimeException e) {
             // a model that will not take it still shows as before
         }
+    }
+
+    /**
+     * Stops Filament dropping single parts it thinks are off screen. A part's box comes from the file, and once
+     * the body rolls or a door hinges that box can be wrong, so a panel could blink out at some angles. The
+     * truck is small and always in view, so drawing every part costs nothing.
+     */
+    private static void noCulling(Engine engine, FilamentAsset asset) {
+        RenderableManager rm = engine.getRenderableManager();
+        for (int e : asset.getRenderableEntities()) {
+            int i = rm.getInstance(e);
+            if (i != 0) rm.setCulling(i, false);
+        }
+    }
+
+    /** True for a material or part name that reads as glass: glass, window, windshield or glazing, but not lamp lenses or mirrors. */
+    static boolean isGlassName(String name) {
+        if (name == null) return false;
+        String n = name.toLowerCase(java.util.Locale.ROOT);
+        if (n.contains("lens") || n.contains("lamp") || n.contains("light") || n.contains("mirror")) return false;
+        return n.contains("glass") || n.contains("window") || n.contains("windshield") || n.contains("windscreen")
+                || n.contains("glazing") || n.contains("backlite");
+    }
+
+    /**
+     * Tints the windows: every material named like glass, or used by a part named like glass, gets a dark smoky
+     * green-grey base, low roughness and no metal. A see-through material keeps some see-through; a solid one
+     * just turns dark like tinted glass from outside. Returns how many materials were tinted.
+     */
+    private static int tintGlass(Engine engine, FilamentAsset asset) {
+        java.util.Set<com.google.android.filament.MaterialInstance> glass = new java.util.HashSet<>();
+        try {
+            for (com.google.android.filament.MaterialInstance mi : asset.getInstance().getMaterialInstances())
+                if (isGlassName(mi.getName())) glass.add(mi);
+            RenderableManager rm = engine.getRenderableManager();
+            for (int e : asset.getRenderableEntities()) {
+                if (!isGlassName(asset.getName(e))) continue;
+                int i = rm.getInstance(e);
+                if (i == 0) continue;
+                for (int k = 0; k < rm.getPrimitiveCount(i); k++) glass.add(rm.getMaterialInstanceAt(i, k));
+            }
+            for (com.google.android.filament.MaterialInstance mi : glass) {
+                com.google.android.filament.Material m = mi.getMaterial();
+                boolean clear = m.getBlendingMode() != com.google.android.filament.Material.BlendingMode.OPAQUE
+                        && m.getBlendingMode() != com.google.android.filament.Material.BlendingMode.MASKED;
+                if (m.hasParameter("baseColorFactor"))
+                    mi.setParameter("baseColorFactor", com.google.android.filament.Colors.RgbaType.LINEAR,
+                            0.025f, 0.035f, 0.035f, clear ? 0.78f : 1f);
+                if (m.hasParameter("roughnessFactor")) mi.setParameter("roughnessFactor", 0.05f);
+                if (m.hasParameter("metallicFactor")) mi.setParameter("metallicFactor", 0f);
+                if (m.hasParameter("transmissionFactor")) mi.setParameter("transmissionFactor", 0f);
+            }
+        } catch (RuntimeException e) {
+            // a model that will not take it keeps its own glass
+        }
+        return glass.size();
     }
 
     /** Call every frame while loading: finishes textures and adds parts to the scene as they become ready. */
