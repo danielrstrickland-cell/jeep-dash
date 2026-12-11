@@ -33,6 +33,7 @@ final class FuelStore {
             fuel.restore(prefs.getFloat(key("fuel_factor"), 1f), prefs.getFloat(key("fuel_since_fill"), 0f),
                     prefs.getBoolean(key("fuel_fill_on"), false), prefs.getLong(key("fuel_fill_moving_ms"), 0),
                     prefs.getLong(key("fuel_fill_missing_ms"), 0));
+            fuel.restoreMiles(prefs.getFloat(key("fuel_fill_miles"), 0f));
             savedSinceFill = fuel.sinceFill();
         }
         return fuel;
@@ -54,6 +55,7 @@ final class FuelStore {
                 .putLong(key("fuel_fill_moving_ms"), fuel.fillMovingMs())
                 .putLong(key("fuel_fill_missing_ms"), fuel.fillMissingMs())
                 .putFloat(key("fuel_factor"), (float) fuel.factor())
+                .putFloat(key("fuel_fill_miles"), (float) fuel.fillMiles())
                 .putFloat(key("fuel_since_fill"), (float) fuel.sinceFill())
                 .putBoolean(key("fuel_fill_on"), fuel.fillStarted())
                 .apply();

@@ -30,6 +30,21 @@ final class DriveLogStore {
 
     static final String FOLDER = Environment.DIRECTORY_DOWNLOADS + "/JeepDash";
 
+    private static volatile String openName;
+
+    /** The drive log being written now (not finished, so not for sharing yet); null when none. */
+    static String openName() { return openName; }
+
+    static void closed() { openName = null; }
+
+    /** Display name of a saved file; null when it cannot be read. */
+    static String nameOf(Context c, Uri uri) {
+        try (Cursor cur = c.getContentResolver().query(uri, new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cur != null && cur.moveToFirst()) return cur.getString(0);
+        } catch (RuntimeException ignored) { }
+        return null;
+    }
+
     /** Starts a new CSV named drive-YYYYMMDD-HHMM.csv; null on Android 9 and older (no shared Downloads API). */
     static DriveLogWriter open(Context c, List<String> ids) throws IOException {
         if (Build.VERSION.SDK_INT < 29) return null;
@@ -48,6 +63,7 @@ final class DriveLogStore {
         if (uri == null) throw new IOException("could not create the drive log");
         OutputStream os = r.openOutputStream(uri, "w");
         if (os == null) throw new IOException("could not open the drive log");
+        openName = name;
         return new DriveLogWriter(new BufferedWriter(new OutputStreamWriter(os, StandardCharsets.UTF_8)), ids);
     }
 
@@ -86,6 +102,21 @@ final class DriveLogStore {
         } catch (RuntimeException ignored) {
             // no access or no storage: show an empty list rather than crash
         }
+        return out;
+    }
+
+    /** Saved text files (graphics and performance logs) whose names match, e.g. "jeepdash-%". */
+    static List<Uri> listNamed(Context c, String like) {
+        List<Uri> out = new ArrayList<>();
+        if (Build.VERSION.SDK_INT < 29) return out;
+        String where = MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? AND " + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?";
+        try (Cursor cur = c.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                new String[]{MediaStore.MediaColumns._ID}, where, new String[]{FOLDER + "%", like},
+                MediaStore.MediaColumns.DATE_ADDED + " DESC")) {
+            if (cur == null) return out;
+            while (cur.moveToNext())
+                out.add(Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, String.valueOf(cur.getLong(0))));
+        } catch (RuntimeException ignored) { }
         return out;
     }
 

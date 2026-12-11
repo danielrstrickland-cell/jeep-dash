@@ -1453,7 +1453,10 @@ public class LinkService extends Service {
             String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
             android.net.Uri u = DriveLogStore.saveText(this, "drive-" + stamp + "-" + c.reason + ".csv", c.toCsv(),
                     "text/comma-separated-values");
-            if (u != null) note("capture saved with the drive logs: drive-" + stamp + "-" + c.reason + ".csv");
+            if (u != null) {
+                note("capture saved with the drive logs: drive-" + stamp + "-" + c.reason + ".csv");
+                DriveShare.kick(this);
+            }
         }
         if (c == null) return;
         try {
@@ -1483,6 +1486,7 @@ public class LinkService extends Service {
             log = DriveLogStore.open(this, ids);
             logStartMs = t;
             rowsSinceFlush = 0;
+            DriveShare.kick(this);                  // anything left over from before goes first
             if (log == null) logRetryAfterMs = Long.MAX_VALUE;   // not supported on this Android version
         } catch (IOException e) {
             log = null;
@@ -1508,5 +1512,7 @@ public class LinkService extends Service {
         log = null;
         if (l == null) return;
         try { l.close(); } catch (IOException ignored) { }
+        DriveLogStore.closed();
+        DriveShare.kick(this);
     }
 }

@@ -17,6 +17,7 @@ import com.google.android.filament.View;
 import com.google.android.filament.Viewport;
 import com.google.android.filament.android.UiHelper;
 import com.google.android.filament.gltfio.Gltfio;
+import com.strickland.jeepdash.Diag;
 import com.strickland.jeepdash.core.QualityMode;
 
 /**
@@ -179,18 +180,64 @@ public final class SceneHost implements UiHelper.RendererCallback {
     /** True while the stage has something moving (HoloLoop keeps the full frame rate). */
     public boolean moving() { return moving; }
 
+    // ---- performance log: one line per 10 s into the graphics log (Diag, tag "gfx") ----
+    private long perfStartMs, perfLastNs;
+    private int perfFrames, perfDrawn, perfOver20, perfOver34;
+    private double perfIntervalMs, perfIntervalMax, perfStageMs, perfStageMax, perfRenderMs, perfRenderMax;
+
+    private void perf(long frameNs, long stageNs, long renderNs, boolean drawn) {
+        long nowMs = SystemClock.elapsedRealtime();
+        if (perfStartMs == 0) perfStartMs = nowMs;
+        if (perfLastNs != 0) {
+            double iv = (frameNs - perfLastNs) / 1e6;
+            if (iv > 0 && iv < 2000) {
+                perfFrames++;
+                perfIntervalMs += iv;
+                perfIntervalMax = Math.max(perfIntervalMax, iv);
+                if (iv > 20) perfOver20++;
+                if (iv > 34) perfOver34++;
+            }
+        }
+        perfLastNs = frameNs;
+        double st = stageNs / 1e6, rd = renderNs / 1e6;
+        perfStageMs += st;
+        perfStageMax = Math.max(perfStageMax, st);
+        if (drawn) {
+            perfDrawn++;
+            perfRenderMs += rd;
+            perfRenderMax = Math.max(perfRenderMax, rd);
+        }
+        if (nowMs - perfStartMs >= 10000 && perfFrames > 0) {
+            int d = Math.max(1, perfDrawn);
+            Diag.info(com.strickland.jeepdash.core.DiagLog.GFX, String.format(java.util.Locale.US,
+                    "3D dash %dx%d: %d frames, %d drawn (rest idle), interval avg %.1f max %.0f ms, "
+                            + ">20ms %d, >34ms %d, stage cpu avg %.2f max %.1f ms, render submit avg %.2f max %.1f ms",
+                    viewW, viewH, perfFrames, perfDrawn, perfIntervalMs / perfFrames, perfIntervalMax, perfOver20,
+                    perfOver34, perfStageMs / Math.max(1, perfFrames + 1), perfStageMax, perfRenderMs / d, perfRenderMax));
+            perfStartMs = nowMs;
+            perfFrames = perfDrawn = perfOver20 = perfOver34 = 0;
+            perfIntervalMs = perfIntervalMax = perfStageMs = perfStageMax = perfRenderMs = perfRenderMax = 0;
+        }
+    }
+
     /** One paced frame: move the stage and draw it. False once the 3D view has failed. */
     public boolean frame(long frameNs, double dt) {
         if (destroyed || failed) return false;
         try {
             if (framesMarked < 3) Trail.step("frame " + framesMarked + ": stage.frame");
+            long t0 = System.nanoTime();
             moving = stage == null || stage.frame(SystemClock.elapsedRealtime(), dt);
+            long stageNs = System.nanoTime() - t0;
             // Nothing in the 3D view moved: the TextureView keeps showing the last picture, so a new reading
             // redraws only the 2D gauges and the GPU stays free. One more frame after motion stops settles it.
             boolean draw = moving || dirtyFrames > 0 || wasMoving;
             wasMoving = moving;
-            if (!draw) return true;
+            if (!draw) {
+                perf(frameNs, stageNs, 0, false);
+                return true;
+            }
             if (dirtyFrames > 0) dirtyFrames--;
+            long r0 = System.nanoTime();
             boolean mark = framesMarked < 3;
             if (mark) Trail.step("frame " + framesMarked + ": stage moved; swapChain=" + (swapChain != null) + " ready=" + ui.isReadyToRender());
             if (swapChain != null && ui.isReadyToRender() && renderer.beginFrame(swapChain, frameNs)) {
@@ -199,10 +246,12 @@ public final class SceneHost implements UiHelper.RendererCallback {
                 renderer.endFrame();
                 if (mark) Trail.step("frame " + framesMarked++ + ": done");
             }
+            perf(frameNs, stageNs, System.nanoTime() - r0, true);
             return true;
         } catch (RuntimeException e) {
             // a bad model or a lost surface must not take the dash down: stop drawing the 3D view
             failed = true;
+            Diag.error(com.strickland.jeepdash.core.DiagLog.GFX, "3D dash stopped after an error: " + e);
             return false;
         }
     }

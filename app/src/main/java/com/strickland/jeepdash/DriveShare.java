@@ -1,0 +1,147 @@
+package com.strickland.jeepdash;
+
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.Uri;
+import android.provider.DocumentsContract;
+import android.provider.MediaStore;
+
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Hands each finished drive log (drive logs, MARK captures, engine-stopped captures) to a folder the driver
+ * picked once, normally a Google Drive folder. It uses the system folder picker, so there is no sign-in and no
+ * key in the app: the Drive app does the upload. Only the file name (drive-date-time) is used; nothing about the
+ * dongle goes with it. Files already handed over are remembered by name, so each goes once.
+ */
+final class DriveShare {
+    private DriveShare() { }
+
+    static final int REQ_PICK = 51;
+    private static final String K_TREE = "share_tree", K_WIFI = "share_wifi_only", K_DONE = "share_done", K_STATUS = "share_status";
+    private static final int MAX_PER_RUN = 25;
+    private static boolean running;
+
+    private static SharedPreferences prefs(Context c) {
+        return c.getApplicationContext().getSharedPreferences("dash", Context.MODE_PRIVATE);
+    }
+
+    static boolean on(Context c) { return prefs(c).getString(K_TREE, null) != null; }
+
+    static boolean wifiOnly(Context c) { return prefs(c).getBoolean(K_WIFI, true); }
+
+    static void setWifiOnly(Context c, boolean v) { prefs(c).edit().putBoolean(K_WIFI, v).apply(); }
+
+    static String status(Context c) { return prefs(c).getString(K_STATUS, "Not set up."); }
+
+    static void off(Context c) {
+        prefs(c).edit().remove(K_TREE).putString(K_STATUS, "Off.").apply();
+    }
+
+    /** Opens the system folder picker; the answer goes to DashActivity.onActivityResult. */
+    static Intent pickIntent() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        return i;
+    }
+
+    /** Keeps the picked folder across restarts and starts handing over what is waiting. */
+    static void picked(Context c, Intent data) {
+        if (data == null || data.getData() == null) return;
+        Uri tree = data.getData();
+        try {
+            c.getContentResolver().takePersistableUriPermission(tree,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (RuntimeException e) {
+            prefs(c).edit().putString(K_STATUS, "Could not keep access to that folder: " + e.getMessage()).apply();
+            return;
+        }
+        prefs(c).edit().putString(K_TREE, tree.toString()).putString(K_STATUS, "Folder chosen.").apply();
+        kick(c);
+    }
+
+    /** Hands over any finished logs not yet sent, on its own thread. Safe to call often. */
+    static void kick(Context ctx) {
+        final Context c = ctx.getApplicationContext();
+        if (!on(c)) return;
+        synchronized (DriveShare.class) {
+            if (running) return;
+            running = true;
+        }
+        new Thread(() -> {
+            try {
+                run(c);
+            } catch (RuntimeException e) {
+                prefs(c).edit().putString(K_STATUS, "Stopped: " + e.getMessage()).apply();
+            } finally {
+                synchronized (DriveShare.class) { running = false; }
+            }
+        }, "drive-share").start();
+    }
+
+    private static boolean networkOk(Context c, boolean wifiOnly) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network n = cm == null ? null : cm.getActiveNetwork();
+            NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+            if (nc == null || !nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false;
+            if (!wifiOnly) return true;
+            return nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET);
+        } catch (RuntimeException e) {
+            return false;                       // unknown: wait rather than spend mobile data
+        }
+    }
+
+    private static void run(Context c) {
+        SharedPreferences p = prefs(c);
+        String treeStr = p.getString(K_TREE, null);
+        if (treeStr == null) return;
+        if (!networkOk(c, wifiOnly(c))) {
+            p.edit().putString(K_STATUS, "Waiting for " + (wifiOnly(c) ? "Wi-Fi" : "a connection") + ".").apply();
+            return;
+        }
+        Uri tree = Uri.parse(treeStr);
+        Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+        ContentResolver r = c.getContentResolver();
+        Set<String> done = new HashSet<>(p.getStringSet(K_DONE, new HashSet<>()));
+        int sent = 0;
+        String failed = null;
+        List<Uri> logs = DriveLogStore.list(c);
+        logs.addAll(DriveLogStore.listNamed(c, "jeepdash-%"));
+        for (Uri src : logs) {
+            if (sent >= MAX_PER_RUN) break;
+            String name = DriveLogStore.nameOf(c, src);
+            if (name == null || done.contains(name) || name.equals(DriveLogStore.openName())) continue;
+            try (InputStream in = r.openInputStream(src)) {
+                if (in == null) continue;
+                Uri dst = DocumentsContract.createDocument(r, parent, "text/csv", name);
+                if (dst == null) throw new java.io.IOException("the folder refused a new file");
+                try (OutputStream out = r.openOutputStream(dst, "w")) {
+                    if (out == null) throw new java.io.IOException("could not write to the folder");
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                done.add(name);
+                sent++;
+            } catch (java.io.IOException | RuntimeException e) {
+                failed = e.getMessage();
+                break;                          // try again next time, in order
+            }
+        }
+        p.edit().putStringSet(K_DONE, done).putString(K_STATUS, failed != null
+                ? "Last try failed (" + failed + "); will retry."
+                : sent > 0 ? "Sent " + sent + " log" + (sent == 1 ? "" : "s") + "." : "Up to date.").apply();
+    }
+}

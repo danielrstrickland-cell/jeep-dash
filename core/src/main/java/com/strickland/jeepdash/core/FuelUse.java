@@ -52,7 +52,7 @@ public final class FuelUse {
     private double factor = 1;
     private Double gph, mph;                    // the last sample's (factor applied); null when missing
     private long lastMs = NEVER;
-    private double driveGal, driveMiles, fillGal;
+    private double driveGal, driveMiles, fillGal, fillMiles;
     private long driveMovingMs, driveMissingMs, fillMovingMs, fillMissingMs;
     private double lastKnownMph;
     private long lastKnownMphMs = NEVER;
@@ -138,12 +138,15 @@ public final class FuelUse {
         }
         if (dt > 0 && dt <= GAP_MS) {
             double hours = dt / 3_600_000.0;
-            if (g != null && gph != null) {
+            boolean fuelOk = g != null && gph != null, speedOk = mphNow != null && mph != null;
+            if (fuelOk) {
                 double used = (g + gph) / 2 * hours;
                 driveGal += used;
                 if (fillStarted) fillGal += used;
             }
-            if (mphNow != null && mph != null) driveMiles += (mphNow + mph) / 2 * hours;
+            if (speedOk) driveMiles += (mphNow + mph) / 2 * hours;
+            // miles with fuel counted too: what the fill-up's gallons actually cover
+            if (fuelOk && speedOk && fillStarted) fillMiles += (mphNow + mph) / 2 * hours;
         }
         gph = g;
         mph = mphNow;
@@ -214,8 +217,29 @@ public final class FuelUse {
     public synchronized void startFill() {
         fillStarted = true;
         fillGal = 0;
+        fillMiles = 0;
         fillMovingMs = 0;
         fillMissingMs = 0;
+    }
+
+    /** Miles the dash counted fuel for since the fill-up. */
+    public synchronized double fillMiles() { return fillMiles; }
+
+    public synchronized void restoreMiles(double miles) { fillMiles = Math.max(0, miles); }
+
+    /** Least share of the real miles the dash must have counted for the odometer method to be trusted. */
+    public static final double MIN_COVERAGE = 0.2;
+
+    /**
+     * Calibrates when the dash was not running for every drive (no tablet, no dongle, gaps): given the miles the
+     * trip odometer shows since the fill-up, the pump's gallons are scaled to the share of those miles the dash
+     * counted. Null when the dash counted under 2 gal, under a fifth of the miles, or the numbers are unusable.
+     */
+    public synchronized Double calibrateByMiles(double pumpedGal, double odometerMiles) {
+        if (!(odometerMiles > 0) || Double.isInfinite(odometerMiles) || !(pumpedGal > 0)) return null;
+        double coverage = fillMiles / odometerMiles;
+        if (!(coverage >= MIN_COVERAGE)) return null;
+        return calibrate(factor, fillGal, pumpedGal * Math.min(1, coverage));
     }
 
     /** What was saved: the factor, the estimate since the fill-up, whether one was marked, and its moving times. */

@@ -242,6 +242,18 @@ public class FuelUseTest {
         T.ok(f.fillComplete() && f.fillMissingMs() == 0 && f.fillMovingMs() == 0, "the next fill-up starts clean");
     }
 
+    public static void drivesTheDashMissedCalibrateByMiles() {
+        FuelUse f = new FuelUse();
+        f.startFill();
+        cayenne(f, 147.0 * 6.17 * 3, 1.0, 1.0, 60.0, 3_600_000, 0);          // 30 gal, 60 mi counted
+        T.near(60, f.fillMiles(), 1, "counted miles");
+        // trip says 120 mi: the dash saw half; the pump put in 66 gal, so 33 gal belong to the counted half
+        T.near(1.1, f.calibrateByMiles(66, 120), 1e-3, "half the miles, half the pump");
+        T.near(1.1, f.calibrateByMiles(33, 60), 1e-3, "all the miles counted");
+        T.eq(null, f.calibrateByMiles(66, 600), "under a fifth of the miles: refused, no error");
+        T.eq(null, f.calibrateByMiles(66, 0), "no miles");
+    }
+
     public static void theIncompleteRule() {
         T.ok(!FuelUse.incomplete(100_000, 9_000), "under a tenth");
         T.ok(FuelUse.incomplete(100_000, 11_000), "over a tenth");

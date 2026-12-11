@@ -726,6 +726,13 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == DriveShare.REQ_PICK) {
+            if (result == RESULT_OK) {
+                DriveShare.picked(this, data);
+                showMessage("Auto-share", "Folder chosen. " + DriveShare.status(this));
+            }
+            return;
+        }
         if (request != REQ_FULL && request != REQ_LITE || result != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
         final String kind = request == REQ_LITE ? QualityMode.LITE : QualityMode.FULL;
@@ -1014,23 +1021,78 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     private void showLogs() {
         final List<Uri> logs = DriveLogStore.list(this);
-        if (logs.isEmpty()) {
-            showMessage("Drive logs", "No drives saved yet. A log starts by itself when the engine computer answers, and is kept in Downloads/JeepDash on this tablet.");
-            return;
-        }
         String[] names = new String[logs.size()];
         for (int i = 0; i < names.length; i++) names[i] = DriveLogStore.label(this, logs.get(i));
-        new AlertDialog.Builder(this)
-                .setTitle("Drive logs: tap one to share")
-                .setItems(names, (dlg, which) -> {
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(logs.isEmpty() ? "Drive logs" : "Drive logs: tap one to share")
+                .setNeutralButton("Auto-share" + (DriveShare.on(this) ? " (on)" : ""), (dlg, w) -> showAutoShare())
+                .setPositiveButton("Performance log", (dlg, w) -> savePerformanceLog())
+                .setNegativeButton("Close", null);
+        if (logs.isEmpty()) {
+            b.setMessage("No drives saved yet. A log starts by itself when the engine computer answers, and is kept in Downloads/JeepDash on this tablet.");
+        } else {
+            b.setItems(names, (dlg, which) -> {
+                try {
+                    DriveLogStore.share(this, logs.get(which));
+                } catch (RuntimeException e) {
+                    showMessage("Drive logs", "Could not open the share sheet. The file is in Downloads/JeepDash.");
+                }
+            });
+        }
+        b.show();
+    }
+
+    /**
+     * Saves the app's diagnostics log (3D dash frame times every 10 s, graphics test results, errors) next to the
+     * drive logs, where Auto-share sends it, and opens the share sheet. Drive the dash a few minutes first.
+     */
+    private void savePerformanceLog() {
+        int build = 0;
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            build = (int) (android.os.Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+        } catch (Exception ignored) { }
+        String head = "device: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + ", Android "
+                + android.os.Build.VERSION.RELEASE + ", look " + look + ", quality " + prefs.getString("quality", "?") + "\n";
+        String body = head + Diag.LOG.export(build, null, com.strickland.jeepdash.core.DiagLog.INFO, null, 400000);
+        String name = "jeepdash-perf-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+                .format(new java.util.Date()) + ".txt";
+        Uri uri = DriveLogStore.saveText(this, name, body);
+        if (uri == null) {
+            showMessage("Performance log", "Could not save the file on this tablet.");
+            return;
+        }
+        DriveShare.kick(this);
+        DriveLogStore.shareText(this, uri, "Jeep Dash performance log");
+    }
+
+    /** Auto-share: pick a Google Drive folder once and each finished log (drive, MARK, engine-stopped) goes there. */
+    private void showAutoShare() {
+        boolean on = DriveShare.on(this);
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle("Auto-share drive logs")
+                .setMessage("Each finished log (drives, MARK and engine-stopped captures) is copied to a folder you pick, "
+                        + "such as a Google Drive folder, so you do not have to send it. Pick the folder under Drive in the "
+                        + "list on the left. Only the file is sent, named by date and time.\n\nSends on: "
+                        + (DriveShare.wifiOnly(this) ? "Wi-Fi only" : "any connection")
+                        + "\nStatus: " + DriveShare.status(this))
+                .setPositiveButton(on ? "Change folder" : "Pick folder", (dlg, w) -> {
                     try {
-                        DriveLogStore.share(this, logs.get(which));
+                        startActivityForResult(DriveShare.pickIntent(), DriveShare.REQ_PICK);
                     } catch (RuntimeException e) {
-                        showMessage("Drive logs", "Could not open the share sheet. The file is in Downloads/JeepDash.");
+                        showMessage("Auto-share", "This tablet has no folder picker.");
                     }
                 })
-                .setNegativeButton("Close", null)
-                .show();
+                .setNegativeButton("Close", null);
+        if (on) {
+            b.setNeutralButton(DriveShare.wifiOnly(this) ? "Any connection" : "Wi-Fi only", (dlg, w) -> {
+                DriveShare.setWifiOnly(this, !DriveShare.wifiOnly(this));
+                DriveShare.kick(this);
+                showAutoShare();
+            });
+        }
+        b.show();
+        if (on) DriveShare.kick(this);
     }
 
     private void showMessage(String title, String message) {
