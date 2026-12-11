@@ -394,6 +394,11 @@ public final class HoloStage implements Stage {
         return true;
     }
 
+    /** Brake lamps from the speed falling; running lights and headlamps by the clock (7 pm to 7 am) while rolling. */
+    private final com.strickland.jeepdash.core.LampLogic lamps = new com.strickland.jeepdash.core.LampLogic();
+    private boolean night;
+    private long nightCheckedMs;
+
     @Override
     public void resize(int w, int h) {
         width = Math.max(1, w);
@@ -426,6 +431,13 @@ public final class HoloStage implements Stage {
             busy |= world.moving();
         }
         wheel = (wheel + speed / com.strickland.jeepdash.core.TruckMotion.TIRE_RADIUS_M * dt) % (2 * Math.PI);
+        lamps.step(dt, speed);
+        busy |= lamps.changing();
+        if (nowMs - nightCheckedMs > 60_000 || nightCheckedMs == 0) {
+            nightCheckedMs = nowMs;
+            night = com.strickland.jeepdash.core.NightHours.dark(com.strickland.jeepdash.core.NightHours.AUTO,
+                    java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));
+        }
 
         // the camera, swung a little by the parallax
         double py = feed.parallax.yawDeg() + orbit.yawDeg(), pp = orbit.pitchWith(feed.parallax.pitchDeg() + (drive ? DRIVE_PITCH_DEG : 0));
@@ -451,6 +463,8 @@ public final class HoloStage implements Stage {
             double yaw = Math.toRadians((drive ? DRIVE_YAW_DEG : BASE_YAW_DEG) + spin.value());
             double open = Math.toRadians(hood.value());
             boolean hoodPart = truck.rig.hood.length > 0;
+            boolean lightsOn = night && speed > 0.5;
+            truck.setLamps(com.strickland.jeepdash.core.LampLogic.tail(lamps.brake(), lightsOn), com.strickland.jeepdash.core.LampLogic.head(lightsOn));
             truck.pose(yaw, feed.motion.rollDeg(), feed.motion.pitchDeg(), Math.toRadians(feed.motion.steerDeg()), wheel,
                     hoodPart ? open : 0, hoodPart ? 0 : open);
         }

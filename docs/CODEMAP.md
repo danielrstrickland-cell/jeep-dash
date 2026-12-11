@@ -26,6 +26,7 @@ services and drawing, calling into core. Put logic in core with a test; keep app
 
 ## Holo 3D truck
 - `scene/SceneHost` (Filament engine, TextureView, frame draw), `HoloStage` (the scene), `HoloLoop` (frame clock, `core/FramePacer`), `TruckModel` (GLB load, per-part handling), `ModelStore` (owner's GLB files, never in the repo), `Trail` (crash step trail), `ShadowFloor`, `Ibl`.
+- Truck lamps (brake glow from slowing, lights after dark): `core/LampLogic`, applied by `TruckModel.setLamps` from `HoloStage.frame`.
 - Drive scene (garage parked, highway rolling shot): `core/DriveScene` (which place, dip to black, smear by speed), `core/DriveArt` (where each painted sheet hangs), `scene/Backdrop` (draws them, unlit, material `tools/materials/scenery.mat`), `theme/DrivePainter` (its gauges: wall TV, garage objects, Cinematic, Dash cam), drawn from `DashView.drawDrive`. Art is painted by `tools/scene` (bake.js, pack.py, preview.html) into `assets/scene/drive`; lighting maps by `tools/make_ibl.py`.
 - Truck model slots: `ModelStore` (Final, Final slim, Lite, Slim lite; `active`/`setActive`, then `HoloStage.reload()`).
 - `core/TruckRig`, `TruckPose`, `TruckMotion`, `BodyMotion`, `QualityMode`, `HeatGuard`: model parts, pose and motion, quality and heat steps.

@@ -43,6 +43,9 @@ public final class TruckModel {
     private int updates;
     public final TruckRig rig;
     private boolean loaded, destroyed;
+    /** The red tail lenses, and this model's own copies of the headlamp lens and reflector materials. */
+    private final List<com.google.android.filament.MaterialInstance> tailMats = new ArrayList<>(), headMats = new ArrayList<>();
+    private float tailGlow = -1, headGlow = -1;
 
     private TruckModel(Engine engine, Scene scene, UbershaderProvider materials, AssetLoader loader, ResourceLoader resources,
                        FilamentAsset asset) {
@@ -149,11 +152,67 @@ public final class TruckModel {
         noCulling(engine, asset);
         int tinted = tintGlass(engine, asset);
         Trail.step("gltf glass tinted " + tinted);
+        TruckModel t = new TruckModel(engine, scene, materials, loader, resources, asset);
+        t.findLamps();                                  // before textures start loading, so the copies get them too
         Trail.step("gltf asyncBeginLoad");
         resources.asyncBeginLoad(asset);
         Trail.step("gltf releaseSourceData");
         asset.releaseSourceData();
-        return new TruckModel(engine, scene, materials, loader, resources, asset);
+        return t;
+    }
+
+    /**
+     * Finds what glows: materials named like a red lens (all tail lamps share one), and the clear lens and reflector
+     * on parts named like a headlamp. Those two are shared with other lamps, so the headlamps get copies of their own.
+     */
+    private void findLamps() {
+        try {
+            for (com.google.android.filament.MaterialInstance mi : asset.getInstance().getMaterialInstances()) {
+                String n = mi.getName() == null ? "" : mi.getName().toLowerCase(java.util.Locale.ROOT);
+                if (n.contains("lens_red") || n.contains("taillight") || n.contains("brake")) {
+                    if (mi.getMaterial().hasParameter("emissiveFactor")) tailMats.add(mi);
+                }
+            }
+            RenderableManager rm = engine.getRenderableManager();
+            Map<com.google.android.filament.MaterialInstance, com.google.android.filament.MaterialInstance> copies = new HashMap<>();
+            for (int e : asset.getRenderableEntities()) {
+                String part = asset.getName(e);
+                String pn = part == null ? "" : part.toLowerCase(java.util.Locale.ROOT);
+                if (!pn.contains("headlamp") && !pn.contains("headlight")) continue;
+                int i = rm.getInstance(e);
+                if (i == 0) continue;
+                for (int k = 0; k < rm.getPrimitiveCount(i); k++) {
+                    com.google.android.filament.MaterialInstance mi = rm.getMaterialInstanceAt(i, k);
+                    String n = mi.getName() == null ? "" : mi.getName().toLowerCase(java.util.Locale.ROOT);
+                    if (!n.contains("lens_clear") && !n.contains("reflector")) continue;
+                    if (!mi.getMaterial().hasParameter("emissiveFactor")) continue;
+                    com.google.android.filament.MaterialInstance copy = copies.get(mi);
+                    if (copy == null) {
+                        copy = com.google.android.filament.MaterialInstance.duplicate(mi, mi.getName() + "_head");
+                        copies.put(mi, copy);
+                        headMats.add(copy);
+                    }
+                    rm.setMaterialInstanceAt(i, k, copy);
+                }
+            }
+        } catch (RuntimeException e) {
+            // a model whose lamps cannot be found just does not glow
+        }
+        Trail.step("gltf lamps tail " + tailMats.size() + " head " + headMats.size());
+    }
+
+    /** Sets how strongly the tail lenses (red) and the headlamps (warm white) glow; costs nothing to draw. */
+    public void setLamps(double tail, double head) {
+        if (destroyed) return;
+        float t = (float) tail, h = (float) head;
+        if (Math.abs(t - tailGlow) > 0.01f) {
+            tailGlow = t;
+            for (com.google.android.filament.MaterialInstance mi : tailMats) mi.setParameter("emissiveFactor", t, t * 0.01f, t * 0.015f);
+        }
+        if (Math.abs(h - headGlow) > 0.01f) {
+            headGlow = h;
+            for (com.google.android.filament.MaterialInstance mi : headMats) mi.setParameter("emissiveFactor", h, h * 0.93f, h * 0.8f);
+        }
     }
 
     /**
@@ -297,6 +356,9 @@ public final class TruckModel {
         scene.removeEntity(asset.getRoot());
         resources.asyncCancelLoad();
         loader.destroyAsset(asset);
+        for (com.google.android.filament.MaterialInstance mi : headMats) engine.destroyMaterialInstance(mi);
+        headMats.clear();
+        tailMats.clear();
         resources.destroy();
         loader.destroy();
         materials.destroyMaterials();

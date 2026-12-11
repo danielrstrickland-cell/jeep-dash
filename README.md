@@ -74,6 +74,9 @@ have no interior or exhaust and draw faster. Parts named hood, liftgate (or gate
 "Forget all models" goes back to the bundled stand-in. The same screen sets how hard the body leans (realistic to
 exaggerated) and the lighting.
 
+**Truck lamps.** The 3D truck's brake lights come on when the Jeep slows firmly (worked out from speed, not the
+brake pedal). Between 7 pm and 7 am, while rolling, the tail lights and headlamps glow too.
+
 **Drive scene (Setup > Look > 3D truck > Scene).** Instead of the projector room: the truck sits in a garage
 while parked and rolls down a highway once you move, seen from the front corner. The road, trees and guardrail
 streak more the faster you go; a few seconds after stopping it cuts back to the garage. In the garage the
