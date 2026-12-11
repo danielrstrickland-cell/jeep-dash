@@ -103,6 +103,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     private HoloStage stage;
     private final MotionFeed feed = new MotionFeed();
     private HoloLoop loop;
+    private FrameWatch frameWatch;
     private boolean started, holoOn, feedOn;
     private String modelFound;
     private int heatCap;
@@ -252,6 +253,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     @Override
     protected void onStart() {
+        if (frameWatch == null) frameWatch = new FrameWatch(this);
+        frameWatch.start();
         super.onStart();
         started = true;
         if (scene != null) sceneLive(true);
@@ -269,6 +272,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     @Override
     protected void onStop() {
+        if (frameWatch != null) frameWatch.stop();
         started = false;
         sceneLive(false);
         if (loop != null) loop.stop();
@@ -298,6 +302,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     @Override
     protected void onDestroy() {
+        if (frameWatch != null) frameWatch.release();
         exitHolo();
         super.onDestroy();
     }
@@ -559,6 +564,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         QualityMode q = QualityMode.of(HeatGuard.mode(chosen, heatCap));
         boolean paused = heatCap >= HeatGuard.CAP_2D;
         holoState.mode = q;
+        if (frameWatch != null) frameWatch.context(look + " " + q.name + (heatCap > 0 ? " (heat cap " + heatCap + ")" : "")
+                + " " + view.getWidth() + "x" + view.getHeight());
         holoState.fx = HoloEffects.of(q, prefs.getBoolean(HoloSettingsDialog.EFFECTS, true) && !paused, feed.calm());
         feed.setStrength(prefs.getFloat(HoloSettingsDialog.MOTION, 0.35f));
         feed.setCalm(prefs.getBoolean(HoloSettingsDialog.CALM, true), () -> ui.post(this::applyQuality));
@@ -1053,7 +1060,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             build = (int) (android.os.Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
         } catch (Exception ignored) { }
         String head = "device: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + ", Android "
-                + android.os.Build.VERSION.RELEASE + ", look " + look + ", quality " + prefs.getString("quality", "?") + "\n";
+                + android.os.Build.VERSION.RELEASE + ", look " + look + ", quality " + QualityMode.pick(prefs.getString(HoloSettingsDialog.QUALITY, null)) + "\n";
         String body = head + Diag.LOG.export(build, null, com.strickland.jeepdash.core.DiagLog.INFO, null, 400000);
         String name = "jeepdash-perf-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
                 .format(new java.util.Date()) + ".txt";
