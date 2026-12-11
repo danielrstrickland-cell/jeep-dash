@@ -1,0 +1,38 @@
+# Code map: read this first
+
+Jeep Dash is two modules. `core/` is plain Java with no Android: all the sums, protocols and rules, tested with `TestMain`
+(`javac --release 17` the core sources, run `com.strickland.jeepdash.core.TestMain`). `app/` is the Android side: screens,
+services and drawing, calling into core. Put logic in core with a test; keep app code thin. Package: `com.strickland.jeepdash`.
+
+## Link to the car
+- `app/LinkService` keeps the dongle connection alive, runs the read loop, feeds `LiveValues`, opens drive logs, MARK and engine-stopped captures, fuel and learning alerts.
+- `core/DongleSession`, `XtoolFrame`, `Protocols`, `PollScheduler`, `PollRunner`: dongle frames and what to ask next (Jeep SCI line vs OBD2).
+- `core/Catalog`, `Param`, `PorscheCatalog`, `KwpBlocks`, `KwpRunner`: what values exist and how each is decoded (Jeep and Cayenne).
+- `core/SciCodes`, `SciCodeNames`, `KwpCodes`: trouble codes; the only car write is clearing codes.
+- `core/LiveValues`: latest value per id, with staleness. `core/PauseGate`, `app/BusyReceiver`: yield the dongle to Jeep Tune.
+
+## Logs and sharing
+- `core/DriveLogWriter`, `RollingCapture`, `TuneLog`, `ValueScan`: CSV writers and captures.
+- `app/DriveLogStore`: saves files to Downloads/JeepDash. `app/DriveShare`: auto-copies finished logs (drive-*, jeepdash-*) to a folder picked once (Google Drive via the system folder picker); Wi-Fi only by default.
+- `app/Diag` + `core/DiagLog`: the app-wide diagnostics log (tag GFX for graphics). `app/VizGfx`: visualizer graphics test. `scene/SceneHost` writes a 3D dash performance line every 10 s. `core/CrashReport`, `Tombstone`, `scene/Trail`: crash records.
+- Dash menu: Drive logs > Auto-share, Performance log.
+
+## Fuel
+- `core/FuelUse`: flow, mpg, gallons, fill-up calibration (by gaps rule, or by trip miles when drives were missed). `app/FuelStore` (saved state), `app/FuelDialog` (calibrate screen).
+
+## Dash screens and looks
+- `app/DashActivity` (main screen, menu, Drive logs), `DashView` + `theme/*` (looks: XP, retro, GT, Jeep, Holo), `core/Layout`, `LayoutCodec`, `GaugeSpec`, `GaugeType`, `DashMenu`, `HoloFace`.
+- `app/GaugeSettingsDialog`, `CodesDialog`, `ScanDialog`, `TuneLogActivity`, `NormalDialog`.
+
+## Holo 3D truck
+- `scene/SceneHost` (Filament engine, TextureView, frame draw), `HoloStage` (the scene), `HoloLoop` (frame clock, `core/FramePacer`), `TruckModel` (GLB load, per-part handling), `ModelStore` (owner's GLB files, never in the repo), `Trail`/`Forest`, `ShadowFloor`, `Ibl`.
+- `core/TruckRig`, `TruckPose`, `TruckMotion`, `BodyMotion`, `QualityMode`, `HeatGuard`: model parts, pose and motion, quality and heat steps.
+
+## Visualizer and DEH display
+- `app/VisualizerActivity`, `VisualizerView`, `VizPainter`, `VizEffects`, `MilkDrop`, `Gpu*` looks, `DehLook`, `DehClips`; `core/Spectrum`, `VizTune`.
+
+## Sound and Kenwood
+- `app/SoundActivity`, `SoundEngine`, `SoundPrefs`, `SoundProfiles`, `LosslessPlayer`; `core/Sound*`, `Fft`, `FirDesign`, `Convolver`; Kenwood stereo link: `core/Kenwood*`, `app/StereoLink`, `StereoSocket`, `ProbeActivity`, `ListenActivity` (on branch batch-sound).
+
+## Rules of the repo
+Push to main releases (`dash-N`, never tag by hand); `batch-*` branches build only. No .bin files, dongle MAC/id, purchased GLBs, brand logos. Keep README Help current.
