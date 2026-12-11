@@ -264,7 +264,7 @@ final class VizGfx {
         }
     }
 
-    private static String vulkan(Context c) {
+    static String vulkan(Context c) {
         PackageManager pm = c.getPackageManager();
         FeatureInfo[] all = pm.getSystemAvailableFeatures();
         String level = "none";
@@ -276,7 +276,7 @@ final class VizGfx {
     }
 
     /** The GPU's own name and driver, from a tiny throwaway OpenGL context. */
-    private static String glInfo() {
+    static String glInfo() {
         try {
             EGLDisplay d = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
             int[] v = new int[2];

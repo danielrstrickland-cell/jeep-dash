@@ -29,6 +29,14 @@ public final class QualityMode {
         this.fullTextures = fullTextures; this.liteMesh = liteMesh; this.scanlineGap = scanlineGap;
     }
 
+    /** A copy with some features forced on or off or the render scale changed (null leaves each as it is); for testing. */
+    public QualityMode with(Float scale, Boolean msaa, Boolean bloom, Boolean shadow, Boolean ssao, Float scanGap) {
+        return new QualityMode(name, maxFps, idleFps, scale == null ? renderScale : scale, msaa == null ? this.msaa : msaa,
+                bloom == null ? this.bloom : bloom, bloom == null ? multiPassBloom : multiPassBloom && bloom,
+                shadow == null ? this.shadow : shadow, ssao == null ? this.ssao : ssao, fringe, fullTextures, liteMesh,
+                scanGap == null ? scanlineGap : scanGap);
+    }
+
     /** The saved choice, or High. */
     public static String pick(String saved) {
         for (String m : MODES) if (m.equals(saved)) return m;

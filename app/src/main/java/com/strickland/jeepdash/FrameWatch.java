@@ -71,7 +71,10 @@ final class FrameWatch implements Window.OnFrameMetricsAvailableListener {
         if (now - windowStart >= 10000 && frames > 0) report(now);
     }
 
+    private double lastFps;
+
     private void report(long now) {
+        lastFps = frames * 1000.0 / Math.max(1, now - windowStart);
         Diag.info(DiagLog.GFX, String.format(Locale.US,
                 "window %s: %d frames (%.0f/s), late %d, total avg %.1f max %.0f | main thread avg %.1f max %.0f (draw avg %.1f max %.0f)"
                         + " | sync %.1f, gpu cmds %.1f, swap avg %.1f max %.0f | gpu avg %.1f max %.0f | other delay %.1f ms | %s",
@@ -91,7 +94,16 @@ final class FrameWatch implements Window.OnFrameMetricsAvailableListener {
     void begin(String label) { handler.post(() -> { clear(); context = label; }); }
 
     /** Logs what was measured since begin. */
-    void end() { handler.post(() -> { if (frames > 0) report(android.os.SystemClock.elapsedRealtime()); }); }
+    void end() { end(null); }
+
+    /** The same, then tells the callback the window's frames a second (0 when no frame came). */
+    void end(java.util.function.DoubleConsumer then) {
+        handler.post(() -> {
+            lastFps = 0;
+            if (frames > 0) report(android.os.SystemClock.elapsedRealtime());
+            if (then != null) then.accept(lastFps);
+        });
+    }
 
     private String heat() {
         try {

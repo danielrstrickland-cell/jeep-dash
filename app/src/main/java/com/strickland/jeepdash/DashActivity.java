@@ -562,12 +562,13 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
      */
     private void applyQuality() {
         String chosen = QualityMode.pick(prefs.getString(HoloSettingsDialog.QUALITY, null));
-        QualityMode q = QualityMode.of(HeatGuard.mode(chosen, heatCap));
+        QualityMode base = QualityMode.of(HeatGuard.mode(chosen, heatCap));
+        QualityMode q = GfxDebug.scene(base);
         boolean paused = heatCap >= HeatGuard.CAP_2D;
         holoState.mode = q;
-        if (frameWatch != null) frameWatch.context(look + " " + q.name + (heatCap > 0 ? " (heat cap " + heatCap + ")" : "")
-                + " " + view.getWidth() + "x" + view.getHeight());
-        holoState.fx = HoloEffects.of(q, prefs.getBoolean(HoloSettingsDialog.EFFECTS, true) && !paused, feed.calm());
+        if (frameWatch != null && !benchRunning) frameWatch.context(look + " " + q.name + (heatCap > 0 ? " (heat cap " + heatCap + ")" : "")
+                + " " + view.getWidth() + "x" + view.getHeight() + GfxDebug.describe());
+        holoState.fx = HoloEffects.of(GfxDebug.layers(base), prefs.getBoolean(HoloSettingsDialog.EFFECTS, true) && !paused, feed.calm());
         feed.setStrength(prefs.getFloat(HoloSettingsDialog.MOTION, 0.35f));
         feed.setCalm(prefs.getBoolean(HoloSettingsDialog.CALM, true), () -> ui.post(this::applyQuality));
         if (!holoOn) return;
@@ -1054,7 +1055,9 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
      * Saves the app's diagnostics log (3D dash frame times every 10 s, graphics test results, errors) next to the
      * drive logs, where Auto-share sends it, and opens the share sheet. Drive the dash a few minutes first.
      */
-    private void savePerformanceLog() {
+    private void savePerformanceLog() { savePerformanceLog("jeepdash-perf-", true); }
+
+    private void savePerformanceLog(String prefix, boolean openShare) {
         int build = 0;
         try {
             android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -1063,7 +1066,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         String head = "device: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + ", Android "
                 + android.os.Build.VERSION.RELEASE + ", look " + look + ", quality " + QualityMode.pick(prefs.getString(HoloSettingsDialog.QUALITY, null)) + "\n";
         String body = head + Diag.LOG.export(build, null, com.strickland.jeepdash.core.DiagLog.INFO, null, 400000);
-        String name = "jeepdash-perf-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+        String name = prefix + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
                 .format(new java.util.Date()) + ".txt";
         Uri uri = DriveLogStore.saveText(this, name, body);
         if (uri == null) {
@@ -1071,7 +1074,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             return;
         }
         DriveShare.kick(this);
-        DriveLogStore.shareText(this, uri, "Jeep Dash performance log");
+        if (openShare) DriveLogStore.shareText(this, uri, "Jeep Dash performance log");
     }
 
     /** Auto-share: pick a Google Drive folder once and each finished log (drive, MARK, engine-stopped) goes there. */
@@ -1262,7 +1265,9 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                     applyQuality();
                 });
                 break;
-            case DashMenu.PROFILE: profileLayers(); break;
+            case DashMenu.PROFILE: benchmark(); break;
+            case DashMenu.GFX_TOGGLES: showGfxToggles(); break;
+            case DashMenu.GFX_SCALE: showGfxScale(); break;
             case DashMenu.FPS: {
                 final int max = displayMaxHz();
                 final String[] ch = {"Auto", "Max (" + max + ")", "60", "30"};
@@ -1281,50 +1286,158 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     }
 
     private static final String FPS_PREF = "holo_fps";
-    private boolean profiling;
+    private boolean benchRunning;
+
+    private static final class Step {
+        final String phase, label;
+        final Runnable apply;
+        Step(String phase, String label, Runnable apply) { this.phase = phase; this.label = label; this.apply = apply; }
+    }
+
+    private void layers(boolean no3d, boolean noGlow, boolean noBack) {
+        if (scene != null) {
+            scene.view.setVisibility(no3d ? View.GONE : View.VISIBLE);
+            loop.setScene(no3d || !holoState.sceneOk ? null : scene);
+        }
+        for (View b : blooms) b.setVisibility(noGlow ? View.GONE : View.VISIBLE);
+        if (backView != null) backView.setVisibility(noBack ? View.INVISIBLE : View.VISIBLE);
+    }
 
     /**
-     * Finds what the screen's time goes to: runs six 10-second steps (everything; no 3D truck; no glow; neither;
-     * no back layer; everything again), logging the whole-window frame metrics for each under its own label. Then
-     * Performance log shows which layer costs what. Leave the dash alone while it runs.
+     * The benchmark and stress test: the same scripted run every time, so results compare before and after a change.
+     * Phases: LAYERS (what each layer costs), FEATURES (each render feature off in turn), RATE (the three frame-rate
+     * caps), STRESS (Ultra with the render scale stepped up until the frame rate falls over). Each step holds the 3D
+     * view drawing every frame for 8 s (2 s settle, 6 s measured). The score is the average frames a second of the
+     * two baseline steps. Everything goes to the graphics log and a jeepdash-bench file that Auto-share sends.
      */
-    private void profileLayers() {
-        if (!holoOn || frameWatch == null || profiling) {
-            Toast.makeText(this, profiling ? "Already profiling." : "Profiling needs the Holo look.", Toast.LENGTH_SHORT).show();
+    private void benchmark() {
+        if (!holoOn || frameWatch == null || benchRunning) {
+            Toast.makeText(this, benchRunning ? "Already running." : "The benchmark needs the Holo look.", Toast.LENGTH_SHORT).show();
             return;
         }
-        profiling = true;
-        Toast.makeText(this, "Profiling for 1 minute: leave the screen alone.", Toast.LENGTH_LONG).show();
-        final String[] names = {"all layers", "no 3D truck", "no glow", "no 3D and no glow", "no back layer", "all layers again"};
-        final boolean[] no3d = {false, true, false, true, false, false};
-        final boolean[] noGlow = {false, false, true, true, false, false};
-        final boolean[] noBack = {false, false, false, false, true, false};
-        final Runnable[] step = new Runnable[1];
+        benchRunning = true;
+        GfxDebug.reset();
+        final java.util.List<Step> steps = new java.util.ArrayList<>();
+        steps.add(new Step("LAYERS", "all layers (baseline)", () -> layers(false, false, false)));
+        steps.add(new Step("LAYERS", "no 3D truck", () -> layers(true, false, false)));
+        steps.add(new Step("LAYERS", "no glow layers", () -> layers(false, true, false)));
+        steps.add(new Step("LAYERS", "no 3D and no glow", () -> layers(true, true, false)));
+        steps.add(new Step("LAYERS", "no back layer", () -> layers(false, false, true)));
+        final Runnable base = () -> { layers(false, false, false); GfxDebug.reset(); applyQuality(); };
+        steps.add(new Step("FEATURES", "baseline", base));
+        steps.add(new Step("FEATURES", "render scale 50%", () -> { base.run(); GfxDebug.scale = 0.5f; applyQuality(); }));
+        steps.add(new Step("FEATURES", "render scale 75%", () -> { base.run(); GfxDebug.scale = 0.75f; applyQuality(); }));
+        steps.add(new Step("FEATURES", "MSAA off", () -> { base.run(); GfxDebug.msaa = false; applyQuality(); }));
+        steps.add(new Step("FEATURES", "3D bloom off", () -> { base.run(); GfxDebug.bloom3d = false; applyQuality(); }));
+        steps.add(new Step("FEATURES", "shadows off", () -> { base.run(); GfxDebug.shadow = false; applyQuality(); }));
+        steps.add(new Step("FEATURES", "ambient occlusion off", () -> { base.run(); GfxDebug.ao = false; applyQuality(); }));
+        steps.add(new Step("FEATURES", "glow layers off (setting)", () -> { base.run(); GfxDebug.glow = false; applyQuality(); }));
+        steps.add(new Step("FEATURES", "scanlines off", () -> { base.run(); GfxDebug.scanlines = false; applyQuality(); }));
+        steps.add(new Step("FEATURES", "everything off", () -> { base.run(); GfxDebug.msaa = false; GfxDebug.bloom3d = false;
+            GfxDebug.shadow = false; GfxDebug.ao = false; GfxDebug.glow = false; GfxDebug.scanlines = false; applyQuality(); }));
+        final int max = displayMaxHz();
+        for (final int cap : new int[]{max, 60, 30})
+            steps.add(new Step("RATE", "frame-rate cap " + cap, () -> { base.run(); loop.setFpsCap(cap); }));
+        for (final float sc : new float[]{0.5f, 0.75f, 1.0f, 1.25f, 1.5f})
+            steps.add(new Step("STRESS", "Ultra at render scale " + Math.round(sc * 100) + "%", () -> {
+                base.run(); loop.setFpsCap(max); GfxDebug.forceMode = QualityMode.ULTRA; GfxDebug.scale = sc; applyQuality(); }));
+
+        Toast.makeText(this, "Benchmark: about 3 minutes. Leave the screen alone.", Toast.LENGTH_LONG).show();
+        Diag.info(com.strickland.jeepdash.core.DiagLog.GFX, "=== BENCHMARK START === " + benchHeader());
+        final java.util.List<String> results = new java.util.ArrayList<>();
+        final double[] baseSum = {0};
+        final int[] baseN = {0};
+        final Runnable[] hold = new Runnable[1];
+        hold[0] = () -> {                    // the same load every step: always drawing, never idle
+            if (!benchRunning) return;
+            loop.poke();
+            if (scene != null) scene.requestFrame();
+            ui.postDelayed(hold[0], 100);
+        };
+        hold[0].run();
+        final Runnable[] next = new Runnable[1];
         final int[] i = {0};
-        step[0] = () -> {
-            if (i[0] > 0) frameWatch.end();
-            if (i[0] >= names.length || !holoOn) {
-                profiling = false;
+        next[0] = () -> {
+            if (i[0] >= steps.size() || !holoOn) {
+                benchRunning = false;
+                GfxDebug.reset();
+                applyFps();
                 applyQuality();
-                if (scene != null && holoState.sceneOk) { scene.view.setVisibility(View.VISIBLE); loop.setScene(scene); }
-                for (View b : blooms) b.setVisibility(View.VISIBLE);
-                if (backView != null) backView.setVisibility(View.VISIBLE);
-                Toast.makeText(this, "Profile done: tap Performance log in Drive logs.", Toast.LENGTH_LONG).show();
+                layers(false, false, false);
+                String score = baseN[0] == 0 ? "n/a" : String.format(java.util.Locale.US, "%.1f", baseSum[0] / baseN[0]);
+                StringBuilder sum = new StringBuilder("=== BENCHMARK RESULT === score " + score
+                        + " (average window frames/s of the baseline steps; higher is better)\n");
+                for (String r : results) sum.append(r).append('\n');
+                Diag.info(com.strickland.jeepdash.core.DiagLog.GFX, sum.toString());
+                savePerformanceLog("jeepdash-bench-", false);
+                Toast.makeText(this, "Benchmark done: score " + score + ". Sent to Drive if Auto-share is on.", Toast.LENGTH_LONG).show();
                 return;
             }
-            int n = i[0]++;
-            if (scene != null) {
-                scene.view.setVisibility(no3d[n] ? View.GONE : View.VISIBLE);
-                loop.setScene(no3d[n] || !holoState.sceneOk ? null : scene);
-            }
-            for (View b : blooms) b.setVisibility(noGlow[n] ? View.GONE : View.VISIBLE);
-            if (backView != null) backView.setVisibility(noBack[n] ? View.INVISIBLE : View.VISIBLE);
+            final Step st = steps.get(i[0]++);
+            final String label = "BENCH " + st.phase + " | " + st.label;
+            st.apply.run();
             view.invalidate();
-            ui.postDelayed(() -> frameWatch.begin("PROFILE " + names[n] + " " + view.getWidth() + "x" + view.getHeight()), 2000);
-            ui.postDelayed(step[0], 10000);
+            ui.postDelayed(() -> frameWatch.begin(label + " " + view.getWidth() + "x" + view.getHeight()), 2000);
+            ui.postDelayed(() -> frameWatch.end(fps -> ui.post(() -> {
+                results.add(String.format(java.util.Locale.US, "%-8s %-34s %5.1f fps", st.phase, st.label, fps));
+                if (st.label.startsWith("baseline") || st.label.startsWith("all layers")) { baseSum[0] += fps; baseN[0]++; }
+                if (st.phase.equals("STRESS") && fps < 30)
+                    results.add("         ^ frame rate falls below 30 here");
+            })), 8000);
+            ui.postDelayed(next[0], 8100);
         };
-        step[0].run();
+        next[0].run();
     }
+
+    private String benchHeader() {
+        StringBuilder b = new StringBuilder();
+        b.append("GPU ").append(VizGfx.glInfo()).append("; Vulkan ").append(VizGfx.vulkan(this));
+        android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+        if (am != null) { am.getMemoryInfo(mi); b.append("; free RAM ").append(mi.availMem >> 20).append(" of ").append(mi.totalMem >> 20).append(" MB"); }
+        Runtime rt = Runtime.getRuntime();
+        b.append("; app heap ").append((rt.totalMemory() - rt.freeMemory()) >> 20).append(" of ").append(rt.maxMemory() >> 20).append(" MB");
+        try {
+            b.append("; display modes");
+            for (android.view.Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes())
+                b.append(' ').append(m.getPhysicalWidth()).append('x').append(m.getPhysicalHeight()).append('@').append(Math.round(m.getRefreshRate()));
+        } catch (RuntimeException ignored) { }
+        b.append("; quality ").append(QualityMode.pick(prefs.getString(HoloSettingsDialog.QUALITY, null)))
+                .append(", fps choice ").append(prefs.getString(FPS_PREF, "Auto"))
+                .append(", effects ").append(prefs.getBoolean(HoloSettingsDialog.EFFECTS, true))
+                .append(", heat cap ").append(heatCap);
+        return b.toString();
+    }
+
+    /** Graphics toggles: switch the main render features on or off by hand; stays until reset or restart. */
+    private void showGfxToggles() {
+        QualityMode q = holoState.mode;
+        final String[] names = {"Antialiasing (MSAA)", "3D bloom", "Shadows", "Ambient occlusion", "Glow layers", "Scanlines"};
+        final boolean[] on = {q.msaa, q.bloom, q.shadow, q.ssao, holoState.fx.bloom, holoState.fx.scanlineGap > 0};
+        new AlertDialog.Builder(this).setTitle("Graphics toggles (testing)")
+                .setMultiChoiceItems(names, on, (dlg, which, checked) -> on[which] = checked)
+                .setPositiveButton("Apply", (dlg, w) -> {
+                    GfxDebug.msaa = on[0]; GfxDebug.bloom3d = on[1]; GfxDebug.shadow = on[2]; GfxDebug.ao = on[3];
+                    GfxDebug.glow = on[4]; GfxDebug.scanlines = on[5];
+                    applyQuality();
+                    Diag.info(com.strickland.jeepdash.core.DiagLog.GFX, "graphics toggles set by hand" + GfxDebug.describe());
+                })
+                .setNeutralButton("Reset", (dlg, w) -> { GfxDebug.reset(); applyQuality(); })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void showGfxScale() {
+        final String[] ch = {"Mode's own", "50%", "75%", "100%", "150%"};
+        final Float[] val = {null, 0.5f, 0.75f, 1.0f, 1.5f};
+        new AlertDialog.Builder(this).setTitle("Resolution scale (testing)")
+                .setItems(ch, (dlg, which) -> {
+                    GfxDebug.scale = val[which];
+                    applyQuality();
+                    Diag.info(com.strickland.jeepdash.core.DiagLog.GFX, "resolution scale set by hand" + GfxDebug.describe());
+                }).show();
+    }
+
+
 
     /** The screen's fastest refresh rate (90 on the tablet), from the modes it reports. */
     private int displayMaxHz() {
