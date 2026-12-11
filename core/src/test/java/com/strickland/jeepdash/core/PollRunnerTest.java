@@ -22,6 +22,10 @@ public class PollRunnerTest {
         int fastReadCount;
         String codes = "10 fe 0e";        // stored-code list as the engine computer sends it
         String clearReply = "17 e0 e0 e0"; // what the engine computer says to a clear
+        int coolantRaw = 0x80;            // 64 C = 147 F
+        int speedRaw = 0;                 // mph x 64
+        boolean refuseTests;              // the engine computer turns diagnostic tests down
+        boolean silentTests;              // ... or does not answer them
 
         static int val(int id) { return id == 0x16 ? 0x80 : id == 0x17 ? 0x69 : 0x80; }
 
@@ -58,9 +62,23 @@ public class PollRunnerTest {
                 return;
             }
             if (hex.equals("61 04 00 02 23 01 01")) { data(seq, "01 01 f0"); return; }
+            if (hex.startsWith("61 04 00 03 25 ")) {          // running override: 25 item value value
+                if (silentTests) { reply(seq, "01 ff ff"); return; }
+                int item = inner[5] & 0xff, v = inner[6] & 0xff;
+                data(seq, String.format("25 %02x %02x %02x", item, v, refuseTests && v != 0 ? ~v & 0xff : v));
+                return;
+            }
+            if (hex.startsWith("61 04 00 02 13 ")) {          // actuator test: 13 mode mode
+                if (silentTests) { reply(seq, "01 ff ff"); return; }
+                int mode = inner[5] & 0xff;
+                data(seq, String.format("13 %02x %02x", mode, refuseTests && mode != 0 ? 0 : mode));
+                return;
+            }
+            if (hex.equals("61 04 00 03 f4 0c 0d 01"))
+                { reply(seq, String.format("01 00 03 %02x 0d %02x", speedRaw >> 8, speedRaw & 0xff)); return; }
             if (hex.equals("61 04 00 03 f4 0a 0b 01"))
                 reply(seq, String.format("01 00 03 %02x 0b %02x", rpmRaw >> 8, rpmRaw & 0xff));
-            else if (hex.equals("61 04 00 02 f4 16 01")) reply(seq, "01 00 02 16 80");
+            else if (hex.equals("61 04 00 02 f4 16 01")) reply(seq, String.format("01 00 02 16 %02x", coolantRaw));
             else if (hex.equals("61 04 00 02 f4 17 01")) reply(seq, "01 00 02 17 69");
             else if (hex.startsWith("61 04 00 02 f4")) reply(seq, String.format("01 00 02 %02x 80", inner[5] & 0xff));
             else if (hex.startsWith("61 04 00 03 f4"))      // two ids: <first value> <second id> <second value>

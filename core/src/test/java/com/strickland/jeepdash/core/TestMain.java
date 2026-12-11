@@ -55,6 +55,7 @@ public final class TestMain {
             LampLogicTest.class,
             KwpTest.class,
             SciCodesTest.class,
+            ActuatorTestsTest.class,
             FastRefreshTest.class,
             GearsTest.class,
             KwpCodesTest.class,

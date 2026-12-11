@@ -331,6 +331,96 @@ public final class PollRunner implements Poller {
         return transact(inner, true, setupMs).data;
     }
 
+    /** Readings taken before and after a running test, to compare against. */
+    static final int TEST_BASELINE_PASSES = 3;
+
+    /**
+     * Runs one diagnostic test (see {@link ActuatorTests}): reads the engine, refuses with a plain reason when
+     * the dash's checks fail, starts the test, keeps reading (and asking again, for running overrides) until
+     * its time is up, the owner presses Stop or a check fails, then always hands the output back. The caller
+     * stops live data while it runs.
+     */
+    public synchronized ActuatorRun runTest(ActuatorTests.Test t, boolean parkConfirmed,
+                                            java.util.function.BooleanSupplier stopAsked,
+                                            ActuatorRun.Listener listener) throws IOException {
+        ActuatorRun run = new ActuatorRun(t);
+        onJeepLine("for a test");
+        normalWait();
+        boolean idling = t.when == ActuatorTests.When.IDLING;
+        ActuatorRun.Sample s = testSample(run, ActuatorRun.Phase.BEFORE, listener);
+        String why = ActuatorTests.blocker(t, s.snapshot(), parkConfirmed);
+        for (int i = 1; why == null && idling && i < TEST_BASELINE_PASSES; i++) {
+            s = testSample(run, ActuatorRun.Phase.BEFORE, listener);
+            why = ActuatorTests.blocker(t, s.snapshot(), parkConfirmed);
+        }
+        if (why != null) return run.end(why);
+        if (stopAsked.getAsBoolean()) return run.end("Stopped before it began.");
+
+        note("-- diagnostic test: " + t.name + " (asked for on the Tests screen)");
+        ActuatorTests.Answer a = sendTest(t, false);
+        if (a != ActuatorTests.Answer.RUNNING) {
+            if (a == ActuatorTests.Answer.NO_ANSWER) releaseTest(t);      // in case it started unheard
+            return run.end(a == ActuatorTests.Answer.REFUSED ? "The engine computer refused it." : "The engine computer did not answer.");
+        }
+        long t0 = clock.getAsLong();
+        run.started(t0);
+        String reason = null;
+        try {
+            int misses = 0;
+            while (reason == null) {
+                if (stopAsked.getAsBoolean()) { reason = "Stopped."; break; }
+                s = testSample(run, ActuatorRun.Phase.DURING, listener);
+                misses = s.rpm == null ? misses + 1 : 0;
+                reason = ActuatorTests.abort(t, s.snapshot(), clock.getAsLong() - t0, misses);
+                if (reason == null && stopAsked.getAsBoolean()) reason = "Stopped.";
+                if (reason == null && t.resend()) {
+                    ActuatorTests.Answer again = sendTest(t, false);
+                    if (again == ActuatorTests.Answer.REFUSED) reason = "The engine computer ended it (its own checks).";
+                }
+            }
+        } finally {
+            run.released(releaseTest(t));
+        }
+        for (int i = 0; idling && i < TEST_BASELINE_PASSES; i++) testSample(run, ActuatorRun.Phase.AFTER, listener);
+        return run.end(reason);
+    }
+
+    /** One pass of readings for a test: rpm, coolant, speed, manifold pressure and short-term trim. */
+    private ActuatorRun.Sample testSample(ActuatorRun run, ActuatorRun.Phase phase, ActuatorRun.Listener l) throws IOException {
+        exchange(Hex.bytes(Protocols.SCI_FAST), false, ackMs);
+        Double rpm = testRead("rpm"), coolant = testRead("coolant"), mph = testRead("speed"),
+                map = testRead("map_kpa"), stft = testRead("stft");
+        ActuatorRun.Sample s = new ActuatorRun.Sample(clock.getAsLong(), phase, rpm, coolant, mph, map, stft);
+        run.add(s);
+        if (l != null) l.sample(run, s);
+        return s;
+    }
+
+    private Double testRead(String id) throws IOException {
+        Param p = Catalog.jeep(id);
+        Double v = p.decode(Source.SCI, exchange(Protocols.sciRequest(p.sciIds), true, readMs).data);
+        if (v != null) values.put(p.id, v, clock.getAsLong());
+        return v;
+    }
+
+    /** Sends a test's start (or release) frame at the slow speed; nothing else can go this way. */
+    private ActuatorTests.Answer sendTest(ActuatorTests.Test t, boolean release) throws IOException {
+        String hex = release ? t.release() : t.start();
+        byte[] inner = Hex.bytes(hex);
+        if (!ActuatorTests.isTestFrame(inner)) throw new IllegalStateException("not a permitted test frame: " + hex);
+        setup(Protocols.SCI_SLOW);
+        return ActuatorTests.answer(t, release, transact(inner, true, setupMs).data);
+    }
+
+    /** Hands the output back, asking up to three times. True once the engine computer confirms. */
+    private boolean releaseTest(ActuatorTests.Test t) throws IOException {
+        for (int i = 0; i < 3; i++) {
+            if (sendTest(t, true) == ActuatorTests.Answer.RELEASED) return true;
+        }
+        note("-- diagnostic test: release not confirmed (" + t.name + ")");
+        return false;
+    }
+
     private void holdWorkingLine() {
         long t = clock.getAsLong();
         values.hold(t, t + MAX_BLOCK_MS);
