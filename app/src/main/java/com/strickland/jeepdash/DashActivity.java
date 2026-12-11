@@ -574,7 +574,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         boolean paused = heatCap >= HeatGuard.CAP_2D;
         holoState.mode = q;
         if (frameWatch != null && !benchRunning) frameWatch.context(look + " " + q.name + (heatCap > 0 ? " (heat cap " + heatCap + ")" : "")
-                + " " + view.getWidth() + "x" + view.getHeight() + GfxDebug.describe());
+                + " " + view.getWidth() + "x" + view.getHeight() + GfxDebug.describe()
+                + (stage != null ? " | " + sceneInfo() : ""));
         holoState.fx = HoloEffects.of(GfxDebug.layers(base), prefs.getBoolean(HoloSettingsDialog.EFFECTS, true) && !paused, feed.calm());
         feed.setStrength(prefs.getFloat(HoloSettingsDialog.MOTION, 0.35f));
         feed.setCalm(prefs.getBoolean(HoloSettingsDialog.CALM, true), () -> ui.post(this::applyQuality));
@@ -1345,6 +1346,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     private static final class Step {
         final String phase, label;
         final Runnable apply;
+        boolean waitModel;                  // measure only once the truck file on show has finished loading
         Step(String phase, String label, Runnable apply) { this.phase = phase; this.label = label; this.apply = apply; }
     }
 
@@ -1395,6 +1397,16 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         steps.add(new Step("MODES", "High mode", () -> { base.run(); GfxDebug.forceMode = QualityMode.HIGH; applyQuality(); }));
         steps.add(new Step("MODES", "High mode + lite", () -> { base.run(); GfxDebug.forceMode = QualityMode.HIGH; GfxDebug.lite = true; applyQuality(); }));
         steps.add(new Step("MODES", "Power saver", () -> { base.run(); GfxDebug.forceMode = QualityMode.SAVER; applyQuality(); }));
+        final String prevModel = ModelStore.active(this);
+        for (final String slot : ModelStore.available(this)) {
+            Step ms = new Step("TRUCKS", ModelStore.label(slot), () -> {
+                base.run();
+                ModelStore.setActive(this, slot);
+                if (stage != null) stage.reload();
+            });
+            ms.waitModel = true;
+            steps.add(ms);
+        }
         final int max = displayMaxHz();
         for (final int cap : new int[]{max, 60, 30})
             steps.add(new Step("RATE", "frame-rate cap " + cap, () -> { base.run(); loop.setFpsCap(cap); }));
@@ -1421,6 +1433,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             if (i[0] >= steps.size() || !holoOn) {
                 benchRunning = false;
                 GfxDebug.reset();
+                ModelStore.setActive(this, prevModel);
+                if (stage != null) stage.reload();
                 applyFps();
                 applyQuality();
                 layers(false, false, false);
@@ -1434,19 +1448,37 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 return;
             }
             final Step st = steps.get(i[0]++);
-            final String label = "BENCH " + st.phase + " | " + st.label;
             st.apply.run();
             view.invalidate();
-            ui.postDelayed(() -> frameWatch.begin(label + " " + view.getWidth() + "x" + view.getHeight()), 2000);
-            ui.postDelayed(() -> frameWatch.end(fps -> ui.post(() -> {
-                results.add(String.format(java.util.Locale.US, "%-8s %-34s %5.1f fps", st.phase, st.label, fps));
-                if (st.label.startsWith("baseline") || st.label.startsWith("all layers")) { baseSum[0] += fps; baseN[0]++; }
-                if (st.phase.equals("STRESS") && fps < 30)
-                    results.add("         ^ frame rate falls below 30 here");
-            })), 8000);
-            ui.postDelayed(next[0], 8100);
+            final long started = android.os.SystemClock.elapsedRealtime();
+            final Runnable[] begin = new Runnable[1];
+            begin[0] = () -> {
+                if (st.waitModel && stage != null && !stage.modelReady()
+                        && android.os.SystemClock.elapsedRealtime() - started < 12000) {
+                    ui.postDelayed(begin[0], 250);
+                    return;
+                }
+                frameWatch.begin("BENCH " + st.phase + " | " + st.label + " | " + sceneInfo() + " "
+                        + view.getWidth() + "x" + view.getHeight());
+                ui.postDelayed(() -> frameWatch.end(fps -> ui.post(() -> {
+                    results.add(String.format(java.util.Locale.US, "%-8s %-34s %5.1f fps  [%s]", st.phase, st.label, fps, sceneInfo()));
+                    if (st.label.startsWith("baseline") || st.label.startsWith("all layers")) { baseSum[0] += fps; baseN[0]++; }
+                    if (st.phase.equals("STRESS") && fps < 30)
+                        results.add("         ^ frame rate falls below 30 here");
+                    ui.postDelayed(next[0], 100);
+                })), 6000);
+            };
+            ui.postDelayed(begin[0], 2000);
         };
         next[0].run();
+    }
+
+    /** What is on screen now: the scene, the truck file and its triangle count (for every log line that needs it). */
+    private String sceneInfo() {
+        if (stage == null) return "no 3D";
+        String k = stage.modelKind();
+        return (holoState.drive ? "drive scene" : "projector room") + ", truck " + ModelStore.label(k) + " "
+                + ModelStore.triangles(this, k) / 1000 + "k tris" + (stage.modelReady() ? "" : " (loading)");
     }
 
     private String benchHeader() {
@@ -1462,6 +1494,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             for (android.view.Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes())
                 b.append(' ').append(m.getPhysicalWidth()).append('x').append(m.getPhysicalHeight()).append('@').append(Math.round(m.getRefreshRate()));
         } catch (RuntimeException ignored) { }
+        b.append("; ").append(sceneInfo()).append("; truck files ").append(ModelStore.available(this));
         b.append("; lite truck file ").append(com.strickland.jeepdash.scene.ModelStore.hasLite(this) ? "present" : "NOT on tablet");
         b.append("; quality ").append(QualityMode.pick(prefs.getString(HoloSettingsDialog.QUALITY, null)))
                 .append(", fps choice ").append(prefs.getString(FPS_PREF, "Auto"))
