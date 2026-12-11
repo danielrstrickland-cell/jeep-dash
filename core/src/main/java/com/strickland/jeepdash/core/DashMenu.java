@@ -22,7 +22,7 @@ public final class DashMenu {
             FUEL = "fuel",
             CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan",
             AUTO_START = "auto_start", UPDATE = "update", LISTEN = "listen", PROBE = "probe", TUNE_LOG = "tune_log",
-            TRUCK = "truck", ADD_TRUCK = "add_truck", QUALITY = "quality", FPS = "fps", EFFECTS = "effects", CALM = "calm",
+            TRUCK = "truck", ADD_TRUCK = "add_truck", QUALITY = "quality", FPS = "fps", PROFILE = "profile", EFFECTS = "effects", CALM = "calm",
             HEAT = "heat", CRASH = "crash";
 
     /** What the menu needs to know, filled in by the dash each time it opens. */
@@ -97,6 +97,7 @@ public final class DashMenu {
             look.add(new Entry(TRUCK, "3D truck: model, lighting, motion (" + s.truckMotion + ")"));
             look.add(new Entry(QUALITY, "Quality mode: " + s.quality));
             look.add(new Entry(FPS, "Frame rate: " + s.fpsChoice));
+            look.add(new Entry(PROFILE, "Profile layers (about 1 minute)"));
             look.add(new Entry(EFFECTS, "Hologram effects: " + onOff(s.effects)));
             look.add(new Entry(CALM, "Calm while moving: " + onOff(s.calm)));
             look.add(new Entry(HEAT, "Heat protection: " + onOff(s.heatProtect)));

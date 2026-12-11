@@ -1262,6 +1262,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                     applyQuality();
                 });
                 break;
+            case DashMenu.PROFILE: profileLayers(); break;
             case DashMenu.FPS: {
                 final int max = displayMaxHz();
                 final String[] ch = {"Auto", "Max (" + max + ")", "60", "30"};
@@ -1280,6 +1281,50 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     }
 
     private static final String FPS_PREF = "holo_fps";
+    private boolean profiling;
+
+    /**
+     * Finds what the screen's time goes to: runs six 10-second steps (everything; no 3D truck; no glow; neither;
+     * no back layer; everything again), logging the whole-window frame metrics for each under its own label. Then
+     * Performance log shows which layer costs what. Leave the dash alone while it runs.
+     */
+    private void profileLayers() {
+        if (!holoOn || frameWatch == null || profiling) {
+            Toast.makeText(this, profiling ? "Already profiling." : "Profiling needs the Holo look.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        profiling = true;
+        Toast.makeText(this, "Profiling for 1 minute: leave the screen alone.", Toast.LENGTH_LONG).show();
+        final String[] names = {"all layers", "no 3D truck", "no glow", "no 3D and no glow", "no back layer", "all layers again"};
+        final boolean[] no3d = {false, true, false, true, false, false};
+        final boolean[] noGlow = {false, false, true, true, false, false};
+        final boolean[] noBack = {false, false, false, false, true, false};
+        final Runnable[] step = new Runnable[1];
+        final int[] i = {0};
+        step[0] = () -> {
+            if (i[0] > 0) frameWatch.end();
+            if (i[0] >= names.length || !holoOn) {
+                profiling = false;
+                applyQuality();
+                if (scene != null && holoState.sceneOk) { scene.view.setVisibility(View.VISIBLE); loop.setScene(scene); }
+                for (View b : blooms) b.setVisibility(View.VISIBLE);
+                if (backView != null) backView.setVisibility(View.VISIBLE);
+                Toast.makeText(this, "Profile done: tap Performance log in Drive logs.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            int n = i[0]++;
+            if (scene != null) {
+                scene.view.setVisibility(no3d[n] ? View.GONE : View.VISIBLE);
+                loop.setScene(no3d[n] || !holoState.sceneOk ? null : scene);
+            }
+            for (View b : blooms) b.setVisibility(noGlow[n] ? View.GONE : View.VISIBLE);
+            if (backView != null) backView.setVisibility(noBack[n] ? View.INVISIBLE : View.VISIBLE);
+            view.invalidate();
+            ui.postDelayed(() -> frameWatch.begin("PROFILE " + names[n] + " " + view.getWidth() + "x" + view.getHeight()), 2000);
+            ui.postDelayed(step[0], 10000);
+        };
+        step[0].run();
+    }
 
     /** The screen's fastest refresh rate (90 on the tablet), from the modes it reports. */
     private int displayMaxHz() {

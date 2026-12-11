@@ -68,18 +68,30 @@ final class FrameWatch implements Window.OnFrameMetricsAvailableListener {
         swap += sw; swapMax = Math.max(swapMax, sw);
         gpu += g; gpuMax = Math.max(gpuMax, g);
         wait += ms(m, FrameMetrics.UNKNOWN_DELAY_DURATION);
-        if (now - windowStart >= 10000 && frames > 0) {
-            Diag.info(DiagLog.GFX, String.format(Locale.US,
-                    "window %s: %d frames (%.0f/s), late %d, total avg %.1f max %.0f | main thread avg %.1f max %.0f (draw avg %.1f max %.0f)"
-                            + " | sync %.1f, gpu cmds %.1f, swap avg %.1f max %.0f | gpu avg %.1f max %.0f | other delay %.1f ms | %s",
-                    context, frames, frames * 1000.0 / (now - windowStart), janky, total / frames, totalMax, main / frames,
-                    mainMax, draw / frames, drawMax, sync / frames, issue / frames, swap / frames, swapMax, gpu / frames,
-                    gpuMax, wait / frames, heat()));
-            frames = janky = 0;
-            total = totalMax = main = mainMax = draw = drawMax = sync = issue = swap = swapMax = gpu = gpuMax = wait = 0;
-            windowStart = now;
-        }
+        if (now - windowStart >= 10000 && frames > 0) report(now);
     }
+
+    private void report(long now) {
+        Diag.info(DiagLog.GFX, String.format(Locale.US,
+                "window %s: %d frames (%.0f/s), late %d, total avg %.1f max %.0f | main thread avg %.1f max %.0f (draw avg %.1f max %.0f)"
+                        + " | sync %.1f, gpu cmds %.1f, swap avg %.1f max %.0f | gpu avg %.1f max %.0f | other delay %.1f ms | %s",
+                context, frames, frames * 1000.0 / Math.max(1, now - windowStart), janky, total / frames, totalMax, main / frames,
+                mainMax, draw / frames, drawMax, sync / frames, issue / frames, swap / frames, swapMax, gpu / frames,
+                gpuMax, wait / frames, heat()));
+        clear();
+    }
+
+    private void clear() {
+        frames = janky = 0;
+        total = totalMax = main = mainMax = draw = drawMax = sync = issue = swap = swapMax = gpu = gpuMax = wait = 0;
+        windowStart = 0;
+    }
+
+    /** Starts a fresh measurement under this label (used by the layer profile). */
+    void begin(String label) { handler.post(() -> { clear(); context = label; }); }
+
+    /** Logs what was measured since begin. */
+    void end() { handler.post(() -> { if (frames > 0) report(android.os.SystemClock.elapsedRealtime()); }); }
 
     private String heat() {
         try {
