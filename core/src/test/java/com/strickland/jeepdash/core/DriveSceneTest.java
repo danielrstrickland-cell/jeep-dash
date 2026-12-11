@@ -18,9 +18,15 @@ public final class DriveSceneTest {
 
     public static void rollingDipsToTheHighwayAndBack() {
         DriveScene s = new DriveScene();
-        run(s, DriveScene.GO_S + DriveScene.FADE_S / 2, 10);
+        run(s, DriveScene.GO_S + DriveScene.OUT_S / 2, 10);
+        T.ok(!s.highway() && s.light() == 1 && s.offset() > 0.3, "pulling out, garage still lit: " + s.offset());
+        run(s, DriveScene.OUT_S / 2 - DriveScene.FADE_S / 2, 10);
         T.ok(!s.highway() && s.light() < 0.9 && s.light() > 0, "dimming, still the garage: " + s.light());
-        run(s, DriveScene.FADE_S * 2, 10);
+        T.ok(s.offset() > DriveScene.PULL_M * 0.6, "nearly out of the door: " + s.offset());
+        run(s, DriveScene.FADE_S, 10);
+        T.ok(s.highway() && s.offset() < -1, "on the highway, coming up from behind: " + s.offset());
+        run(s, DriveScene.IN_S + 0.1, 10);
+        T.eq(0.0, s.offset(), "in its spot");
         T.ok(s.highway(), "now the highway");
         T.eq(1.0, s.light(), "bright again");
         double before = s.travelled();
@@ -48,11 +54,13 @@ public final class DriveSceneTest {
 
     public static void theWaitBeforeACutKeepsTheSceneAwake() {
         DriveScene s = new DriveScene();
-        run(s, DriveScene.GO_S + DriveScene.FADE_S * 3, 10);
+        run(s, DriveScene.GO_S + DriveScene.OUT_S + DriveScene.IN_S + 0.2, 10);
         run(s, 1, 0);
         T.ok(s.highway() && s.moving(), "stopped on the highway: still counting down to the garage");
-        run(s, DriveScene.STOP_S + DriveScene.FADE_S * 3, 0);
-        T.ok(!s.highway() && !s.moving(), "back in the garage and still");
+        run(s, DriveScene.STOP_S - 1 + DriveScene.FADE_S + 0.2, 0);
+        T.ok(!s.highway() && s.offset() > 1 && s.moving(), "backing into the garage: " + s.offset());
+        run(s, DriveScene.BACK_S, 0);
+        T.ok(!s.highway() && !s.moving() && s.offset() == 0 && s.light() == 1, "back in the garage and still");
     }
 
     public static void theDemoShowsTheHighwayWhileParked() {
@@ -60,7 +68,7 @@ public final class DriveSceneTest {
         T.eq(DriveScene.DEMO_MPS, DriveScene.shown(0, true), "on and parked: 55 mph");
         T.eq(40.0, DriveScene.shown(40, true), "on and driving faster: the real speed");
         DriveScene s = new DriveScene();
-        run(s, 2, DriveScene.shown(0, true));
+        run(s, 3, DriveScene.shown(0, true));
         T.ok(s.highway() && s.blur() > 0, "the demo reaches the highway with the road streaking");
     }
 }

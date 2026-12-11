@@ -78,7 +78,8 @@ exaggerated) and the lighting.
 brake pedal). Between 7 pm and 7 am, while rolling, the tail lights and headlamps glow too.
 
 **Drive scene (Setup > Look > 3D truck > Scene).** Instead of the projector room: the truck sits in a garage
-while parked and rolls down a highway once you move, seen from the front corner. The road, trees and guardrail
+while parked and rolls down a highway once you move, seen from the front corner. Setting off, it pulls out of
+the garage and comes up into the highway shot; after a stop it backs into the garage again. The road, trees and guardrail
 streak more the faster you go; a few seconds after stopping it cuts back to the garage. In the garage the
 readings are things in the room: the wall TV shows speed and rpm, a battery tender shows volts, a shop gauge shows
 coolant and a scan tool shows fuel trims. On the highway choose the gauge look: Cinematic (a clean strip along the

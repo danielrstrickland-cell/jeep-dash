@@ -46,6 +46,7 @@ public final class HoloStage implements Stage {
     private String kind = QualityMode.STAND_IN, mode = QualityMode.HIGH;
     private boolean loading, attached, shadow;
     private int loadSerial;
+    private double lastAlong;
     private double wheel, lastYaw = Double.NaN, lastPitch = Double.NaN, lastZoom = 1;
     private final com.strickland.jeepdash.core.OrbitView orbit = new com.strickland.jeepdash.core.OrbitView();
     // the Drive scene (the owner's approved mockups): parked in the garage, a rolling shot on the highway once moving
@@ -431,7 +432,11 @@ public final class HoloStage implements Stage {
             state.sceneLight = light;
             busy |= world.moving() || state.roadDemo && !world.highway();
         }
-        wheel = (wheel + speed / com.strickland.jeepdash.core.TruckMotion.TIRE_RADIUS_M * dt) % (2 * Math.PI);
+        // the pull out of the garage and the backing in turn the wheels too (the catch-up on the highway is the road's speed already)
+        double along = drive ? world.offset() : 0;
+        double rolled = drive && !world.highway() ? along - lastAlong : speed * dt;
+        lastAlong = along;
+        wheel = (wheel + rolled / com.strickland.jeepdash.core.TruckMotion.TIRE_RADIUS_M) % (2 * Math.PI);
         lamps.step(dt, speed);
         busy |= lamps.changing();
         if (nowMs - nightCheckedMs > 60_000 || nightCheckedMs == 0) {
@@ -467,7 +472,7 @@ public final class HoloStage implements Stage {
             boolean lightsOn = night && speed > 0.5;
             truck.setLamps(com.strickland.jeepdash.core.LampLogic.tail(lamps.brake(), lightsOn), com.strickland.jeepdash.core.LampLogic.head(lightsOn));
             truck.pose(yaw, feed.motion.rollDeg(), feed.motion.pitchDeg(), Math.toRadians(feed.motion.steerDeg()), wheel,
-                    hoodPart ? open : 0, hoodPart ? 0 : open);
+                    hoodPart ? open : 0, hoodPart ? 0 : open, along * com.strickland.jeepdash.core.DriveScene.UNIT);
         }
         return busy || camMoved || feed.motion.moving() || !spin.settled(0.05, 0.5) || !hood.settled(0.05, 0.5);
     }

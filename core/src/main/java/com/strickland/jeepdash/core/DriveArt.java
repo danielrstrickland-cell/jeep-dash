@@ -19,6 +19,9 @@ public final class DriveArt {
     public static final double GW = 16, GD = 14, GH = 3.6;
     /** The wall TV's screen: its picture is drawn live (speed, revs, gear). Pixels of that picture. */
     public static final String TV = "tv";
+
+    /** The sheets that are the truck's own shadow on the ground (they move with it). */
+    public static boolean isShadow(String name) { return "blob".equals(name) || "g_shadow".equals(name); }
     public static final int TV_W = 768, TV_H = 428;
 
     public static final class Sheet {

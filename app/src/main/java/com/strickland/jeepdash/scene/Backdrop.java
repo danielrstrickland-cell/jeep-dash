@@ -60,6 +60,10 @@ final class Backdrop {
     private final Map<String, Texture> pictures = new HashMap<>();
     private final Texture blank;
     private Piece tv;
+    /** The shadows under the truck: they go where it goes. */
+    private final List<Piece> shadows = new ArrayList<>();
+    private final double[] placed;
+    private double shadowAt;
     private int loaded, showing;
 
     Backdrop(Context c, Engine e, Scene s, double yawRad) throws IOException {
@@ -77,7 +81,8 @@ final class Backdrop {
         one.eraseColor(0xff000000);
         blank = texture(one);
         // metres to scene units, then turned to face the way the truck does
-        float[] place = Mat4.toFloat(Mat4.mul(Mat4.rotate(new double[]{0, 1, 0}, yawRad), Mat4.scale(DriveScene.UNIT)));
+        placed = Mat4.mul(Mat4.rotate(new double[]{0, 1, 0}, yawRad), Mat4.scale(DriveScene.UNIT));
+        float[] place = Mat4.toFloat(placed);
         TransformManager tm = e.getTransformManager();
         for (DriveArt.Sheet sheet : DriveArt.sheets()) {
             Piece p = new Piece();
@@ -124,6 +129,7 @@ final class Backdrop {
             if (!tm.hasComponent(p.entity)) tm.create(p.entity);
             tm.setTransform(tm.getInstance(p.entity), place);
             if (DriveArt.TV.equals(sheet.name)) tv = p;
+            if (DriveArt.isShadow(sheet.name)) shadows.add(p);
             pieces.add(p);
         }
     }
@@ -218,6 +224,13 @@ final class Backdrop {
 
     /** One frame: the road slid along and smeared for its speed; every sheet as bright as the picture is (0..1 and up). */
     void update(DriveScene d, float gain) {
+        double at = d.offset();
+        if (at != shadowAt) {
+            shadowAt = at;
+            TransformManager tm = engine.getTransformManager();
+            float[] m = Mat4.toFloat(Mat4.mul(placed, Mat4.translate(0, 0, at)));
+            for (Piece p : shadows) tm.setTransform(tm.getInstance(p.entity), m);
+        }
         double blur = d.blur();
         int level = DriveScene.level(blur);
         float blend = (float) DriveScene.blend(blur);

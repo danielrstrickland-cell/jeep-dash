@@ -2,10 +2,10 @@ package com.strickland.jeepdash.core;
 
 /**
  * The Holo look's Drive scene: which of its two places shows and how the road goes by. Parked, the Jeep sits in
- * the garage. Once it rolls, the picture dips to black and comes back as a rolling shot on the highway: the
+ * the garage. Once it rolls, it pulls out of the garage, the picture dips to black and comes back as a rolling shot on the highway: the
  * camera rides alongside, so the Jeep holds still while the road and roadside slide past, smeared more the
  * faster it goes (the scenery is painted at several smear lengths; see tools/scene). Stopped for a while, it
- * dips back to the garage. Scene units: the truck is TruckModel.LENGTH (4) long, a real one about 4.5 m.
+ * dips back to the garage and backs in. Scene units: the truck is TruckModel.LENGTH (4) long, a real one about 4.5 m.
  */
 public final class DriveScene {
     /** Scene units per metre. */
@@ -28,8 +28,15 @@ public final class DriveScene {
         return demo ? Math.max(speedMps, DEMO_MPS) : speedMps;
     }
 
-    private boolean highway, target;
-    private double since, fade = 1, travelled, speed;
+    /**
+     * The cut between the places, as a short drive. Leaving the garage the Jeep pulls forward PULL_M over OUT_S
+     * and the picture dims at the end of it; on the highway it comes up from CATCH_M behind over IN_S. Stopping,
+     * the highway dips out in FADE_S and the Jeep backs into the garage from PULL_M ahead over BACK_S.
+     */
+    public static final double OUT_S = 1.3, IN_S = 1.1, BACK_S = 1.6, PULL_M = 3.6, CATCH_M = 3.0;
+
+    private boolean highway, target, arriving;
+    private double since, t, travelled, speed;
 
     /** One frame: dt seconds at speedMps. */
     public void step(double dtSec, double speedMps) {
@@ -42,22 +49,56 @@ public final class DriveScene {
             since = 0;
         }
         if (target != highway) {
-            fade -= dtSec / FADE_S;
-            if (fade <= 0) {
-                fade = 0;
-                highway = target;
+            if (arriving) {
+                arriving = false;
+                t = 0;
             }
-        } else if (fade < 1) {
-            fade = Math.min(1, fade + dtSec / FADE_S);
+            if ((t += dtSec) >= leaveS()) {
+                highway = target;
+                arriving = true;
+                t = 0;
+            }
+        } else if (arriving) {
+            if ((t += dtSec) >= arriveS()) {
+                arriving = false;
+                t = 0;
+            }
+        } else {
+            t = 0;
         }
         if (highway) travelled = (travelled + speed * dtSec) % LOOP_M;
     }
+
+    private double leaveS() { return highway ? FADE_S : OUT_S; }
+
+    private double arriveS() { return highway ? IN_S : BACK_S; }
+
+    private boolean leaving() { return target != highway; }
 
     /** True on the highway, false in the garage (what is on screen now, mid-dip included). */
     public boolean highway() { return highway; }
 
     /** The picture's brightness through a dip: 1 normally, 0 at the moment the place changes. */
-    public double light() { return fade * fade * (3 - 2 * fade); }
+    public double light() {
+        double f = leaving() ? (leaveS() - t) / FADE_S : arriving ? t / FADE_S : 1;
+        f = Math.max(0, Math.min(1, f));
+        return f * f * (3 - 2 * f);
+    }
+
+    /**
+     * How far along its own length the Jeep is from its usual spot, metres, forward positive: pulling out of the
+     * garage, coming up from behind on the highway, backing into the garage. 0 the rest of the time.
+     */
+    public double offset() {
+        if (leaving()) {
+            if (highway) return 0;
+            double u = t / OUT_S;
+            return PULL_M * u * u;
+        }
+        if (!arriving) return 0;
+        double left = 1 - t / arriveS();
+        return (highway ? -CATCH_M : PULL_M) * left * left;
+    }
 
     /** Metres of road gone by, wrapped at LOOP_M. */
     public double travelled() { return travelled; }
@@ -79,5 +120,5 @@ public final class DriveScene {
     }
 
     /** True while anything in the scene changes or is about to: a dip, the road going by, the wait before a cut. */
-    public boolean moving() { return target != highway || fade < 1 || since > 0 || highway && speed > 0.02; }
+    public boolean moving() { return target != highway || arriving || since > 0 || highway && speed > 0.02; }
 }
