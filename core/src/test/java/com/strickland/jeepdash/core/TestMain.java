@@ -51,6 +51,7 @@ public final class TestMain {
             WatchLayoutTest.class,
             TrailWorldTest.class,
             DriveSceneTest.class,
+            DriveArtTest.class,
             KwpTest.class,
             SciCodesTest.class,
             FastRefreshTest.class,

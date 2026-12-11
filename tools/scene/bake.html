@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<!-- Paints the Drive scene's scenery (see README.md here). Opened by bake.js, one picture per load:
+     ?t=ground|trees|rail|floor|back|left|right|front|ceil  &level=<smear metres>  &w= &h= -->
+<html><head><meta charset="utf-8"><style>body{margin:0;background:#888}</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+</head><body><canvas id="out"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const q = new URLSearchParams(location.search);
+const T = q.get('t'), W = +q.get('w'), H = +q.get('h'), LEVEL = +(q.get('level') || 0);
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true });
+renderer.setSize(W, H);
+renderer.setClearColor(0x000000, 0);
+renderer.toneMapping = THREE.NoToneMapping;            // the app's own film curve goes over these
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(), world = new THREE.Group();
+scene.add(world);
+
+function rnd(seed) { let s = seed; return () => (s = (s * 16807) % 2147483647) / 2147483647; }
+function canvasTex(w, h, draw, repeat) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
+  t.anisotropy = 8; return t;
+}
+// noise that tiles: same picture at every repeat
+function noiseTex(base, amp, repeat, seed, size = 256, blotch = 0) {
+  return canvasTex(size, size, (g, w, h) => {
+    const r = rnd(seed), d = g.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) { const n = (r() - 0.5) * amp; d.data[i*4] = base[0]+n; d.data[i*4+1] = base[1]+n; d.data[i*4+2] = base[2]+n; d.data[i*4+3] = 255; }
+    g.putImageData(d, 0, 0);
+    for (let i = 0; i < blotch; i++) { const x = r() * w, y = r() * h, s = 6 + r() * 26; g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,255,255'},${0.03 + r() * 0.05})`;
+      for (const [ox, oy] of [[0,0],[w,0],[-w,0],[0,h],[0,-h]]) { g.beginPath(); g.ellipse(x + ox, y + oy, s, s * (0.4 + r()), r() * 3, 0, 7); g.fill(); } }
+  }, repeat);
+}
+function box(w, h, d, mat, x, y, z, parent = world) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; }
+const std = (color, roughness = 0.8, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness });
+
+let cam, shift = () => {};
+const ortho = (l, r, t, b, n, f) => new THREE.OrthographicCamera(l, r, t, b, n, f);
+
+if (['ground', 'trees', 'rail'].includes(T)) {
+  // ---------------- highway (metres; travel is +z, the Jeep's left is +x) ----------------
+  const L = 384, P = 96;                               // everything repeats every 96 m (the road every 12)
+  scene.add(new THREE.HemisphereLight(0xc4d6f2, 0x7a6a52, 1.5));
+  const sun = new THREE.DirectionalLight(0xffdcb8, 3.0); sun.position.set(8, 6, 7); scene.add(sun);
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.25;
+  const flat = (w, l, mat, x, z, y = 0.004) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), mat); m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); world.add(m); return m; };
+  if (T === 'ground') {
+    flat(16, L, new THREE.MeshStandardMaterial({ map: noiseTex([92, 92, 95], 30, [16 / 3, L / 3], 7, 256, 60), roughness: 0.9 }), 3, 0, 0);
+    flat(60, L, new THREE.MeshStandardMaterial({ map: noiseTex([84, 96, 48], 46, [60 / 4, L / 4], 3, 256, 90), roughness: 1 }), 0, 0, -0.01);
+    flat(1.2, L, new THREE.MeshStandardMaterial({ map: noiseTex([112, 104, 88], 40, [1, L / 3], 5), roughness: 1 }), -5.6, 0, 0.001);   // gravel verge
+    flat(1.2, L, new THREE.MeshStandardMaterial({ map: noiseTex([112, 104, 88], 40, [1, L / 3], 6), roughness: 1 }), 11.6, 0, 0.001);
+    // worn wheel tracks, tar strips
+    const track = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.10 });
+    for (const lane of [0, 3.7, 7.4]) for (const off of [-0.85, 0.85]) flat(0.55, L, track, lane + off, 0, 0.002);
+    const white = std(0xdcd9cc, 0.7), yellow = std(0xd2a012, 0.7);
+    for (let z = -L / 2; z < L / 2; z += 12) { flat(0.15, 3, white, 1.85, z + 1.5); flat(0.15, 3, white, 5.55, z + 1.5); }
+    flat(0.15, L, white, -1.9, 0); flat(0.15, L, yellow, 9.3, 0);
+    // looking down with +z up the picture puts -x on the right: the picture is mirrored when it is read back
+    cam = ortho(-16, 16, 12, 0, 1, 100); cam.position.set(0, 50, 0); cam.up.set(0, 0, 1); cam.lookAt(0, 0, 0);
+  } else if (T === 'rail') {
+    const steel = std(0xa0a3a6, 0.4, 0.8);
+    box(0.06, 0.3, L, steel, 0, 0.6, 0); box(0.03, 0.08, L, std(0x74777a, 0.5, 0.8), 0.04, 0.6, 0);
+    for (let z = -L / 2; z < L / 2; z += 2) box(0.1, 0.72, 0.12, std(0x6d6f72, 0.6, 0.6), -0.07, 0.36, z + 1);
+    for (let z = -L / 2; z < L / 2; z += 4) box(0.02, 0.1, 0.1, new THREE.MeshBasicMaterial({ color: 0xffd23a }), 0.06, 0.78, z + 1);
+    cam = ortho(-2, 2, 1, 0, 1, 100); cam.position.set(30, 0, 2); cam.up.set(0, 1, 0); cam.lookAt(0, 0, 2);
+  } else {
+    // the far roadside: brush, a fence, then trees thinning into haze
+    scene.fog = new THREE.Fog(0xd9c2a4, 30, 170);
+    const r = rnd(11), greens = [0x2c4520, 0x375524, 0x41622a, 0x27391c, 0x53662c, 0x4a5a26].map((c, i) => new THREE.MeshStandardMaterial({ color: new THREE.Color(c).multiplyScalar(2.2), roughness: 1, map: noiseTex([110, 110, 110], 150, [5, 5], 20 + i, 64, 30) })), trunk = std(0x3a2c20, 1);
+    const put = (m, x, y, z) => { for (const dz of [-P, 0, P, 2 * P]) { const c = m.clone(); c.position.set(x, y, z + dz); world.add(c); } };
+    for (let i = 0; i < 150; i++) {
+      const z = r() * P, x = -(4 + r() * r() * 110), h = 7 + r() * 9;
+      put(new THREE.Mesh(new THREE.BoxGeometry(0.3, h * 0.5, 0.3), trunk), x, h * 0.25, z);
+      for (let k = 0; k < 7; k++) { const c = new THREE.Mesh(new THREE.IcosahedronGeometry(h * (0.13 + r() * 0.11), 3), greens[(r() * greens.length) | 0]); c.scale.y = 1.15;
+        put(c, x + (r() - 0.5) * h * 0.4, h * (0.45 + r() * 0.5), z + (r() - 0.5) * h * 0.45); }
+    }
+    for (let i = 0; i < 120; i++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.6 + r() * 1.0, 2), greens[(r() * greens.length) | 0]); b.scale.y = 0.6; put(b, -(1 + r() * 6), 0.35, r() * P); }
+    const fence = std(0x6b5843, 1);
+    for (let z = 0; z < P; z += 3) put(new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.3, 0.12), fence), -0.5, 0.65, z);
+    box(0.05, 0.1, L, fence, -0.5, 1.15, 0); box(0.05, 0.1, L, fence, -0.5, 0.72, 0);
+    const grass = flat(300, L, new THREE.MeshStandardMaterial({ map: noiseTex([84, 96, 48], 46, [75, L / 4], 3, 256, 90), roughness: 1 }), -140, 0, 0);
+    cam = ortho(-P / 2, P / 2, 18, 0, 1, 400); cam.position.set(40, 0, P / 2); cam.lookAt(0, 0, P / 2);
+  }
+  shift = t => { world.position.z = -LEVEL * (t - 0.5); };
+} else {
+  // ---------------- garage (metres): 16 wide (x), 14 deep (z), 3.6 high; the back wall is z = -7 ----------------
+  const GW = 16, GD = 14, GH = 3.6;
+  const props = new THREE.Group(); world.add(props); const pbox = (...a) => { const m = box(...a); props.add(m); return m; };
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.45;
+  scene.add(new THREE.HemisphereLight(0xe6ecf5, 0x5a5a56, 0.5));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(GW, GD), new THREE.MeshStandardMaterial({ map: noiseTex([104, 105, 106], 16, [8, 7], 5, 256, 120), roughness: 0.45 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; world.add(floor);
+  const seam = new THREE.MeshBasicMaterial({ color: 0x4c4d4e });
+  for (let x = -6; x <= 6; x += 4) { const m = new THREE.Mesh(new THREE.PlaneGeometry(0.025, GD), seam); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.003, 0); world.add(m); }
+  for (let z = -3.5; z <= 3.5; z += 3.5) { const m = new THREE.Mesh(new THREE.PlaneGeometry(GW, 0.025), seam); m.rotation.x = -Math.PI / 2; m.position.set(0, 0.003, z); world.add(m); }
+  // oil stain and tyre marks where a truck parks
+  const stain = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, map: canvasTex(256, 256, (g, w, h) => { const r = rnd(4);
+    for (let i = 0; i < 9; i++) { g.filter = 'blur(10px)'; g.fillStyle = `rgba(20,16,10,${0.10 + r() * 0.18})`; g.beginPath(); g.ellipse(128 + (r() - 0.5) * 90, 128 + (r() - 0.5) * 90, 14 + r() * 26, 10 + r() * 20, r() * 3, 0, 7); g.fill(); } }) }));
+  stain.rotation.x = -Math.PI / 2; stain.position.set(0.2, 0.004, 0.6); world.add(stain);
+  const wallM = new THREE.MeshStandardMaterial({ map: noiseTex([196, 197, 194], 7, [8, 3], 9, 256, 0), roughness: 0.92 }), dark = std(0x2b2e33, 0.75);
+  const wall = (w, x, z, ry) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, GH), wallM); m.position.set(x, GH / 2, z); m.rotation.y = ry; m.receiveShadow = true; world.add(m);
+    const d = new THREE.Mesh(new THREE.PlaneGeometry(w, 1.05), dark); d.position.set(0, -GH / 2 + 0.525, 0.004); m.add(d);
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(w, 0.06), std(0xb8421c, 0.6)); s.position.set(0, -GH / 2 + 1.08, 0.006); m.add(s); return m; };
+  wall(GW, 0, -GD / 2, 0); wall(GW, 0, GD / 2, Math.PI); wall(GD, -GW / 2, 0, Math.PI / 2); wall(GD, GW / 2, 0, -Math.PI / 2);
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(GW, GD), std(0x1c1d20, 1)); ceil.rotation.x = Math.PI / 2; ceil.position.y = GH; world.add(ceil);
+  const glow = new THREE.MeshBasicMaterial({ color: 0xf4f8ff });
+  for (const [x, z] of [[-2.6, 2.0], [2.6, 2.0], [-2.6, -2.6], [2.6, -2.6], [-6, 0], [6, 0]]) {
+    box(0.18, 0.05, 2.6, glow, x, GH - 0.03, z).castShadow = false;
+    const l = new THREE.SpotLight(0xf2f6ff, 15, 16, 1.2, 0.9, 1.3); l.position.set(x, GH - 0.1, z); l.target.position.set(x * 0.5, 0, z * 0.6); scene.add(l, l.target);
+    l.castShadow = true; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -0.0005; l.shadow.radius = 8;
+  }
+  // back wall: roll-up door on the left half, wall TV's bracket and pegboard on the right
+  const door = std(0x8e9396, 0.45, 0.5);
+  for (let i = 0; i < 9; i++) pbox(4.6, 0.31, 0.06, door, -3.0, 0.17 + i * 0.33, -GD / 2 + 0.05);
+  pbox(4.9, 0.12, 0.1, dark, -3.0, 3.08, -GD / 2 + 0.06); pbox(0.12, 3.1, 0.1, dark, -5.4, 1.55, -GD / 2 + 0.06); pbox(0.12, 3.1, 0.1, dark, -0.6, 1.55, -GD / 2 + 0.06);
+  pbox(2.6, 1.5, 0.08, std(0x0a0a0b, 0.4), 1.6, 2.2, -GD / 2 + 0.05);                       // the TV's body (its picture is live in the app)
+  // tool chest, bench with pegboard and tools
+  const red = std(0x9b1414, 0.35, 0.4), chrome = std(0xcfcfcf, 0.2, 1), wood = std(0x8a6a45, 0.7);
+  pbox(1.5, 0.95, 0.6, red, 3.6, 0.5, -GD / 2 + 0.36); pbox(1.4, 0.5, 0.52, red, 3.6, 1.25, -GD / 2 + 0.36);
+  for (let i = 0; i < 6; i++) pbox(1.2, 0.025, 0.02, chrome, 3.6, 0.2 + i * 0.2, -GD / 2 + 0.67);
+  pbox(1.5, 0.9, 0.04, std(0x7a6648, 0.9), 5.1, 2.2, -GD / 2 + 0.03);
+  const r = rnd(8); for (let i = 0; i < 12; i++) pbox(0.05 + r() * 0.05, 0.25 + r() * 0.4, 0.03, i % 3 ? chrome : std(0x222, 0.6), 4.5 + (i % 6) * 0.22, 2.0 + ((i / 6) | 0) * 0.42, -GD / 2 + 0.07);
+  // right wall (x = +6): workbench, shelves with boxes and cans, spare tyres
+  pbox(0.75, 0.07, 3.2, wood, GW / 2 - 0.4, 0.93, -1.6); for (const z of [-3.1, -0.1]) pbox(0.7, 0.9, 0.08, dark, GW / 2 - 0.4, 0.45, z);
+  for (const y of [1.7, 2.3]) pbox(0.4, 0.04, 3.2, wood, GW / 2 - 0.22, y, -1.6);
+  const cols = [0x1f5fa8, 0xc78a1b, 0x2d7a3e, 0x8a2020, 0x555a60, 0xd8d5c8];
+  for (let i = 0; i < 16; i++) { const h = 0.18 + r() * 0.3; pbox(0.26, h, 0.2 + r() * 0.25, std(cols[(r() * 6) | 0], 0.6), GW / 2 - 0.24, (i % 2 ? 2.32 : 1.72) + h / 2, -3.0 + ((i / 2) | 0) * 0.4); }
+  const tyre = std(0x111112, 0.85);
+  for (let i = 0; i < 4; i++) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.15, 14, 28), tyre); t.rotation.x = Math.PI / 2; t.position.set(GW / 2 - 0.55, 0.15 + i * 0.3, 2.6); t.castShadow = true; props.add(t); }
+  // left wall (x = -6): cabinets, a window with evening light, a broom
+  for (let i = 0; i < 4; i++) pbox(0.5, 1.9, 0.95, std(0x565b63, 0.5, 0.3), -GW / 2 + 0.27, 0.95, -3.4 + i * 1.0);
+  pbox(0.04, 1.1, 1.8, new THREE.MeshBasicMaterial({ color: 0xffd9a8 }), -GW / 2 + 0.02, 2.3, 2.4).castShadow = false;
+  pbox(0.06, 1.2, 0.06, dark, -GW / 2 + 0.05, 2.3, 2.4); pbox(0.06, 0.06, 1.9, dark, -GW / 2 + 0.05, 2.3, 2.4);
+  // front wall (z = +5): posters as plain colour blocks, a hose reel
+  pbox(1.2, 0.8, 0.02, std(0x24405e, 0.7), -2.5, 2.3, GD / 2 - 0.02); pbox(0.9, 1.2, 0.02, std(0x7a2f1c, 0.7), 2.2, 2.2, GD / 2 - 0.02);
+  if (T === 'floor') props.visible = false;        // seen from above they would be painted flat on the floor
+  const E = 0.6;                                        // how deep a slab in front of each wall is painted onto it
+  if (T === 'floor') { cam = ortho(-GW / 2, GW / 2, GD / 2, -GD / 2, 1, 100); cam.position.set(0, GH - 0.2 + 1, 0); cam.up.set(0, 0, -1); cam.lookAt(0, 0, 0); cam.near = 1.25; }
+  if (T === 'ceil') { cam = ortho(-GW / 2, GW / 2, GD / 2, -GD / 2, 0.01, 100); cam.position.set(0, GH - E, 0); cam.up.set(0, 0, 1); cam.lookAt(0, 10, 0); }
+  if (T === 'back') { cam = ortho(-GW / 2, GW / 2, GH, 0, 0.01, 100); cam.position.set(0, 0, -GD / 2 + 1.1); cam.lookAt(0, 0, -100); }
+  if (T === 'front') { cam = ortho(-GW / 2, GW / 2, GH, 0, 0.01, 100); cam.position.set(0, 0, GD / 2 - E); cam.lookAt(0, 0, 100); }
+  if (T === 'left') { cam = ortho(-GD / 2, GD / 2, GH, 0, 0.01, 100); cam.position.set(-GW / 2 + 1.1, 0, 0); cam.lookAt(-100, 0, 0); }
+  if (T === 'right') { cam = ortho(-GD / 2, GD / 2, GH, 0, 0.01, 100); cam.position.set(GW / 2 - 1.1, 0, 0); cam.lookAt(100, 0, 0); }
+}
+cam.updateProjectionMatrix();
+const FLIPX = T === 'ground';
+
+// the shutter stays open over the smear: average many pictures, exactly, see-through parts included
+const N = LEVEL > 0 ? Math.min(96, Math.max(16, Math.round(LEVEL * 40))) : 1;
+const gl = renderer.getContext(), px = new Uint8Array(W * H * 4), sum = new Float32Array(W * H * 4);
+for (let i = 0; i < N; i++) {
+  shift(N > 1 ? i / (N - 1) : 0.5);
+  renderer.render(scene, cam);
+  gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  for (let k = 0; k < px.length; k++) sum[k] += px[k];
+}
+const out = document.getElementById('out'); out.width = W; out.height = H;
+const g2 = out.getContext('2d'), img = g2.createImageData(W, H);
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  const s = ((H - 1 - y) * W + (FLIPX ? W - 1 - x : x)) * 4, d = (y * W + x) * 4, a = sum[s + 3] / N;
+  for (let c = 0; c < 3; c++) img.data[d + c] = a > 0.5 ? Math.min(255, sum[s + c] / N * 255 / a) : 0;   // straight colour
+  img.data[d + 3] = a;
+}
+g2.putImageData(img, 0, 0);
+window.RESULT = out.toDataURL('image/png');
+</script></body></html>

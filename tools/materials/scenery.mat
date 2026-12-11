@@ -1,0 +1,44 @@
+// The Drive scene's painted scenery (garage walls and floor, the road, the sky): a picture shown as it was
+// painted, with no lighting sums. Two pictures are blended (the same strip of road at two smear lengths), slid
+// along by uvOffset as the road goes by, and faded into the haze with distance. Compile with the app's Filament
+// version, once as it is and once see-through for the trees, the guard rail and the truck's shadow:
+//   matc -p mobile -a opengl -o app/src/main/assets/scene/scenery.filamat tools/materials/scenery.mat
+//   sed 's/blending : opaque/blending : transparent, depthWrite : false/; s/name : scenery/name : scenery_blend/' \
+//     tools/materials/scenery.mat > /tmp/scenery_blend.mat
+//   matc -p mobile -a opengl -o app/src/main/assets/scene/scenery_blend.filamat /tmp/scenery_blend.mat
+material {
+    name : scenery,
+    shadingModel : unlit,
+    blending : opaque,
+    culling : back,
+    flipUV : false,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : near },
+        { type : sampler2d, name : far },
+        { type : float, name : blend },
+        { type : float2, name : uvOffset },
+        { type : float4, name : tint },
+        { type : float4, name : haze },
+        { type : float2, name : hazeRange }
+    ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        material.uv0 = material.uv0 + materialParams.uvOffset;
+    }
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec2 uv = getUV0();
+        vec4 c = mix(texture(materialParams_near, uv), texture(materialParams_far, uv), materialParams.blend);
+        c *= materialParams.tint;
+        float d = length(getWorldPosition() - getWorldCameraPosition());
+        float f = clamp((d - materialParams.hazeRange.x) / materialParams.hazeRange.y, 0.0, 1.0) * materialParams.haze.a;
+        c.rgb = mix(c.rgb, materialParams.haze.rgb, f);
+        material.baseColor = vec4(c.rgb * c.a, c.a);
+    }
+}

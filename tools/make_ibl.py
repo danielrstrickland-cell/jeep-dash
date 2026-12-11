@@ -4,7 +4,8 @@ the app's Filament) into the cube map the app loads.
 
     python3 tools/make_ibl.py /path/to/filament/bin/cmgen
 
-Writes app/src/main/assets/scene/holo_ibl.ktx and prints the light's spherical harmonics."""
+Writes app/src/main/assets/scene/holo_ibl.ktx, and the Drive scene's garage_ibl.ktx and highway_ibl.ktx the same
+way, and prints each light's spherical harmonics."""
 import math, os, shutil, struct, subprocess, sys, tempfile
 
 import numpy as np
@@ -35,6 +36,48 @@ def environment():
     # a dark floor with a faint cyan sheen
     floor = np.clip(-el / 0.2, 0, 1)
     img = img * (1 - floor[..., None] * 0.85) + floor[..., None] * np.array([0.006, 0.02, 0.03], np.float32)
+    return img
+
+
+def grid():
+    v = (np.arange(H) + 0.5) / H
+    u = (np.arange(W) + 0.5) / W
+    return (0.5 - v)[:, None] * math.pi, (u[None, :] - 0.5) * 2 * math.pi + np.zeros((H, 1))
+
+
+def garage():
+    """A closed garage: grey walls, a dark ceiling with four bright light bars, a pale concrete floor."""
+    el, az = grid()
+    img = np.zeros((H, W, 3), np.float32)
+    img[:] = (0.34, 0.35, 0.36)                                     # the walls
+    low = np.clip((0.02 - el) / 0.12, 0, 1)                          # dark band low on the walls
+    img = img * (1 - low[..., None] * 0.7)
+    ceil = np.clip((el - 0.55) / 0.1, 0, 1)
+    img = img * (1 - ceil[..., None]) + ceil[..., None] * np.array([0.03, 0.03, 0.035], np.float32)
+    for a0 in (math.radians(40), math.radians(140), math.radians(-40), math.radians(-140)):
+        d = np.angle(np.exp(1j * (az - a0)))
+        bar = np.exp(-(d / 0.07) ** 4) * np.exp(-((el - 1.0) / 0.26) ** 4)
+        img += bar[..., None] * np.array([9.0, 9.4, 10.0], np.float32)
+    floor = np.clip(-el / 0.15, 0, 1)
+    img = img * (1 - floor[..., None]) + floor[..., None] * np.array([0.20, 0.20, 0.205], np.float32)
+    return img
+
+
+def highway():
+    """Open road late in the day: blue overhead, warm haze at the horizon, a low sun, grey road below."""
+    el, az = grid()
+    el = el + np.zeros((1, W))
+    t = np.clip(el / (math.pi / 2), 0, 1)
+    top, haze = np.array([0.16, 0.30, 0.62], np.float32), np.array([1.05, 0.80, 0.58], np.float32)
+    k = (1 - t) ** 3
+    img = (top * (1 - k[..., None]) + haze * k[..., None]).astype(np.float32) * 1.4
+    d = np.arccos(np.clip(np.sin(el) * math.sin(0.30) + np.cos(el) * math.cos(0.30) * np.cos(az - math.radians(-50)), -1, 1))
+    img += np.exp(-(d / 0.035) ** 2)[..., None] * np.array([60.0, 44.0, 26.0], np.float32)       # the sun
+    img += np.exp(-(d / 0.35) ** 2)[..., None] * np.array([0.9, 0.6, 0.3], np.float32)           # its glow
+    trees = np.clip((0.10 - el) / 0.05, 0, 1) * np.clip((el + 0.01) / 0.02, 0, 1)
+    img = img * (1 - trees[..., None] * 0.75) + trees[..., None] * 0.75 * np.array([0.10, 0.15, 0.06], np.float32)
+    ground = np.clip(-el / 0.03, 0, 1)
+    img = img * (1 - ground[..., None]) + ground[..., None] * np.array([0.13, 0.13, 0.135], np.float32)
     return img
 
 
@@ -79,16 +122,17 @@ def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     out = os.path.join(root, 'app', 'src', 'main', 'assets', 'scene')
     os.makedirs(out, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        hdr = os.path.join(tmp, 'holo.hdr')
-        write_hdr(hdr, environment())
-        deploy = os.path.join(tmp, 'holo')        # cmgen names its files after this folder
-        subprocess.run([cmgen, '--quiet', '--format=ktx', '--size=128', '--deploy=' + deploy, hdr], check=True)
-        shutil.copy(os.path.join(deploy, 'holo_ibl.ktx'), os.path.join(out, 'holo_ibl.ktx'))
-        sh = os.path.join(deploy, 'sh.txt')
-        if os.path.exists(sh):
-            print(open(sh).read())
-    print('wrote', os.path.join(out, 'holo_ibl.ktx'))
+    for name, make in (('holo', environment), ('garage', garage), ('highway', highway)):
+        with tempfile.TemporaryDirectory() as tmp:
+            hdr = os.path.join(tmp, name + '.hdr')
+            write_hdr(hdr, make())
+            deploy = os.path.join(tmp, name)        # cmgen names its files after this folder
+            subprocess.run([cmgen, '--quiet', '--format=ktx', '--size=128', '--deploy=' + deploy, hdr], check=True)
+            shutil.copy(os.path.join(deploy, name + '_ibl.ktx'), os.path.join(out, name + '_ibl.ktx'))
+            sh = os.path.join(deploy, 'sh.txt')
+            if os.path.exists(sh):
+                print(open(sh).read())
+        print('wrote', os.path.join(out, name + '_ibl.ktx'))
 
 
 if __name__ == '__main__':

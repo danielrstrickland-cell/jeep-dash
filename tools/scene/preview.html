@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!-- Shows the Drive scene the way the app lays it out (sheets.json = DriveArt.json(), pictures from the app's
+     assets), to check the art without a tablet. ?where=1 garage, 2 highway  &blur=<m> &travel=<m> &yaw=45
+     &truck=<a .glb outside the repo, optional> -->
+<html><head><meta charset="utf-8"><style>body{margin:0;background:#000}</style>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+</head><body><canvas id="out"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const q = new URLSearchParams(location.search);
+const WHERE = +(q.get('where') || 1), BLUR = +(q.get('blur') || 0), TRAVEL = +(q.get('travel') || 0);
+const W = +(q.get('w') || 1600), H = +(q.get('h') || 1000), LEVELS = [0, 0.4, 1.2, 3.6];
+const renderer = new THREE.WebGLRenderer({ antialias: true, canvas: document.getElementById('out'), preserveDrawingBuffer: true });
+renderer.setSize(W, H); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = WHERE === 1 ? 0.7 : 1.0;
+const sun = new THREE.DirectionalLight(0xffdcb8, WHERE === 1 ? 0.6 : 3.5); sun.position.set(8, 6, 7); scene.add(sun);
+let lvl = 0; while (lvl < LEVELS.length - 2 && BLUR >= LEVELS[lvl + 1]) lvl++;
+const blend = Math.max(0, Math.min(1, (BLUR - LEVELS[lvl]) / (LEVELS[lvl + 1] - LEVELS[lvl])));
+const loader = new THREE.TextureLoader(), A = '../../app/src/main/assets/scene/drive/';
+const tex = async (name, s) => { const t = await loader.loadAsync(A + name + '.webp'); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false;
+  t.wrapS = s.repeatU ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; t.wrapT = s.repeatV ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping; t.anisotropy = 8; return t; };
+const sheets = await (await fetch(q.get('sheets') || 'sheets.json')).json();
+const frac = x => x - Math.floor(x);
+for (const s of sheets) {
+  if (!(s.where & WHERE)) continue;
+  let a, b;
+  if (s.picture === 'tv') { const c = document.createElement('canvas'); c.width = 768; c.height = 428; const g = c.getContext('2d'); g.fillStyle = '#05080c'; g.fillRect(0, 0, 768, 428);
+    g.fillStyle = '#fff'; g.font = 'bold 200px sans-serif'; g.fillText('0 MPH', 60, 260); a = b = new THREE.CanvasTexture(c); a.colorSpace = THREE.SRGBColorSpace; a.flipY = false; }
+  else { a = await tex(s.smeared ? s.picture + '_' + lvl : s.picture, s); b = s.smeared ? await tex(s.picture + '_' + (lvl + 1), s) : a; }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(s.corners, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(s.uvs, 2));
+  geo.setIndex([0, 1, 2, 0, 2, 3]);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { near: { value: a }, far: { value: b }, blend: { value: s.smeared ? blend : 0 },
+      off: { value: new THREE.Vector2(frac(s.slideU ? TRAVEL / s.slideU : 0), frac(s.slideV ? TRAVEL / s.slideV : 0)) },
+      haze: { value: new THREE.Vector4(0.72, 0.58, 0.42, s.hazy ? 1 : 0) }, range: { value: new THREE.Vector2(90, 420) } },
+    vertexShader: 'uniform vec2 off; varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv + off; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `uniform sampler2D near, far; uniform float blend; uniform vec4 haze; uniform vec2 range; varying vec2 vUv; varying vec3 vW;
+      void main(){ vec4 c = mix(texture2D(near, vUv), texture2D(far, vUv), blend); float d = length(vW - cameraPosition);
+      float f = clamp((d - range.x) / range.y, 0.0, 1.0) * haze.a; c.rgb = mix(c.rgb, haze.rgb, f); gl_FragColor = c;
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      }`,
+    transparent: s.blend, depthWrite: !s.blend, side: s.oneSided ? THREE.FrontSide : THREE.DoubleSide });
+  const m = new THREE.Mesh(geo, mat); m.renderOrder = s.blend ? s.order : 0; m.frustumCulled = false; scene.add(m);
+}
+if (q.get('truck')) {
+  const g = await new GLTFLoader().loadAsync(q.get('truck')), t = g.scene; t.updateMatrixWorld(true);
+  const wc = n => new THREE.Box3().setFromObject(t.getObjectByName(n)).getCenter(new THREE.Vector3());
+  const f = wc('Wheel_FL').add(wc('Wheel_FR')).sub(wc('Wheel_RL')).sub(wc('Wheel_RR')).setY(0).normalize();
+  t.rotation.y = -Math.atan2(f.x, f.z); t.updateMatrixWorld(true);
+  let bb = new THREE.Box3().setFromObject(t); t.scale.setScalar(4.5 / (bb.max.z - bb.min.z)); t.updateMatrixWorld(true);
+  bb = new THREE.Box3().setFromObject(t); t.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); t.updateMatrixWorld(true);
+  console.log('left wheel x', new THREE.Box3().setFromObject(t.getObjectByName('Wheel_FL')).getCenter(new THREE.Vector3()).x.toFixed(2));
+  t.traverse(o => { if (o.isMesh) o.renderOrder = 10; });
+  scene.add(t);
+}
+// the app's camera (HoloFraming, Drive scene): 38 degrees tall, aimed at the truck's middle, swung round by yaw
+const yaw = THREE.MathUtils.degToRad(+(q.get('yaw') || 45)), el = THREE.MathUtils.degToRad(+(q.get('el') || 5)), dist = +(q.get('dist') || 10.3);
+const cam = new THREE.PerspectiveCamera(+(q.get('fov') || 38), W / H, 0.5, 2000);
+cam.position.set(dist * Math.cos(el) * Math.sin(yaw), 1.07 + dist * Math.sin(el), dist * Math.cos(el) * Math.cos(yaw)); cam.lookAt(0, 1.07, 0);
+renderer.render(scene, cam);
+window.DONE = true;
+</script></body></html>
