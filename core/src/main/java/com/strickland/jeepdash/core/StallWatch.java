@@ -15,7 +15,7 @@ import java.util.Set;
  */
 public final class StallWatch {
     public static final List<String> IDS = Collections.unmodifiableList(Arrays.asList(
-            "rpm", "batt_v", "map_kpa", "throttle", "spark", "stft", "ltft", "coolant", "iat", "iac"));
+            "rpm", "batt_v", "map_kpa", "throttle", "spark", "stft", "ltft", "coolant", "iat", "iac", "speed"));
 
     public enum Cause {
         CRANK("Crank sensor", "RPM fell while the battery volts and fuel readings stayed steady"),
@@ -31,11 +31,13 @@ public final class StallWatch {
         public final String trigger;
         public final Cause cause;
         public final String detail;
-        Event(long atMs, String trigger, Cause cause, String detail) {
-            this.atMs = atMs; this.trigger = trigger; this.cause = cause; this.detail = detail;
+        /** Stopped (under 1 mph) when it happened: turning the key off looks the same, so say so. */
+        public final boolean stopped;
+        Event(long atMs, String trigger, Cause cause, String detail, boolean stopped) {
+            this.atMs = atMs; this.trigger = trigger; this.cause = cause; this.detail = detail; this.stopped = stopped;
         }
         /** For the capture file name: stallwatch-crank etc. */
-        public String reason() { return "stallwatch-" + cause.name().toLowerCase(Locale.US); }
+        public String reason() { return "stallwatch-" + cause.name().toLowerCase(Locale.US) + (stopped ? "-stopped" : ""); }
     }
 
     public static final double WARM_F = 170, RPM_DROP = 300, RPM_LOW = 200, RUN_RPM = 400, LOW_VOLTS = 12.0;
@@ -43,8 +45,8 @@ public final class StallWatch {
     public static final long WINDOW_MS = 6000, DROP_WITHIN_MS = 1000, COOLDOWN_MS = 60000;
 
     private static final class S {
-        final long t; final double rpm, batt, map, stft;
-        S(long t, double rpm, double batt, double map, double stft) { this.t = t; this.rpm = rpm; this.batt = batt; this.map = map; this.stft = stft; }
+        final long t; final double rpm, batt, map, stft, speed;
+        S(long t, double rpm, double batt, double map, double stft, double speed) { this.t = t; this.rpm = rpm; this.batt = batt; this.map = map; this.stft = stft; this.speed = speed; }
     }
 
     private final ArrayDeque<S> hist = new ArrayDeque<>();
@@ -69,9 +71,9 @@ public final class StallWatch {
         Double coolant = v.get("coolant", now);
         if (coolant != null && coolant >= WARM_F) armed = true;
         else if (coolant != null && coolant < WARM_F - 10) armed = false;
-        Double batt = v.get("batt_v", now), map = v.get("map_kpa", now), stft = v.get("stft", now);
+        Double batt = v.get("batt_v", now), map = v.get("map_kpa", now), stft = v.get("stft", now), spd = v.get("speed", now);
         S s = new S(rpmAt, rpm, batt == null ? Double.NaN : batt, map == null ? Double.NaN : map,
-                stft == null ? Double.NaN : stft);
+                stft == null ? Double.NaN : stft, spd == null ? Double.NaN : spd);
         hist.addLast(s);
         while (hist.size() > 1 && s.t - hist.peekFirst().t > WINDOW_MS) hist.removeFirst();
         if (rpm >= RUN_RPM) ranSinceArmed = true;
@@ -144,6 +146,8 @@ public final class StallWatch {
             c = Cause.UNCLEAR;
             detail = "";
         }
-        return new Event(now.t, trigger, c, detail);
+        double maxSpeed = 0;
+        for (S h : hist) if (!Double.isNaN(h.speed)) maxSpeed = Math.max(maxSpeed, h.speed);
+        return new Event(now.t, trigger, c, detail, maxSpeed < 1);
     }
 }

@@ -50,6 +50,12 @@ public class StallWatchTest {
         T.eq(StallWatch.Cause.FUEL, e.cause, "fuel");
     }
 
+    public static void noSpeedReadingCountsAsStopped() {
+        StallWatch.Event e = run(196, cat(steady(15), new double[][]{{300, 13.9, 46, -4}, {0, 13.9, 46, -4}}));
+        T.ok(e.stopped, "no speed read: stopped, so it may be the key");
+        T.ok(e.reason().endsWith("-stopped"), "capture name says so");
+    }
+
     public static void coldEngineIsNotWatched() {
         StallWatch.Event e = run(120, cat(steady(15), new double[][]{{300, 13.9, 46, -4}, {0, 13.9, 46, -4}}));
         T.ok(e == null, "not armed below warm");
@@ -60,7 +66,7 @@ public class StallWatchTest {
     }
 
     public static void onlyTheWatchedValues() {
-        T.eq(10, StallWatch.IDS.size(), "ten values");
+        T.eq(11, StallWatch.IDS.size(), "eleven values");
         for (String id : StallWatch.IDS) T.ok(Catalog.byId(id) != null && Catalog.byId(id).sciIds != null, id + " on the Jeep line");
     }
 }

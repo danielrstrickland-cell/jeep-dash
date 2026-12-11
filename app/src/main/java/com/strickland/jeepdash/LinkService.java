@@ -1477,7 +1477,8 @@ public class LinkService extends Service {
             if (e != null) {
                 m.trigger(now(), e.reason());
                 note("-- hot stall watch: " + e.cause.label + " (" + e.trigger + ") " + e.detail);
-                final String msg = "Stall watch: likely " + e.cause.label + " - " + e.cause.why;
+                final String msg = "Stall watch: likely " + e.cause.label + " - " + e.cause.why
+                        + (e.stopped ? ". Stopped at the time: ignore this if you turned the key off." : "");
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
                         android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show());
             }

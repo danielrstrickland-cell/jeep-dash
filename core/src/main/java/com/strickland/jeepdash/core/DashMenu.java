@@ -73,7 +73,7 @@ public final class DashMenu {
         car.add(new Entry(VEHICLE, "Vehicle: " + (s.porsche ? "Porsche Cayenne" : "Jeep Grand Cherokee")));
         if (s.linked && s.fastAvailable) car.add(new Entry(FAST, fastLabel(s.fast)));
         if (s.linked && s.stallAvailable) car.add(new Entry(STALL_WATCH, "Hot stall watch (reads only): " + onOff(s.stallOn)
-                + (s.stallOn ? " (only its 10 values are read, fast; tap for status)" : " (fast reads of a few values, saves a capture and names the likely cause)")));
+                + (s.stallOn ? " (only its 11 values are read, fast; tap for status)" : " (fast reads of a few values, saves a capture and names the likely cause)")));
         car.add(new Entry(RECORD_ALL, "Record everything in the drive log: " + onOff(s.recordAll)
                 + (s.recordAll ? " (every value read; each updates less often)" : " (only what is on screen)")));
         car.add(new Entry(SPEED_CORRECTION, correctionLabel(s.speedCorrectionPct)));

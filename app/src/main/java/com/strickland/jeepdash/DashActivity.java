@@ -1248,7 +1248,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this).setTitle("Hot stall watch");
         if (service.stallWatchOn()) {
             b.setMessage("On: " + service.stallWatchStatus()
-                    + "\n\nReading only RPM, volts, manifold, throttle, timing, both fuel trims, coolant, intake air and idle steps. "
+                    + "\n\nReading only RPM, speed, volts, manifold, throttle, timing, both fuel trims, coolant, intake air and idle steps. "
                     + "Gauges for anything else stay blank until you turn this off.")
                     .setPositiveButton("Turn off", (d, w) -> service.setStallWatch(false))
                     .setNegativeButton("Close", null);
