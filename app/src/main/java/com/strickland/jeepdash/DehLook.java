@@ -30,9 +30,10 @@ import java.util.Random;
  */
 final class DehLook implements VizPainter.Extra {
     private static final int W = 256;
-    private static final int OEL = 0xFF2F8CFF, HOT = 0xFFB8E6FF;
+    private static final int OEL = 0xFF22B4FF, HOT = 0xFFE4F8FF;
     private static final int[] P9000 = {0xFF3A7BFF, 0xFF39FF8A, 0xFFFFD84A, 0xFFFF9A2E};
     private static final int RACE = 1, CLOCK = 2, VU = 3, CUBE = 4, PISTON = 5, CLIPS = 6;
+    private static final int[] TONE = {0, 96, 176, 255};
     private static final int[] BAYER = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
     private static final float[] SIN = new float[1024];
 
@@ -119,7 +120,7 @@ final class DehLook implements VizPainter.Extra {
         grain = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Random g = new Random(11);
         int[] gp = new int[W * H];
-        for (int i = 0; i < gp.length; i++) gp[i] = g.nextInt(34) << 24;
+        for (int i = 0; i < gp.length; i++) gp[i] = g.nextInt(14) << 24;
         grain.setPixels(gp, 0, W, 0, 0, W, H);
         tile = Bitmap.createBitmap(cell, cell, Bitmap.Config.ARGB_8888);
         Canvas t = new Canvas(tile);
@@ -142,7 +143,7 @@ final class DehLook implements VizPainter.Extra {
                     int i = y * stride + x, v = px[i] & 0xFF;
                     int level = (v * 3 + BAYER[(y & 3) * 4 + (x & 3)] * 16) / 255;
                     if (level > 3) level = 3;
-                    px[i] = (byte) (level * 85);
+                    px[i] = (byte) TONE[level];
                     hx[i] = (byte) (level == 3 ? 150 : 0);
                 }
         else if (!keepHot) java.util.Arrays.fill(hx, (byte) 0);
@@ -161,7 +162,7 @@ final class DehLook implements VizPainter.Extra {
         out.setShader(null);
         boolean grid = p.tune.on(look, "grid");
         if (grid) {
-            out.setColor((tint & 0x00FFFFFF) | 0x12000000);
+            out.setColor((tint & 0x00FFFFFF) | 0x08000000);
             c.drawRect(dst, out);
         }
         float glow = p.tune.get(look, "halo");
@@ -229,35 +230,40 @@ final class DehLook implements VizPainter.Extra {
 
     // ---- the right-hand column: stacked level bars, the EQ curve, LOUD and S/W ----
 
-    private final float[] colLev = new float[2], colPeak = new float[2];
+    private static final int BANDS = 8, SEGS = 12;
+    private final float[] colLev = new float[BANDS], colPeak = new float[BANDS];
 
     private void column(float dt, VizPainter p) {
         int x0 = W - 50;
         fillRect(W - 52, 0, W, H, 0);
-        int half = Math.max(1, p.shown / 2);
+        int barsBottom = Math.round(H * 0.62f), pitch = Math.max(4, (barsBottom - top - 2) / BANDS), bh = Math.max(2, pitch - 2);
+        int n = Math.max(1, p.shown);
         float lo = 0, hi = 0;
-        for (int j = 0; j < half; j++) lo += p.bar(j);
-        for (int j = half; j < p.shown; j++) hi += p.bar(j);
-        float[] want = {Math.min(1, lo / half * 1.5f), Math.min(1, hi / Math.max(1, p.shown - half) * 2f)};
-        int barsBottom = Math.round(H * 0.62f), rows = (barsBottom - 2) / 3;
-        for (int k = 0; k < 2; k++) {
-            colLev[k] = Math.max(want[k], colLev[k] - dt * 1.6f);
-            colPeak[k] = Math.max(colLev[k], colPeak[k] - dt * 0.5f);
-            int lit = Math.round(colLev[k] * rows), pk = Math.round(colPeak[k] * rows);
-            float x = x0 + k * 25;
-            for (int r = 0; r < rows; r++) {
-                float y = barsBottom - 2 - r * 3;
-                fillRect(x, y, x + 21, y + 2, r < lit || r == pk - 1 ? 255 : 85);
+        for (int k = 0; k < BANDS; k++) {                     // low bands at the bottom, like the real panel
+            int a = k * n / BANDS, b = Math.max(a + 1, (k + 1) * n / BANDS);
+            float sum = 0;
+            for (int j = a; j < b && j < n; j++) sum += p.bar(j);
+            float want = Math.min(1, sum / (b - a) * (1.4f + 0.12f * k));
+            colLev[k] = Math.max(want, colLev[k] - dt * 1.8f);
+            colPeak[k] = Math.max(colLev[k], colPeak[k] - dt * 0.45f);
+            if (k < BANDS / 2) lo += colLev[k]; else hi += colLev[k];
+            int lit = Math.round(colLev[k] * SEGS), pk = Math.round(colPeak[k] * SEGS);
+            float y = barsBottom - 2 - (k + 1) * pitch + (pitch - bh);
+            for (int s2 = 0; s2 < SEGS; s2++) {
+                float x = x0 + s2 * 4;
+                fillRect(x, y, x + 3, y + bh, s2 < lit || (s2 == pk - 1 && pk > 0) ? 255 : 40);
             }
         }
+        lo = lo / (BANDS / 2f);
+        hi = hi / (BANDS / 2f);
         // the EQ curve: a filled shape that follows the bass and treble
         float ey = barsBottom + 4, eh = Math.max(8, H * 0.12f);
         path.reset();
         path.moveTo(x0, ey + eh);
-        path.lineTo(x0, ey + eh * (0.5f - 0.4f * colLev[0]));
-        path.lineTo(x0 + 18, ey + eh * (0.5f - 0.4f * colLev[0]));
+        path.lineTo(x0, ey + eh * (0.5f - 0.4f * lo));
+        path.lineTo(x0 + 18, ey + eh * (0.5f - 0.4f * lo));
         path.lineTo(x0 + 30, ey + eh * 0.75f);
-        path.lineTo(x0 + 48, ey + eh * (0.5f - 0.4f * colLev[1]));
+        path.lineTo(x0 + 48, ey + eh * (0.5f - 0.4f * hi));
         path.lineTo(x0 + 48, ey + eh);
         path.close();
         solid.setShader(null);
@@ -356,47 +362,59 @@ final class DehLook implements VizPainter.Extra {
     private static final float[] BACK = {0, 0.03f, 0.08f, 0.115f, 0.135f, 0.115f, 0.068f, 0.038f, 0.026f};
     private static final float[] BELLY = {0, 0.024f, 0.055f, 0.092f, 0.118f, 0.092f, 0.052f, 0.027f, 0.021f};
     private static final int N = 18, BUBBLES = 40, DROPS = 50;
-    private final float[] dx = new float[3], depth = {0.2f, 0.65f, 0.4f}, size = {1, 0.9f, 0.55f};
-    private final int[] body = {0x26, 0x30, 0x60};
+    private final float[] dx = new float[3], depth = {0.12f, 0.4f, 0.25f}, size = {1.1f, 0.95f, 0.6f}, nextLeap = {1.5f, 3.5f, 5};
+    private final int[] body = {0x00, 0x06, 0x22};
     private final float[] tail = new float[3], jump = new float[3], high = new float[3], prevY = new float[3];
     private final float[] yc = new float[N + 1], xs = new float[N + 1];
     private final float[] bx = new float[BUBBLES], by = new float[BUBBLES], bl = new float[BUBBLES];
     private final float[] qx = new float[DROPS], qy = new float[DROPS], qvx = new float[DROPS], qvy = new float[DROPS], ql = new float[DROPS];
     private float wave, swim, lastBeat, cool, puff, sx = 0.45f;
     private final LinearGradient dolphinShade = new LinearGradient(0, -0.16f, 0, 0.13f,
-            new int[]{0xFFFFFFFF, 0xFFFFFFFF, 0x30FFFFFF, 0x10FFFFFF}, new float[]{0, 0.08f, 0.22f, 1}, Shader.TileMode.CLAMP);
+            new int[]{0xFFFFFFFF, 0x90FFFFFF, 0x00FFFFFF, 0x00FFFFFF}, new float[]{0, 0.05f, 0.14f, 1}, Shader.TileMode.CLAMP);
 
     private void dolphins(float dt, float seconds, VizPainter p) {
-        float ph = H - top, surf = top + ph * 0.12f, sandY = H - ph * 0.1f;
+        float ph = H - top, surf = top + ph * 0.3f, sandY = H - ph * 0.08f;
         float music = 0.6f + 1.4f * p.vu;
         wave += dt * (1.2f + 2.5f * p.vu);
         swim += dt * music;
-        final float t = seconds, wv = wave, pwF = pw;
+        final float t = seconds, wv = wave, sk = surf - top, deep = H - surf;
         field((x, y) -> {
-            float yy = (y - top) / ph;
-            if (y < surf - 1) return 0.18f + 0.25f * yy / 0.12f;               // sky over the water
-            if (y < surf + 2 + sn(x * 0.09f + wv) * 1.2f) return 0.95f;        // the bright surface
-            float v = 0.95f - 0.8f * (float) Math.pow(yy, 0.8);
+            if (y < surf - 1) {                                                 // bright sky, brightest at the horizon
+                float yy = (y - top) / sk;
+                return 0.55f + 0.38f * yy + 0.07f * sn(x * 0.05f + y * 0.21f + t * 0.08f);
+            }
+            if (y < surf + 2 + sn(x * 0.09f + wv) * 1.2f) return 1;            // the bright surface line
+            float d = (y - surf) / deep;
+            float v = 1.02f - 1.05f * (float) Math.pow(d, 0.65f);               // lit near the top, black deep down
             float c1 = Math.abs(sn(x * 0.11f + sn(y * 0.09f + t * 0.7f) * 2 + t * 0.5f) + sn(y * 0.15f + sn(x * 0.07f - t * 0.6f) * 1.7f));
-            v += (c1 * 0.22f - 0.1f) * (1 - yy * 0.7f);                        // caustics
+            v += (c1 * 0.24f - 0.12f) * (1 - d);                                // caustics
             float r = sn((x + y * 0.45f) * 0.045f + t * 0.15f) * 0.5f + 0.5f;
             r *= r;
-            v += r * r * 0.4f * (1 - yy);                                      // light shafts
-            if (y > sandY + sn(x * 0.07f) * 2.5f) v = 0.3f + 0.12f * sn(x * 0.45f + y * 0.7f) - 0.15f * (y - sandY) / (H - sandY);
-            return v * (0.85f + 0.15f * (x / pwF));
+            v += r * r * 0.35f * (1 - d);                                       // light shafts
+            if (y > sandY + sn(x * 0.07f) * 2.5f)                               // sand, soft ripples across
+                v = 0.2f + 0.07f * sn(y * 0.8f + sn(x * 0.05f) * 3);
+            return (v - 0.5f) * 1.25f + 0.5f;                                   // punchier contrast, like the real panel
         });
 
         cool -= dt;
         boolean hit = p.beat > 0.9f && lastBeat <= 0.9f;
         lastBeat = p.beat;
         float jumpK = p.tune.get(VizTune.DOLPHINS, "jump");
+        for (int i = 0; i < 3; i++) {                                           // they leap on their own too, more with the music
+            nextLeap[i] -= dt * (0.6f + p.vu);
+            if (nextLeap[i] <= 0 && jump[i] <= 0 && jumpK > 0.02f && dx[i] > pw * 0.05f && dx[i] < pw * 0.7f) {
+                jump[i] = 0.0001f;
+                high[i] = Math.min(1.8f, (0.8f + 0.6f * p.bass) * jumpK);
+                nextLeap[i] = 2.5f + 3 * rnd.nextFloat();
+            }
+        }
         if (hit && cool <= 0 && jumpK > 0.02f) {
             int pick = -1;
             for (int i = 0; i < 3; i++)
                 if (jump[i] <= 0 && dx[i] > pw * 0.1f && dx[i] < pw * 0.75f && (pick < 0 || size[i] > size[pick])) pick = i;
             if (pick >= 0) {
                 jump[pick] = 0.0001f;
-                high[pick] = Math.min(2.2f, (0.45f + p.bass) * jumpK);
+                high[pick] = Math.min(1.8f, (0.7f + p.bass) * jumpK);
                 cool = 0.35f;
             }
         }
@@ -415,11 +433,11 @@ final class DehLook implements VizPainter.Extra {
         float base = surf + span * (0.18f + 0.6f * depth[i]) + (float) Math.sin(swim * 0.9f + i * 2.1f) * len * 0.05f;
         float y = base, vy = (float) Math.cos(swim * 0.9f + i * 2.1f) * len * 0.045f * music;
         if (jump[i] > 0) {
-            float dur = 1.1f + 0.25f * high[i];
+            float dur = 1.3f + 0.3f * high[i];
             jump[i] += dt / dur;
             if (jump[i] >= 1) jump[i] = 0;
             else {
-                float up = base - Math.max(top + len * 0.1f, surf - len * 0.22f * high[i]);
+                float up = base - Math.max(top + len * 0.15f, surf - len * 0.4f * high[i]);
                 y = base - up * (float) Math.sin(Math.PI * jump[i]);
                 vy = -up * (float) (Math.PI * Math.cos(Math.PI * jump[i])) / dur;
                 speed *= 1.4f;
@@ -431,7 +449,7 @@ final class DehLook implements VizPainter.Extra {
         if (dx[i] > pw + len) {
             dx[i] = -len;
             jump[i] = 0;
-            depth[i] = Math.max(0.05f, Math.min(0.9f, depth[i] + (rnd.nextFloat() - 0.5f) * 0.4f));
+            depth[i] = Math.max(0.05f, Math.min(0.5f, depth[i] + (rnd.nextFloat() - 0.5f) * 0.3f));
         }
         tail[i] += dt * (5 + 5 * music) * (jump[i] > 0 ? 0.4f : 1);
         dolphin(dx[i], y, len, (float) Math.toDegrees(Math.atan2(vy, speed)), tail[i], body[i]);
@@ -484,7 +502,7 @@ final class DehLook implements VizPainter.Extra {
         solid.setColor(dark << 24 | 0xFFFFFF);                              // the dark body
         dc.drawPath(path, solid);
         paint.setShader(dolphinShade);                                      // light along its back
-        paint.setAlpha(Math.min(255, dark * 5));
+        paint.setAlpha(110);
         dc.drawPath(path, paint);
         paint.setShader(null);
         solid.setColor(0xFFFFFFFF);
@@ -493,10 +511,10 @@ final class DehLook implements VizPainter.Extra {
     }
 
     private void swimmer(float dt, float music, float surf, float span) {
-        float len = Math.min(pw * 0.36f, span * 0.9f);
+        float len = Math.min(pw * 0.28f, span * 0.8f);
         sx += dt * 0.02f * (music - 0.9f);
         sx = Math.max(0.3f, Math.min(0.6f, sx));
-        float x = pw * sx, y = surf + span * 0.48f + (float) Math.sin(swim * 0.7f) * len * 0.04f;
+        float x = pw * sx, y = surf + span * 0.55f + (float) Math.sin(swim * 0.7f) * len * 0.04f;
         float kick = swim * 7, stroke = swim * 2.6f;
         int saved = dc.save();
         dc.translate(x, y);

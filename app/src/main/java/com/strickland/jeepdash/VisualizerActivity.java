@@ -59,7 +59,17 @@ public class VisualizerActivity extends Activity
             setContentView(view);
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // the status bar sometimes stays up (a screen recorder, a pull-down); tuck it away again after a moment
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= 30 && insets.isVisible(WindowInsets.Type.statusBars())) {
+                v.removeCallbacks(rehide);
+                v.postDelayed(rehide, 3000);
+            }
+            return v.onApplyWindowInsets(insets);
+        });
     }
+
+    private final Runnable rehide = () -> { if (!isFinishing() && hasWindowFocus()) onWindowFocusChanged(true); };
 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
