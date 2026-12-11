@@ -495,6 +495,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         root.addView(backView, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         loop = new HoloLoop(view, holoState);
         loop.setDisplay(getWindowManager().getDefaultDisplay());
+        applyFps();
         boolean crashedHere = prefs.getLong(SCENE_OFF, -1) == buildNumber();
         if (!crashedHere && SceneHost.available()) {
             try {
@@ -1167,6 +1168,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         s.hasTruck = false;
         if (l != null) for (GaugeSpec g : l.gauges) s.hasTruck |= g.type == GaugeType.TRUCK;
         s.truckMotion = HoloSettingsDialog.motionLabel(prefs.getFloat(HoloSettingsDialog.MOTION, 0.35f));
+        s.fpsChoice = prefs.getString(FPS_PREF, "Auto");
         s.quality = QualityMode.pick(prefs.getString(HoloSettingsDialog.QUALITY, null));
         s.effects = prefs.getBoolean(HoloSettingsDialog.EFFECTS, true);
         s.calm = prefs.getBoolean(HoloSettingsDialog.CALM, true);
@@ -1260,11 +1262,39 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                     applyQuality();
                 });
                 break;
+            case DashMenu.FPS: {
+                final int max = displayMaxHz();
+                final String[] ch = {"Auto", "Max (" + max + ")", "60", "30"};
+                String cur = prefs.getString(FPS_PREF, "Auto");
+                pick("Frame rate", ch, "Max".equals(cur) ? ch[1] : cur, v -> {
+                    prefs.edit().putString(FPS_PREF, v.startsWith("Max") ? "Max" : v).apply();
+                    applyFps();
+                });
+                break;
+            }
             case DashMenu.EFFECTS: toggle(HoloSettingsDialog.EFFECTS); break;
             case DashMenu.CALM: toggle(HoloSettingsDialog.CALM); break;
             case DashMenu.HEAT: toggle(TabletHealth.PREF_PROTECT); break;
             default: break;
         }
+    }
+
+    private static final String FPS_PREF = "holo_fps";
+
+    /** The screen's fastest refresh rate (90 on the tablet), from the modes it reports. */
+    private int displayMaxHz() {
+        int hz = 60;
+        try {
+            for (android.view.Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes())
+                hz = Math.max(hz, Math.round(m.getRefreshRate()));
+        } catch (RuntimeException ignored) { }
+        return hz;
+    }
+
+    private void applyFps() {
+        String c = prefs.getString(FPS_PREF, "Auto");
+        int cap = "Max".equals(c) ? displayMaxHz() : "60".equals(c) ? 60 : "30".equals(c) ? 30 : 0;
+        if (loop != null) loop.setFpsCap(cap);
     }
 
     /** One of a few named choices, the current one marked; the dash redraws after. */
