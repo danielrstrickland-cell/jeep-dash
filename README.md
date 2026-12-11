@@ -38,6 +38,8 @@ The XP look's Brightness setting is Auto (default), Always light or Always dark.
 
 **Frame rate (menu > Look > Frame rate).** Auto follows the Quality mode; Max runs the 3D dash at the screen's fastest rate (90 on the tablet), or pick 60 or 30. A lower rate runs cooler.
 
+**3D truck detail (menu > Look).** Auto picks the truck file by Quality mode; Lite always uses the lighter truck file (if you loaded one), which costs the GPU far less.
+
 **3D resolution (menu > Look).** Full draws the 3D view at the screen's own size; 1080p draws it as if the screen were 1920 wide and the screen scales it up, which is lighter on the GPU. Gauges and text stay sharp either way. The choice is remembered.
 
 **Benchmark / debug run (menu > Look).** A scripted, repeatable run of about 3 minutes: what each layer costs, each render feature switched off in turn, the three frame-rate caps, and a stress phase that raises the render scale until the frame rate falls over. It gives a score and per-test numbers, saves a jeepdash-bench file and Auto-share sends it. Run it before and after a change to compare. Leave the screen alone while it runs.

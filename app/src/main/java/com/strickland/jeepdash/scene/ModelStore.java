@@ -48,8 +48,15 @@ public final class ModelStore {
         return has(c, kind) ? c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(kind, "your model") : null;
     }
 
+    /** The owner's (or the benchmark's) choice of the lighter truck file whatever the Quality mode says. */
+    public static volatile boolean preferLite;
+
+    /** True when the lite truck file is on the tablet. */
+    public static boolean hasLite(Context c) { return has(c, QualityMode.LITE); }
+
     /** Which file this mode shows (QualityMode.FULL, TWO_K, LITE or STAND_IN). */
     public static String pick(Context c, String mode) {
+        if (preferLite && has(c, QualityMode.LITE)) return QualityMode.LITE;
         return QualityMode.model(mode, has(c, QualityMode.FULL), has(c, QualityMode.TWO_K), has(c, QualityMode.LITE));
     }
 

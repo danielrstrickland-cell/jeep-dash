@@ -12,15 +12,16 @@ final class GfxDebug {
 
     static Float scale;
     static Boolean msaa, bloom3d, shadow, ao, glow, scanlines;
+    static Boolean lite;                      // the lighter truck file
     static String forceMode;                  // the benchmark's stress phase forces Ultra
 
     static boolean any() {
         return scale != null || msaa != null || bloom3d != null || shadow != null || ao != null || glow != null
-                || scanlines != null || forceMode != null;
+                || scanlines != null || lite != null || forceMode != null;
     }
 
     static void reset() {
-        scale = null; msaa = null; bloom3d = null; shadow = null; ao = null; glow = null; scanlines = null; forceMode = null;
+        scale = null; msaa = null; bloom3d = null; shadow = null; ao = null; glow = null; scanlines = null; lite = null; forceMode = null;
     }
 
     /** The mode the 3D view runs: the base with these overrides. */
@@ -45,6 +46,7 @@ final class GfxDebug {
         if (shadow != null) b.append(" shadow ").append(shadow ? "on" : "off");
         if (ao != null) b.append(" ao ").append(ao ? "on" : "off");
         if (glow != null) b.append(" glow ").append(glow ? "on" : "off");
+        if (lite != null) b.append(" lite model ").append(lite ? "on" : "off");
         if (scanlines != null) b.append(" scanlines ").append(scanlines ? "on" : "off");
         return b.append(']').toString();
     }

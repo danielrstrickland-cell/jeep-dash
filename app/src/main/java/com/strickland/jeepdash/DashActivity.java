@@ -564,6 +564,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         String chosen = QualityMode.pick(prefs.getString(HoloSettingsDialog.QUALITY, null));
         QualityMode base = QualityMode.of(HeatGuard.mode(chosen, heatCap));
         QualityMode q = GfxDebug.scene(base);
+        com.strickland.jeepdash.scene.ModelStore.preferLite = GfxDebug.lite != null ? GfxDebug.lite
+                : "Lite".equals(prefs.getString(MODEL_PREF, "Auto"));
         if ("1080p".equals(prefs.getString(RES_PREF, "Full")) && GfxDebug.scale == null && view.getWidth() > 1920) {
             // render the 3D view as if the screen were 1920 wide, then the screen scales it up; gauges stay sharp
             q = q.with(q.renderScale * 1920f / view.getWidth(), null, null, null, null, null);
@@ -1176,6 +1178,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         if (l != null) for (GaugeSpec g : l.gauges) s.hasTruck |= g.type == GaugeType.TRUCK;
         s.truckMotion = HoloSettingsDialog.motionLabel(prefs.getFloat(HoloSettingsDialog.MOTION, 0.35f));
         s.fpsChoice = prefs.getString(FPS_PREF, "Auto");
+        s.modelDetail = prefs.getString(MODEL_PREF, "Auto");
         s.resChoice = prefs.getString(RES_PREF, "Full");
         s.quality = QualityMode.pick(prefs.getString(HoloSettingsDialog.QUALITY, null));
         s.effects = prefs.getBoolean(HoloSettingsDialog.EFFECTS, true);
@@ -1270,6 +1273,12 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                     applyQuality();
                 });
                 break;
+            case DashMenu.MODEL_DETAIL:
+                pick("3D truck detail", new String[]{"Auto", "Lite"}, prefs.getString(MODEL_PREF, "Auto"), v -> {
+                    prefs.edit().putString(MODEL_PREF, v).apply();
+                    applyQuality();
+                });
+                break;
             case DashMenu.RES:
                 pick("3D resolution", new String[]{"Full", "1080p"}, prefs.getString(RES_PREF, "Full"), v -> {
                     prefs.edit().putString(RES_PREF, v).apply();
@@ -1296,7 +1305,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         }
     }
 
-    private static final String FPS_PREF = "holo_fps", RES_PREF = "holo_res";
+    private static final String FPS_PREF = "holo_fps", RES_PREF = "holo_res", MODEL_PREF = "holo_model";
     private boolean benchRunning;
 
     private static final class Step {
@@ -1346,6 +1355,12 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         steps.add(new Step("FEATURES", "scanlines off", () -> { base.run(); GfxDebug.scanlines = false; applyQuality(); }));
         steps.add(new Step("FEATURES", "everything off", () -> { base.run(); GfxDebug.msaa = false; GfxDebug.bloom3d = false;
             GfxDebug.shadow = false; GfxDebug.ao = false; GfxDebug.glow = false; GfxDebug.scanlines = false; applyQuality(); }));
+        steps.add(new Step("MODEL", "lite truck file", () -> { base.run(); GfxDebug.lite = true; applyQuality(); }));
+        steps.add(new Step("MODEL", "lite + shadows off + MSAA off", () -> { base.run(); GfxDebug.lite = true; GfxDebug.shadow = false;
+            GfxDebug.msaa = false; applyQuality(); }));
+        steps.add(new Step("MODES", "High mode", () -> { base.run(); GfxDebug.forceMode = QualityMode.HIGH; applyQuality(); }));
+        steps.add(new Step("MODES", "High mode + lite", () -> { base.run(); GfxDebug.forceMode = QualityMode.HIGH; GfxDebug.lite = true; applyQuality(); }));
+        steps.add(new Step("MODES", "Power saver", () -> { base.run(); GfxDebug.forceMode = QualityMode.SAVER; applyQuality(); }));
         final int max = displayMaxHz();
         for (final int cap : new int[]{max, 60, 30})
             steps.add(new Step("RATE", "frame-rate cap " + cap, () -> { base.run(); loop.setFpsCap(cap); }));
@@ -1413,6 +1428,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             for (android.view.Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes())
                 b.append(' ').append(m.getPhysicalWidth()).append('x').append(m.getPhysicalHeight()).append('@').append(Math.round(m.getRefreshRate()));
         } catch (RuntimeException ignored) { }
+        b.append("; lite truck file ").append(com.strickland.jeepdash.scene.ModelStore.hasLite(this) ? "present" : "NOT on tablet");
         b.append("; quality ").append(QualityMode.pick(prefs.getString(HoloSettingsDialog.QUALITY, null)))
                 .append(", fps choice ").append(prefs.getString(FPS_PREF, "Auto"))
                 .append(", effects ").append(prefs.getBoolean(HoloSettingsDialog.EFFECTS, true))
