@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -29,12 +30,15 @@ final class HoloSettingsDialog {
     private HoloSettingsDialog() { }
 
     static final String MOTION = "truck_motion", LIGHT = "truck_ev", QUALITY = "holo_quality", EFFECTS = "holo_effects",
-            CALM = "holo_calm", TRAIL = "holo_trail";
-    static final String[] SCENES = {"Projector room", "Night trail"};
+            CALM = "holo_calm", DRIVE = "holo_trail", DASH_CAM = "holo_dashcam";
+    static final String[] SCENES = {"Projector room", "Drive: garage parked, highway moving"};
+    static final String[] GAUGE_LOOKS = {"Cinematic", "Dash cam"};
 
     interface Actions {
         void loadModel(String kind);
         void forgetModels();
+        /** A different model slot was chosen: show it. */
+        void modelChosen();
         void hideTruck();
         void settingsChanged();
     }
@@ -49,24 +53,36 @@ final class HoloSettingsDialog {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(pad, pad / 2, pad, 0);
 
-        String full = ModelStore.name(a, QualityMode.FULL), lite = ModelStore.name(a, QualityMode.LITE);
-        TextView models = text(a, "Truck: " + (full == null && lite == null ? "the built-in stand-in" : full == null ? lite : full)
-                + (lite != null && full != null ? "\nLite (Power saver): " + lite : "")
-                + (ModelStore.has(a, QualityMode.TWO_K) ? "\nHigh uses a 2K-texture copy of it." : "")
-                + (found == null ? "" : "\nMoving parts found: " + found), 14);
+        String chosen = ModelStore.active(a);
+        String showing = ModelStore.pick(a, QualityMode.pick(prefs.getString(QUALITY, null)));
+        int tris = ModelStore.triangles(a, showing);
+        String shownName = ModelStore.name(a, showing);
+        TextView models = text(a, "Truck on show: " + ModelStore.label(showing) + (shownName == null ? "" : " (" + shownName + ")")
+                + (tris > 0 ? String.format(Locale.US, ", %,d triangles", tris) : "")
+                + (found == null ? "" : "\nMoving parts found: " + found)
+                + "\nTap a model to show it. Tap an empty one to load its file; hold one to replace its file.", 14);
         box.addView(models);
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        Button loadFull = new Button(a);
-        loadFull.setText("Load truck model");
-        Button loadLite = new Button(a);
-        loadLite.setText("Load lite model (optional)");
-        row.addView(loadFull);
-        row.addView(loadLite);
+        final java.util.List<Button> slots = new java.util.ArrayList<>();
+        final java.util.List<String> slotKinds = new java.util.ArrayList<>();
+        slotKinds.add(ModelStore.AUTO);
+        slotKinds.addAll(Arrays.asList(ModelStore.SLOTS));
+        for (String k : slotKinds) {
+            Button b = new Button(a);
+            boolean has = ModelStore.AUTO.equals(k) || ModelStore.has(a, k);
+            int n = ModelStore.triangles(a, k);
+            b.setText((k.equals(chosen) ? "\u25cf " : "") + ModelStore.label(k)
+                    + (ModelStore.AUTO.equals(k) ? "" : !has ? "\n(load)" : n > 0 ? String.format(Locale.US, "\n%,dk", Math.round(n / 1000f)) : "\n(loaded)"));
+            b.setTextSize(12);
+            b.setAllCaps(false);
+            row.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            slots.add(b);
+        }
         box.addView(row);
         Button standIn = new Button(a);
-        standIn.setText("Use the built-in stand-in");
-        standIn.setEnabled(full != null || lite != null);
+        standIn.setText("Forget all models (use the built-in stand-in)");
+        standIn.setEnabled(!ModelStore.available(a).isEmpty());
         box.addView(standIn);
 
         box.addView(text(a, "Body lean", 13));
@@ -92,8 +108,15 @@ final class HoloSettingsDialog {
         ArrayAdapter<String> sa = new ArrayAdapter<>(a, android.R.layout.simple_spinner_item, SCENES);
         sa.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         sceneSpin.setAdapter(sa);
-        sceneSpin.setSelection(prefs.getBoolean(TRAIL, false) ? 1 : 0);
+        sceneSpin.setSelection(prefs.getBoolean(DRIVE, false) ? 1 : 0);
         box.addView(sceneSpin);
+        box.addView(text(a, "Highway gauges (Drive scene)", 13));
+        Spinner lookSpin = new Spinner(a);
+        ArrayAdapter<String> la = new ArrayAdapter<>(a, android.R.layout.simple_spinner_item, GAUGE_LOOKS);
+        la.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        lookSpin.setAdapter(la);
+        lookSpin.setSelection(prefs.getBoolean(DASH_CAM, false) ? 1 : 0);
+        box.addView(lookSpin);
 
         box.addView(text(a, "Quality mode", 13));
         Spinner quality = new Spinner(a);
@@ -129,7 +152,8 @@ final class HoloSettingsDialog {
                     .putBoolean(EFFECTS, effects.isChecked())
                     .putBoolean(CALM, calm.isChecked())
                     .putBoolean(TabletHealth.PREF_PROTECT, heat.isChecked())
-                    .putBoolean(TRAIL, sceneSpin.getSelectedItemPosition() == 1)
+                    .putBoolean(DRIVE, sceneSpin.getSelectedItemPosition() == 1)
+                    .putBoolean(DASH_CAM, lookSpin.getSelectedItemPosition() == 1)
                     .apply();
             act.settingsChanged();
         };
@@ -149,15 +173,25 @@ final class HoloSettingsDialog {
         };
         quality.setOnItemSelectedListener(picked);
         sceneSpin.setOnItemSelectedListener(picked);
+        lookSpin.setOnItemSelectedListener(picked);
         for (CheckBox c : new CheckBox[]{effects, calm, heat}) c.setOnCheckedChangeListener((b, on) -> save.run());
-        loadFull.setOnClickListener(v -> {
-            dlg.dismiss();
-            act.loadModel(QualityMode.FULL);
-        });
-        loadLite.setOnClickListener(v -> {
-            dlg.dismiss();
-            act.loadModel(QualityMode.LITE);
-        });
+        for (int i = 0; i < slots.size(); i++) {
+            final String k = slotKinds.get(i);
+            slots.get(i).setOnClickListener(v -> {
+                dlg.dismiss();
+                if (ModelStore.AUTO.equals(k) || ModelStore.has(a, k)) {
+                    ModelStore.setActive(a, k);
+                    act.modelChosen();
+                } else {
+                    act.loadModel(k);
+                }
+            });
+            if (!ModelStore.AUTO.equals(k)) slots.get(i).setOnLongClickListener(v -> {
+                dlg.dismiss();
+                act.loadModel(k);
+                return true;
+            });
+        }
         standIn.setOnClickListener(v -> {
             dlg.dismiss();
             act.forgetModels();

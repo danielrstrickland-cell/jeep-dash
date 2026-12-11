@@ -18,7 +18,8 @@ import java.nio.ByteBuffer;
 
 /**
  * The Holo face's 3D scene: the truck on its platform under a dark studio light with a cyan rim from behind,
- * moving with the motion model (TruckMotion via MotionFeed). Tap: it spins round once and settles. Hold: the hood
+ * moving with the motion model (TruckMotion via MotionFeed). Or the Drive scene: the same truck in a painted garage
+ * while parked and in a rolling shot on a painted highway once it moves (Backdrop, DriveScene). Tap: it spins round once and settles. Hold: the hood
  * (or else the liftgate) opens, and closes on the next hold or once the truck drives off.
  */
 public final class HoloStage implements Stage {
@@ -47,15 +48,20 @@ public final class HoloStage implements Stage {
     private int loadSerial;
     private double wheel, lastYaw = Double.NaN, lastPitch = Double.NaN, lastZoom = 1;
     private final com.strickland.jeepdash.core.OrbitView orbit = new com.strickland.jeepdash.core.OrbitView();
-    // the night trail scene (the owner's approved mockup): the truck from behind, headlights on, pines going by
-    private boolean trail;
-    private Forest forest;
-    private final com.strickland.jeepdash.core.TrailWorld world = new com.strickland.jeepdash.core.TrailWorld();
-    private int headLeft, headRight;
-    /** Night: moonlight, a faint sky fill and dimmed rims keep the truck just visible; the headlights do the rest. */
-    static final float MOON_LUX = 5_000, NIGHT_IBL_LUX = 1_500, NIGHT_RIM_LUMENS = 500_000, HEADLIGHT_LUMENS = 3_000_000;
-    /** The truck turned to face down the trail, away from the camera. */
-    static final double TRAIL_YAW_DEG = 180;
+    // the Drive scene (the owner's approved mockups): parked in the garage, a rolling shot on the highway once moving
+    private boolean drive;
+    private Backdrop backdrop;
+    private final com.strickland.jeepdash.core.DriveScene world = new com.strickland.jeepdash.core.DriveScene();
+    private Ibl garageIbl, highwayIbl;
+    private ColorGrading plain;
+    private int place;
+    private float lastLight = -1;
+    private android.graphics.Bitmap pendingTv;
+    /** The truck's turn in the Drive scene: its front and driver's side toward the camera. The scenery lies along it. */
+    static final double DRIVE_YAW_DEG = -45;
+    /** The Drive scene's lens (wider than the projector room's, so the camera rides closer), zoom and lower camera. */
+    static final double DRIVE_FOV_DEG = 38, DRIVE_ZOOM = 0.8, DRIVE_PITCH_DEG = -7;
+    static final float GARAGE_IBL_LUX = 35_000, HIGHWAY_IBL_LUX = 20_000, GARAGE_KEY_LUX = 15_000, SUN_LUX = 60_000;
     private int width = 1, height = 1;
     private float exposureEv;
 
@@ -99,98 +105,140 @@ public final class HoloStage implements Stage {
                 .build(e);
         h.filamentView.setColorGrading(grading);
         setExposure(exposureEv);
-        if (trail) enterTrail();
+        if (drive) enterDrive();
         Trail.step("shadow " + shadow);
         applyShadow();
         Trail.step("load model " + ModelStore.pick(context, mode));
         reload();
     }
 
-    /** Studio (the projector platform) or the night trail. */
-    public void setTrail(boolean on) {
-        if (on == trail) return;
-        trail = on;
+    /** The projector room, or the Drive scene (garage and highway). */
+    public void setDrive(boolean on) {
+        if (on == drive) return;
+        drive = on;
         if (!attached) return;
-        if (on) enterTrail();
-        else leaveTrail();
+        if (on) enterDrive();
+        else leaveDrive();
         lastYaw = Double.NaN;
         orbit.reset();
         host.requestFrame();
     }
 
-    public boolean trail() { return trail; }
+    public boolean drive() { return drive; }
 
-    private void enterTrail() {
-        Engine e = host.engine;
-        try {
-            if (forest == null) forest = new Forest(e, host.scene);
-        } catch (RuntimeException ex) {
-            forest = null;
+    /** The wall TV's picture in the garage (DriveArt.TV_W by TV_H), drawn by the dash. */
+    public void setTv(android.graphics.Bitmap b) {
+        pendingTv = b;
+        if (backdrop != null && b != null) {
+            backdrop.setTv(b);
+            host.requestFrame();
         }
-        headLeft = headlight(e, -0.62f);
-        headRight = headlight(e, 0.62f);
-        host.scene.addEntity(headLeft);
-        host.scene.addEntity(headRight);
-        nightLights(true);
-        com.google.android.filament.View.FogOptions fog = new com.google.android.filament.View.FogOptions();
-        fog.enabled = true;
-        fog.distance = 13f;
-        fog.density = 0.05f;
-        fog.heightFalloff = 0.02f;
-        fog.maximumOpacity = 1f;
-        fog.color = new float[]{0.012f, 0.018f, 0.026f};
-        host.filamentView.setFogOptions(fog);
-        host.setSky(new float[]{0.035f, 0.05f, 0.075f, 1f});
     }
 
-    private void leaveTrail() {
+    private Ibl light(String asset, float lux) {
+        try {
+            Ibl l = Ibl.load(host.engine, ModelStore.asset(context, asset), lux);
+            // the painted sun and light bars sit where the scenery has them
+            if (l != null) l.light.setRotation(turn3(Math.toRadians(DRIVE_YAW_DEG)));
+            return l;
+        } catch (java.io.IOException | RuntimeException ex) {
+            return null;
+        }
+    }
+
+    /** A turn about the up axis as the 3x3 Filament's light takes (column-major). */
+    private static float[] turn3(double rad) {
+        float c = (float) Math.cos(rad), n = (float) Math.sin(rad);
+        return new float[]{c, 0, -n, 0, 1, 0, n, 0, c};
+    }
+
+    private void enterDrive() {
+        Engine e = host.engine;
+        Trail.step("drive scene: enter");
+        try {
+            if (backdrop == null) backdrop = new Backdrop(context, e, host.scene, Math.toRadians(DRIVE_YAW_DEG));
+        } catch (java.io.IOException | RuntimeException ex) {
+            backdrop = null;
+        }
+        garageIbl = light("scene/garage_ibl.ktx", GARAGE_IBL_LUX);
+        highwayIbl = light("scene/highway_ibl.ktx", HIGHWAY_IBL_LUX);
+        // no hologram cyan here: the film curve alone
+        plain = new ColorGrading.Builder().toneMapper(new ToneMapper.Filmic()).build(e);
+        host.filamentView.setColorGrading(plain);
+        LightManager lm = e.getLightManager();
+        for (int rim : new int[]{rimLeft, rimRight}) {
+            int ri = lm.getInstance(rim);
+            if (ri != 0) lm.setIntensity(ri, 0f);
+        }
+        host.setSky(new float[]{0f, 0f, 0f, 1f});
+        if (backdrop != null && pendingTv != null) backdrop.setTv(pendingTv);
+        place = 0;
+        lastLight = -1;
+        Trail.step("drive scene: in");
+    }
+
+    private void leaveDrive() {
         if (host == null) return;
         Engine e = host.engine;
-        if (forest != null) forest.destroy();
-        forest = null;
-        for (int ent : new int[]{headLeft, headRight}) {
-            if (ent == 0) continue;
-            host.scene.removeEntity(ent);
-            e.getLightManager().destroy(ent);
-            EntityManager.get().destroy(ent);
-        }
-        headLeft = headRight = 0;
-        nightLights(false);
-        com.google.android.filament.View.FogOptions fog = new com.google.android.filament.View.FogOptions();
-        fog.enabled = false;
-        host.filamentView.setFogOptions(fog);
-        host.setSky(null);
-    }
-
-    /** Moonlight and dim rims at night; the studio's lights otherwise. */
-    private void nightLights(boolean night) {
-        LightManager lm = host.engine.getLightManager();
+        if (backdrop != null) backdrop.destroy();
+        backdrop = null;
+        host.scene.setIndirectLight(ibl == null ? null : ibl.light);
+        if (garageIbl != null) garageIbl.destroy(e);
+        if (highwayIbl != null) highwayIbl.destroy(e);
+        garageIbl = highwayIbl = null;
+        host.filamentView.setColorGrading(grading);
+        if (plain != null) e.destroyColorGrading(plain);
+        plain = null;
+        LightManager lm = e.getLightManager();
         int k = lm.getInstance(key);
         if (k != 0) {
-            lm.setIntensity(k, night ? MOON_LUX : KEY_LUX);
-            if (night) lm.setColor(k, 0.62f, 0.72f, 1.0f);
-            else lm.setColor(k, 0.96f, 0.98f, 1.0f);
+            lm.setIntensity(k, KEY_LUX);
+            lm.setColor(k, 0.96f, 0.98f, 1.0f);
+            lm.setDirection(k, 0.45f, -0.75f, -0.5f);
         }
         for (int rim : new int[]{rimLeft, rimRight}) {
             int ri = lm.getInstance(rim);
-            if (ri != 0) lm.setIntensity(ri, night ? NIGHT_RIM_LUMENS : RIM_LUMENS);
+            if (ri != 0) lm.setIntensity(ri, RIM_LUMENS);
         }
-        if (ibl != null) ibl.light.setIntensity(night ? NIGHT_IBL_LUX : IBL_LUX);
+        if (ibl != null) ibl.light.setIntensity(IBL_LUX);
+        host.setSky(null);
+        place = 0;
     }
 
-    /** One headlight at the truck's nose (the truck faces -z on the trail), aimed down the trail a little low. */
-    private static int headlight(Engine e, float x) {
-        int ent = EntityManager.get().create();
-        new LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
-                .color(1.0f, 0.93f, 0.78f)
-                .intensity(HEADLIGHT_LUMENS)
-                .position(x, 0.85f, (float) (-TruckModel.LENGTH / 2 - 0.05))
-                .direction(x * 0.04f, -0.10f, -1f)
-                .falloff(48f)
-                .spotLightCone((float) Math.toRadians(10), (float) Math.toRadians(30))
-                .castShadows(false)
-                .build(e, ent);
-        return ent;
+    /** Swaps the scenery and the truck's light to the garage or the highway. */
+    private void place(int where) {
+        place = where;
+        boolean road = where == com.strickland.jeepdash.core.DriveArt.HIGHWAY;
+        if (backdrop != null) backdrop.show(where);
+        Ibl l = road ? highwayIbl : garageIbl;
+        if (l == null) l = ibl;
+        host.scene.setIndirectLight(l == null ? null : l.light);
+        LightManager lm = host.engine.getLightManager();
+        int k = lm.getInstance(key);
+        if (k != 0) {
+            if (road) {
+                // the low sun the road was painted under: from ahead and to the Jeep's left
+                double yaw = Math.toRadians(DRIVE_YAW_DEG), x = -8, y = -6, z = -7, n = Math.sqrt(x * x + y * y + z * z);
+                lm.setColor(k, 1.0f, 0.86f, 0.70f);
+                lm.setDirection(k, (float) ((x * Math.cos(yaw) + z * Math.sin(yaw)) / n), (float) (y / n),
+                        (float) ((-x * Math.sin(yaw) + z * Math.cos(yaw)) / n));
+            } else {
+                lm.setColor(k, 0.95f, 0.97f, 1.0f);
+                lm.setDirection(k, 0.15f, -0.97f, -0.2f);
+            }
+        }
+        lastLight = -1;
+    }
+
+    /** The truck's light through a dip to black (0..1). */
+    private void dim(float light) {
+        boolean road = place == com.strickland.jeepdash.core.DriveArt.HIGHWAY;
+        LightManager lm = host.engine.getLightManager();
+        int k = lm.getInstance(key);
+        if (k != 0) lm.setIntensity(k, (road ? SUN_LUX : GARAGE_KEY_LUX) * light);
+        if (road && highwayIbl != null) highwayIbl.light.setIntensity(HIGHWAY_IBL_LUX * light);
+        else if (!road && garageIbl != null) garageIbl.light.setIntensity(GARAGE_IBL_LUX * light);
+        else if (ibl != null) ibl.light.setIntensity(IBL_LUX * light);
     }
 
     /** The Quality mode in force: picks the truck file for it and Ultra's shadow. */
@@ -246,7 +294,13 @@ public final class HoloStage implements Stage {
         if (host != null) host.requestFrame();
     }
 
-    /** Load the model this mode shows again, e.g. after a new one was picked. */
+    /** The model on show (a ModelStore slot, QualityMode.TWO_K or STAND_IN). */
+    public String modelKind() { return kind; }
+
+    /** True once the model on show has finished loading, textures included. */
+    public boolean modelReady() { return !loading && truck != null && truck.loaded(); }
+
+    /** Load the model this mode shows again, e.g. after a new one was picked or ModelStore.setActive. */
     public void reload() { load(ModelStore.pick(context, mode)); }
 
     private void load(String which) {
@@ -260,6 +314,7 @@ public final class HoloStage implements Stage {
             String error = null;
             try {
                 data = ModelStore.read(context, k);
+                if (!QualityMode.STAND_IN.equals(k)) ModelStore.noteTriangles(context, k, ModelStore.countTriangles(data));
             } catch (java.io.IOException | OutOfMemoryError ex) {
                 error = "Could not read the model file.";
             }
@@ -356,17 +411,25 @@ public final class HoloStage implements Stage {
         if (spin.settled(0.2, 1) && spin.target() >= 360) spin.shift(-360 * Math.floor(spin.target() / 360));
         if (feed.motion.speedMps() > 1.5 && hood.target() > 0) hood.setTarget(0);      // driving off closes it
         double speed = feed.motion.speedMps();
-        if (trail) {
-            world.step(dt, speed, feed.motion.steerDeg());
-            if (forest != null) forest.place(world);
-            busy |= world.moving(speed);
+        if (drive) {
+            world.step(dt, speed);
+            int where = world.highway() ? com.strickland.jeepdash.core.DriveArt.HIGHWAY : com.strickland.jeepdash.core.DriveArt.GARAGE;
+            if (where != place) place(where);
+            float light = (float) world.light();
+            if (backdrop != null) backdrop.update(world, light * (float) Math.pow(2, exposureEv));
+            if (light != lastLight) {
+                dim(light);
+                lastLight = light;
+            }
+            state.highway = world.highway();
+            state.sceneLight = light;
+            busy |= world.moving();
         }
         wheel = (wheel + speed / com.strickland.jeepdash.core.TruckMotion.TIRE_RADIUS_M * dt) % (2 * Math.PI);
 
         // the camera, swung a little by the parallax
-        double py = feed.parallax.yawDeg() + orbit.yawDeg(), pp = orbit.pitchWith(feed.parallax.pitchDeg() + (trail ? 6 : 0));
-        // on the trail the camera sits further back so the trail ahead shows past the truck
-        double zoom = orbit.zoom() * (trail ? 0.62 : 1);
+        double py = feed.parallax.yawDeg() + orbit.yawDeg(), pp = orbit.pitchWith(feed.parallax.pitchDeg() + (drive ? DRIVE_PITCH_DEG : 0));
+        double zoom = orbit.zoom() * (drive ? DRIVE_ZOOM : 1);
         state.parallaxYaw = py;
         state.parallaxPitch = pp;
         state.hudYaw = feed.parallax.yawDeg();
@@ -378,13 +441,14 @@ public final class HoloStage implements Stage {
             lastYaw = py;
             lastPitch = pp;
             lastZoom = zoom;
-            HoloFraming f = HoloFraming.fit(width / (double) height, TruckModel.LENGTH, state.truckWidth, state.truckHeight, py, pp, zoom);
+            HoloFraming f = HoloFraming.fit(width / (double) height, TruckModel.LENGTH, state.truckWidth, state.truckHeight, py, pp, zoom,
+                    drive ? DRIVE_FOV_DEG : HoloFraming.FOV_DEG);
             state.framing = f;
             host.camera.setProjection(f.fovDeg, f.aspect, f.near, f.far, com.google.android.filament.Camera.Fov.VERTICAL);
             host.camera.lookAt(f.eye[0], f.eye[1], f.eye[2], f.target[0], f.target[1], f.target[2], 0, 1, 0);
         }
         if (truck != null) {
-            double yaw = Math.toRadians((trail ? TRAIL_YAW_DEG : BASE_YAW_DEG) + spin.value());
+            double yaw = Math.toRadians((drive ? DRIVE_YAW_DEG : BASE_YAW_DEG) + spin.value());
             double open = Math.toRadians(hood.value());
             boolean hoodPart = truck.rig.hood.length > 0;
             truck.pose(yaw, feed.motion.rollDeg(), feed.motion.pitchDeg(), Math.toRadians(feed.motion.steerDeg()), wheel,
@@ -398,7 +462,7 @@ public final class HoloStage implements Stage {
 
     @Override
     public void detach(SceneHost h) {
-        if (trail) leaveTrail();
+        if (drive) leaveDrive();
         attached = false;
         loadSerial++;
         if (truck != null) truck.destroy();

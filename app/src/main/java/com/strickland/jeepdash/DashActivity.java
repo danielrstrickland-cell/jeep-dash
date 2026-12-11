@@ -106,6 +106,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     private FrameWatch frameWatch;
     private boolean started, holoOn, feedOn;
     private String modelFound;
+    private String pendingModelKind;
     private int heatCap;
     private String tabletLine = "";
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -582,13 +583,19 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         if (scene != null) {
             scene.setQuality(q);
             stage.setMode(q);
-            boolean trail = prefs.getBoolean(HoloSettingsDialog.TRAIL, false);
-            if (trail != holoState.trail) {
-                holoState.trail = trail;
-                stage.setTrail(trail);
-                // the trail fills the screen behind every layer; the truck alone sits over the room's backdrop
+            boolean drive = prefs.getBoolean(HoloSettingsDialog.DRIVE, false);
+            holoState.dashCam = prefs.getBoolean(HoloSettingsDialog.DASH_CAM, false);
+            if (drive != holoState.drive || drive != stage.drive()) {
+                holoState.drive = drive;
+                holoState.highway = false;
+                holoState.sceneLight = 1;
+                stage.setDrive(drive);
+                view.setDriveStage(drive ? stage : null, holoState);
+                // the Drive scene fills the screen behind every layer; the truck alone sits over the room's backdrop
                 root.removeView(scene.view);
-                root.addView(scene.view, trail ? 0 : 1, scene.view.getLayoutParams());
+                root.addView(scene.view, drive ? 0 : 1, scene.view.getLayoutParams());
+                // the Drive scene covers the whole screen with a solid picture: tell the compositor so it need not blend it
+                scene.view.setOpaque(drive);
                 if (backView != null) backView.invalidate();
                 view.invalidate();
             }
@@ -600,7 +607,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             else onSceneRect(truckSpec());
         }
         // the bloom layers: one pass on High, two on Ultra, none on Power saver or with effects off
-        int want = !holoState.fx.bloom || !HoloBloomView.supported() ? 0 : holoState.fx.multiBloom ? 2 : 1;
+        int want = holoState.drive || !holoState.fx.bloom || !HoloBloomView.supported() ? 0 : holoState.fx.multiBloom ? 2 : 1;
         if (want != blooms.length) {
             for (View b : blooms) root.removeView(b);
             blooms = new HoloBloomView[want];
@@ -626,7 +633,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     @Override
     public void onSceneRect(GaugeSpec t) {
         if (scene == null) return;
-        if (holoState.sceneOk && holoState.trail) {
+        if (holoState.sceneOk && holoState.drive) {
             FrameLayout.LayoutParams full = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT);
             if (scene.view.getLayoutParams() == null || scene.view.getLayoutParams().width != ViewGroup.LayoutParams.MATCH_PARENT)
@@ -711,9 +718,14 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         HoloSettingsDialog.show(this, prefs, modelFound, new HoloSettingsDialog.Actions() {
             @Override public void loadModel(String kind) { pickModel(kind); }
             @Override public void forgetModels() {
-                ModelStore.forget(DashActivity.this, QualityMode.FULL);
-                ModelStore.forget(DashActivity.this, QualityMode.LITE);
+                for (String k : ModelStore.SLOTS) ModelStore.forget(DashActivity.this, k);
+                ModelStore.setActive(DashActivity.this, ModelStore.AUTO);
                 if (stage != null) stage.reload();
+            }
+            @Override public void modelChosen() {
+                if (stage != null) stage.reload();
+                applyQuality();
+                showHoloSettings();
             }
             @Override public void hideTruck() {
                 GaugeSpec t = truckSpec();
@@ -732,7 +744,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"model/gltf-binary", "application/octet-stream", "*/*"});
         try {
-            startActivityForResult(i, QualityMode.LITE.equals(kind) ? REQ_LITE : REQ_FULL);
+            pendingModelKind = kind;
+            startActivityForResult(i, REQ_FULL);
         } catch (RuntimeException e) {
             showMessage("Load truck model", "This tablet has no file picker to open.");
         }
@@ -750,7 +763,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         }
         if (request != REQ_FULL && request != REQ_LITE || result != RESULT_OK || data == null || data.getData() == null) return;
         final Uri uri = data.getData();
-        final String kind = request == REQ_LITE ? QualityMode.LITE : QualityMode.FULL;
+        final String kind = pendingModelKind == null ? QualityMode.FULL : pendingModelKind;
         Toast.makeText(this, "Copying the model onto the tablet...", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             String bad = ModelStore.importFrom(getApplicationContext(), uri, kind);
@@ -759,8 +772,11 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                     showMessage("Load truck model", bad);
                     return;
                 }
-                Toast.makeText(this, (QualityMode.LITE.equals(kind) ? "Lite model" : "Truck model") + " saved.", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, ModelStore.label(kind) + " model saved.", Toast.LENGTH_SHORT).show();
+                // a freshly loaded model is the one to look at
+                ModelStore.setActive(this, kind);
                 if (stage != null) stage.reload();
+                applyQuality();
             });
         }, "truck-import").start();
     }

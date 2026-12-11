@@ -66,11 +66,20 @@ other looks: Edit, then drag, resize or tap a panel to choose its reading, style
 hexagon, arc left or right of the truck) and depth (behind the truck, level, or in front). Hide gauge removes
 one; + Gauge or "Put the 3D truck back" brings things back; Reset puts the mockup's layout back.
 
-**Load truck model (Setup > Look > 3D truck).** Pick your truck's .glb file on the tablet; it is copied into the
-app, never into the app's public files. Load an optional lite model too for Power saver; with only one, it is used
-everywhere. Parts named hood, liftgate (or gate) and wheel FL/FR/RL/RR move. "Use the built-in stand-in" goes
-back to the bundled truck. The same screen sets how hard the body leans (realistic to exaggerated) and the
-lighting.
+**Load truck model (Setup > Look > 3D truck).** Four slots: Final, Final slim, Lite and Slim lite. Tap an empty
+slot to pick that .glb file on the tablet; it is copied into the app, never into the app's public files. Tap a
+loaded slot to switch to it straight away (the dot marks the one in use, with its triangle count); hold a slot to
+replace its file. Auto picks for you: the lighter models in Power saver, the fuller ones otherwise. Slim models
+have no interior or exhaust and draw faster. Parts named hood, liftgate (or gate) and wheel FL/FR/RL/RR move.
+"Forget all models" goes back to the bundled stand-in. The same screen sets how hard the body leans (realistic to
+exaggerated) and the lighting.
+
+**Drive scene (Setup > Look > 3D truck > Scene).** Instead of the projector room: the truck sits in a garage
+while parked and rolls down a highway once you move, seen from the front corner. The road, trees and guardrail
+streak more the faster you go; a few seconds after stopping it cuts back to the garage. In the garage the
+readings are things in the room: the wall TV shows speed and rpm, a battery tender shows volts, a shop gauge shows
+coolant and a scan tool shows fuel trims. On the highway choose the gauge look: Cinematic (a clean strip along the
+bottom) or Dash cam (readings round the edge with a REC mark).
 
 **Quality mode (Setup > Look).** Ultra: 30 frames a second, sharpest picture, soft shadow under the truck,
 strongest glow. High (normal): 60 frames a second, dropping to 30 when nothing moves or changes. Power saver: 30

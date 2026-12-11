@@ -49,7 +49,6 @@ public final class TestMain {
             OrbitViewTest.class,
             CayenneWatchTest.class,
             WatchLayoutTest.class,
-            TrailWorldTest.class,
             DriveSceneTest.class,
             DriveArtTest.class,
             KwpTest.class,

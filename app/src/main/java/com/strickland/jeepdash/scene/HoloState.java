@@ -25,8 +25,13 @@ public final class HoloState {
     /** False when the 3D view is not running (not available here, paused for heat); note says why. */
     public boolean sceneOk = true;
     public String sceneNote = "";
-    /** The night trail scene instead of the projector room (Holo settings). */
-    public boolean trail;
+    /** The Drive scene (garage and highway) instead of the projector room (Holo settings). */
+    public boolean drive;
+    /** In the Drive scene: on the highway (else the garage), and the picture's brightness through a dip to black. */
+    public boolean highway;
+    public float sceneLight = 1;
+    /** The Drive scene's highway gauges look like a dash camera's (else like a film's titles). */
+    public boolean dashCam;
     /** Hood, liftgate or neither can open on this model. */
     public boolean canOpen;
 }

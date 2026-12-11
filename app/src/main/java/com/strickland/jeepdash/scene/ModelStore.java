@@ -54,10 +54,90 @@ public final class ModelStore {
     /** True when the lite truck file is on the tablet. */
     public static boolean hasLite(Context c) { return has(c, QualityMode.LITE); }
 
-    /** Which file this mode shows (QualityMode.FULL, TWO_K, LITE or STAND_IN). */
+    /** Two more slots beside QualityMode.FULL and LITE: the same models with the cabin and exhaust left out. */
+    public static final String SLIM = "slim", SLIM_LITE = "slimlite";
+    /** The slots a file can be loaded into, in the order the settings show them. */
+    public static final String[] SLOTS = {QualityMode.FULL, SLIM, QualityMode.LITE, SLIM_LITE};
+    /** The active-model choice that leaves it to the Quality mode. */
+    public static final String AUTO = "auto";
+    private static final String ACTIVE = "active", TRIS = "tris_";
+
+    /** A slot's name for the owner. */
+    public static String label(String kind) {
+        switch (kind) {
+            case QualityMode.FULL: return "Final";
+            case SLIM: return "Final slim";
+            case QualityMode.LITE: return "Lite";
+            case SLIM_LITE: return "Slim lite";
+            case QualityMode.TWO_K: return "Final, 2K textures";
+            case AUTO: return "Auto";
+            default: return "Built-in stand-in";
+        }
+    }
+
+    /** The slots that hold a file now. */
+    public static java.util.List<String> available(Context c) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (String k : SLOTS) if (has(c, k)) out.add(k);
+        return out;
+    }
+
+    /** The owner's choice of model: a slot, or AUTO (the Quality mode picks between Final and Lite). */
+    public static String active(Context c) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(ACTIVE, AUTO);
+    }
+
+    /** Chooses a slot (or AUTO). The 3D view shows it after HoloStage.reload(); no restart is needed. */
+    public static void setActive(Context c, String kind) {
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(ACTIVE, kind == null ? AUTO : kind).apply();
+    }
+
+    /** Triangles in a slot's model as last counted when it was loaded; 0 when not known yet. */
+    public static int triangles(Context c, String kind) {
+        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(TRIS + kind, 0);
+    }
+
+    static void noteTriangles(Context c, String kind, int n) {
+        if (n > 0 && n != triangles(c, kind)) c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt(TRIS + kind, n).apply();
+    }
+
+    /** Counts a GLB's triangles from its description (indexed triangle lists; others count as none). 0 if unreadable. */
+    static int countTriangles(ByteBuffer glb) {
+        try {
+            ByteBuffer b = glb.duplicate().order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            int len = b.getInt(12);
+            byte[] js = new byte[len];
+            b.position(20);
+            b.get(js);
+            org.json.JSONObject j = new org.json.JSONObject(new String(js, java.nio.charset.StandardCharsets.UTF_8));
+            org.json.JSONArray meshes = j.optJSONArray("meshes"), acc = j.optJSONArray("accessors");
+            if (meshes == null || acc == null) return 0;
+            long n = 0;
+            for (int i = 0; i < meshes.length(); i++) {
+                org.json.JSONArray prims = meshes.getJSONObject(i).optJSONArray("primitives");
+                for (int k = 0; prims != null && k < prims.length(); k++) {
+                    org.json.JSONObject pr = prims.getJSONObject(k);
+                    if (pr.optInt("mode", 4) != 4 || !pr.has("indices")) continue;
+                    n += acc.getJSONObject(pr.getInt("indices")).optInt("count", 0) / 3;
+                }
+            }
+            return (int) Math.min(Integer.MAX_VALUE, n);
+        } catch (org.json.JSONException | RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * Which file this mode shows: Lite when preferLite asks for it, else the owner's chosen slot when it holds a file, else by the Quality mode
+     * (QualityMode.FULL, TWO_K, LITE or STAND_IN; the slim ones stand in for a missing Final or Lite).
+     */
     public static String pick(Context c, String mode) {
         if (preferLite && has(c, QualityMode.LITE)) return QualityMode.LITE;
-        return QualityMode.model(mode, has(c, QualityMode.FULL), has(c, QualityMode.TWO_K), has(c, QualityMode.LITE));
+        String a = active(c);
+        if (!AUTO.equals(a) && has(c, a)) return a;
+        String k = QualityMode.model(mode, has(c, QualityMode.FULL), has(c, QualityMode.TWO_K), has(c, QualityMode.LITE));
+        if (!QualityMode.STAND_IN.equals(k)) return k;
+        return has(c, SLIM_LITE) && QualityMode.SAVER.equals(mode) ? SLIM_LITE : has(c, SLIM) ? SLIM : has(c, SLIM_LITE) ? SLIM_LITE : k;
     }
 
     /**
@@ -104,7 +184,7 @@ public final class ModelStore {
             tmp.delete();
             return "Could not keep the model on the tablet.";
         }
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(kind, name).apply();
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(kind, name).remove(TRIS + kind).apply();
         if (QualityMode.FULL.equals(kind)) makeTwoK(c, dest);
         return null;
     }
@@ -148,7 +228,7 @@ public final class ModelStore {
     public static void forget(Context c, String kind) {
         file(c, kind).delete();
         if (QualityMode.FULL.equals(kind)) file(c, QualityMode.TWO_K).delete();
-        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(kind).apply();
+        c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(kind).remove(TRIS + kind).apply();
     }
 
     /** A model, whole, in a direct buffer, read without a copy on the Java heap (large models). Slow: not on the main thread. */

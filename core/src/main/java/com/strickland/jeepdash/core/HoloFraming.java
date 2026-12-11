@@ -13,10 +13,10 @@ public final class HoloFraming {
     private final double[] right, camUp, look;
     private final double tanV, tanH;
 
-    private HoloFraming(double[] eye, double[] target, double aspect, double radius) {
+    private HoloFraming(double[] eye, double[] target, double aspect, double radius, double fov) {
         this.eye = eye;
         this.target = target;
-        this.fovDeg = FOV_DEG;
+        this.fovDeg = fov;
         this.aspect = aspect;
         double d = Math.sqrt(Mat4.dot(TruckRig.sub(target, eye), TruckRig.sub(target, eye)));
         this.near = Math.max(0.05, d - radius * 3);
@@ -24,7 +24,7 @@ public final class HoloFraming {
         look = Mat4.normalize(TruckRig.sub(target, eye));
         right = Mat4.normalize(Mat4.cross(look, new double[]{0, 1, 0}));
         camUp = Mat4.cross(right, look);
-        tanV = Math.tan(Math.toRadians(FOV_DEG / 2));
+        tanV = Math.tan(Math.toRadians(fov / 2));
         tanH = tanV * aspect;
     }
 
@@ -41,13 +41,19 @@ public final class HoloFraming {
     /** The same, closer in (zoom over 1) or further out (under 1). */
     public static HoloFraming fit(double aspect, double length, double width, double height, double yawDeg, double pitchDeg,
                                   double zoom) {
+        return fit(aspect, length, width, height, yawDeg, pitchDeg, zoom, FOV_DEG);
+    }
+
+    /** The same through a wider or narrower lens (degrees, top to bottom): wider puts the camera closer in. */
+    public static HoloFraming fit(double aspect, double length, double width, double height, double yawDeg, double pitchDeg,
+                                  double zoom, double fov) {
         double radius = 0.5 * Math.sqrt(length * length + width * width + height * height);
-        double half = Math.toRadians(FOV_DEG / 2), halfH = Math.atan(Math.tan(half) * aspect);
+        double half = Math.toRadians(fov / 2), halfH = Math.atan(Math.tan(half) * aspect);
         double dist = MARGIN * radius / Math.sin(Math.min(half, halfH)) / Math.max(0.1, zoom);
         double e = Math.toRadians(ELEVATION_DEG + pitchDeg), a = Math.toRadians(yawDeg);
         double[] target = {0, height / 2, 0};
         double[] eye = {dist * Math.cos(e) * Math.sin(a), target[1] + dist * Math.sin(e), dist * Math.cos(e) * Math.cos(a)};
-        return new HoloFraming(eye, target, aspect, radius);
+        return new HoloFraming(eye, target, aspect, radius, fov);
     }
 
     /** A scene point's place in the box: {x, y} shares, y downward. */

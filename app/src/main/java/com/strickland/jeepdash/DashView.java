@@ -156,6 +156,52 @@ public class DashView extends View implements HoloLoop.Layers {
 
     public void setValues(LiveValues v) { values = v; invalidate(); }
 
+    // ---- the Holo look's Drive scene: its own gauges instead of the hologram's (see DrivePainter) ----
+    private com.strickland.jeepdash.scene.HoloStage driveStage;
+    private com.strickland.jeepdash.scene.HoloState driveState;
+    private final com.strickland.jeepdash.theme.DrivePainter drivePainter = new com.strickland.jeepdash.theme.DrivePainter();
+    private android.graphics.Bitmap tvBitmap;
+    private Canvas tvCanvas;
+    private String tvKey;
+    private long tvAtMs, roadSinceMs;
+    private boolean wasHighway;
+
+    /** The stage showing the Drive scene (its wall TV is drawn here), or null when the projector room is on. */
+    public void setDriveStage(com.strickland.jeepdash.scene.HoloStage stage, com.strickland.jeepdash.scene.HoloState state) {
+        driveStage = stage;
+        driveState = state;
+        tvKey = null;
+        invalidate();
+    }
+
+    private void drawDrive(Canvas c, final long now) {
+        com.strickland.jeepdash.theme.DrivePainter.Readings rd = id -> values == null ? null : values.get(id, now);
+        float light = driveState.sceneLight;
+        if (driveState.highway != wasHighway) {
+            wasHighway = driveState.highway;
+            roadSinceMs = System.currentTimeMillis();
+        }
+        if (driveState.highway) {
+            if (driveState.dashCam) drivePainter.dashCam(c, wDp, hDp, rd, light, System.currentTimeMillis(), roadSinceMs);
+            else drivePainter.cinematic(c, wDp, hDp, rd, light);
+            return;
+        }
+        drivePainter.garage(c, wDp, hDp, rd, light);
+        // the wall TV is a picture in the 3D room: redrawn only when what it shows changes, four times a second at most
+        String key = drivePainter.tvKey(rd);
+        if (!key.equals(tvKey) && now - tvAtMs >= 250) {
+            if (tvBitmap == null) {
+                tvBitmap = android.graphics.Bitmap.createBitmap(com.strickland.jeepdash.core.DriveArt.TV_W,
+                        com.strickland.jeepdash.core.DriveArt.TV_H, android.graphics.Bitmap.Config.ARGB_8888);
+                tvCanvas = new Canvas(tvBitmap);
+            }
+            drivePainter.tv(tvCanvas, tvBitmap.getWidth(), tvBitmap.getHeight(), rd);
+            driveStage.setTv(tvBitmap);
+            tvKey = key;
+            tvAtMs = now;
+        }
+    }
+
     public float widthDp() { return wDp; }
 
     public float heightDp() { return hDp; }
@@ -232,9 +278,14 @@ public class DashView extends View implements HoloLoop.Layers {
             GaugeSpec truck = null;
             for (GaugeSpec g : layout.gauges) if (g.type == GaugeType.TRUCK) truck = g;
             reportTruck(truck);
-            holoMoving = drawHoloLayer(c, false, now);
-            if (back == null) holoMoving |= drawHoloLayer(c, true, now);
-            holo.drawStage(c, truck, wDp, hDp, false);
+            if (driveStage != null && driveState != null && driveState.drive && driveState.sceneOk && !chrome.editing) {
+                drawDrive(c, now);
+                holoMoving = false;
+            } else {
+                holoMoving = drawHoloLayer(c, false, now);
+                if (back == null) holoMoving |= drawHoloLayer(c, true, now);
+                holo.drawStage(c, truck, wDp, hDp, false);
+            }
         } else {
             reportTruck(null);
             theme.drawBackground(c, wDp, hDp);
@@ -347,6 +398,8 @@ public class DashView extends View implements HoloLoop.Layers {
      */
     public boolean drawHoloLayer(Canvas c, boolean behind, long now) {
         if (holo == null || layout == null || !"gauges".equals(chrome.tab)) return false;
+        // the Drive scene has its own gauges (drawDrive); the hologram's show there only while editing the layout
+        if (driveStage != null && driveState != null && driveState.drive && driveState.sceneOk && !chrome.editing) return false;
         long last = behind ? lastBack : lastFront;
         double dt = last == 0 ? 16 : Math.max(1, Math.min(1000, now - last));
         if (behind) lastBack = now;
