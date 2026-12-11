@@ -31,11 +31,27 @@ final class DriveLogStore {
     static final String FOLDER = Environment.DIRECTORY_DOWNLOADS + "/JeepDash";
 
     private static volatile String openName;
+    private static volatile Uri openUri;
 
     /** The drive log being written now (not finished, so not for sharing yet); null when none. */
     static String openName() { return openName; }
 
-    static void closed() { openName = null; }
+    static void closed() { openName = null; openUri = null; }
+
+    /** The drive log being written, or null. */
+    static Uri openUri() { return openUri; }
+
+    /** Gives a saved file a new display name; false when Android refuses (the old name stays). */
+    static boolean rename(Context c, Uri uri, String newName) {
+        if (uri == null || Build.VERSION.SDK_INT < 29) return false;
+        try {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.MediaColumns.DISPLAY_NAME, newName);
+            return c.getContentResolver().update(uri, cv, null, null) > 0;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
 
     /** Display name of a saved file; null when it cannot be read. */
     static String nameOf(Context c, Uri uri) {
@@ -45,7 +61,7 @@ final class DriveLogStore {
         return null;
     }
 
-    /** Starts a new CSV named drive-YYYYMMDD-HHMM.csv; null on Android 9 and older (no shared Downloads API). */
+    /** Starts a new CSV named drive-YYYYMMDD-HHMM.csv (renamed to a readable name when the drive ends); null on Android 9 and older (no shared Downloads API). */
     static DriveLogWriter open(Context c, List<String> ids) throws IOException {
         if (Build.VERSION.SDK_INT < 29) return null;
         String name = "drive-" + new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date()) + ".csv";
@@ -64,6 +80,7 @@ final class DriveLogStore {
         OutputStream os = r.openOutputStream(uri, "w");
         if (os == null) throw new IOException("could not open the drive log");
         openName = name;
+        openUri = uri;
         return new DriveLogWriter(new BufferedWriter(new OutputStreamWriter(os, StandardCharsets.UTF_8)), ids);
     }
 
@@ -92,8 +109,9 @@ final class DriveLogStore {
         List<Uri> out = new ArrayList<>();
         if (Build.VERSION.SDK_INT < 29) return out;
         String[] cols = {MediaStore.MediaColumns._ID};
-        String where = MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? AND " + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?";
-        String[] args = {FOLDER + "%", "drive-%"};
+        String where = MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? AND " + "(" + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? OR "
+                + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?)";
+        String[] args = {FOLDER + "%", "drive-%", "%, %.csv"};     // old names, and the readable ones (see LogNames)
         try (Cursor cur = c.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cols, where, args,
                 MediaStore.MediaColumns.DATE_ADDED + " DESC")) {
             if (cur == null) return out;

@@ -132,7 +132,7 @@ public class LinkService extends Service {
     private static final int SCAN_SECONDS = 13;
     private static final long IDLE_STOP_MS = 120000;       // dash closed and no data from the Jeep: let go of the dongle
     private static final long DATA_GAP_MS = 30000;         // rows keep going through short gaps (generic blocks, stalls)
-    private static final long LOG_CLOSE_MS = 300000;       // 5 minutes without data ends the drive's log
+    private static final long LOG_CLOSE_MS = 90000;        // 90 s without data ends the drive's log (it is shared as soon as it closes)
 
     /** The clock every reading is stamped with. Use this (not wall time) when asking LiveValues for a value. */
     public static long now() { return SystemClock.elapsedRealtime(); }
@@ -201,7 +201,7 @@ public class LinkService extends Service {
     private int countedReads;
     private long lastUsefulMs;
     private DriveLogWriter log;
-    private long logStartMs, lastDataMs, logRetryAfterMs;
+    private long logStartMs, lastDataMs, logRetryAfterMs, logStartWallMs, driveWallMs;
     private int rowsSinceFlush;
     private SpeedVolume volume;             // set while it is raising the volume; null otherwise
     private SpeedVolume.Strength volumeFor; // the strength that one was made for
@@ -1451,10 +1451,11 @@ public class LinkService extends Service {
         if (c != null && !"".equals(c.reason)) {
             // next to the drive logs, so it is in the Drive logs list to share; the app's own folder as before too
             String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
-            android.net.Uri u = DriveLogStore.saveText(this, "drive-" + stamp + "-" + c.reason + ".csv", c.toCsv(),
-                    "text/comma-separated-values");
+            String capName = com.strickland.jeepdash.core.LogNames.capture(driveWallMs, System.currentTimeMillis(), c.reason,
+                    java.util.TimeZone.getDefault());
+            android.net.Uri u = DriveLogStore.saveText(this, capName, c.toCsv(), "text/comma-separated-values");
             if (u != null) {
-                note("capture saved with the drive logs: drive-" + stamp + "-" + c.reason + ".csv");
+                note("capture saved with the drive logs: " + capName);
                 DriveShare.kick(this);
             }
         }
@@ -1485,6 +1486,8 @@ public class LinkService extends Service {
             for (Param p : Catalog.all()) ids.add(p.id);
             log = DriveLogStore.open(this, ids);
             logStartMs = t;
+            logStartWallMs = System.currentTimeMillis();
+            driveWallMs = logStartWallMs;
             rowsSinceFlush = 0;
             DriveShare.kick(this);                  // anything left over from before goes first
             if (log == null) logRetryAfterMs = Long.MAX_VALUE;   // not supported on this Android version
@@ -1512,7 +1515,13 @@ public class LinkService extends Service {
         log = null;
         if (l == null) return;
         try { l.close(); } catch (IOException ignored) { }
+        // a readable name: when it started and how long it ran
+        android.net.Uri u = DriveLogStore.openUri();
+        long ranMs = Math.max(0, lastDataMs - logStartMs);
+        if (u != null && !DriveLogStore.rename(this, u, com.strickland.jeepdash.core.LogNames.drive(logStartWallMs, ranMs,
+                java.util.TimeZone.getDefault()))) note("could not give the drive log a readable name");
         DriveLogStore.closed();
+        driveWallMs = 0;
         DriveShare.kick(this);
     }
 }
