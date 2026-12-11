@@ -1,10 +1,11 @@
 // Paints every scenery picture of the Drive scene into app/src/main/assets/scene/drive (PNG here; pack.py makes
 // them WebP). Needs: npm i three playwright (any headless Chromium).   node tools/scene/bake.js [name ...]
+// PASS=albedo node bake.js g_   paints the garage unlit as a_<name>.png plus room_<name>.json, for gi.py to light.
 const { chromium } = require('playwright');
 const http = require('http'), fs = require('fs'), path = require('path');
 const root = __dirname, outDir = process.env.OUT || path.join(root, 'out');
 const LEVELS = [0, 0.4, 1.2, 3.6];                    // DriveScene.LEVELS
-const jobs = [];
+const jobs = [], ALBEDO = process.env.PASS === 'albedo';
 LEVELS.forEach((l, i) => {
   jobs.push([`hw_ground_${i}`, `t=ground&level=${l}&w=1024&h=${i < 2 ? 512 : 256}`]);
   jobs.push([`hw_trees_${i}`, `t=trees&level=${l}&w=${i < 2 ? 2048 : 1024}&h=384`]);
@@ -26,10 +27,12 @@ const srv = http.createServer((req, res) => {
     if (want.length && !want.some(w => name.startsWith(w))) continue;
     const page = await browser.newPage();
     page.on('pageerror', e => console.log(name, 'ERR', e.message));
-    await page.goto('http://localhost:8766/bake.html?' + query);
+    if (ALBEDO && !name.startsWith('g_')) { await page.close(); continue; }
+    await page.goto('http://localhost:8766/bake.html?' + query + (ALBEDO ? '&pass=albedo' : ''));
     await page.waitForFunction('window.RESULT', null, { timeout: 600000 });
     const url = await page.evaluate('window.RESULT');
-    fs.writeFileSync(path.join(outDir, name + '.png'), Buffer.from(url.split(',')[1], 'base64'));
+    fs.writeFileSync(path.join(outDir, (ALBEDO ? 'a_' + name.slice(2) : name) + '.png'), Buffer.from(url.split(',')[1], 'base64'));
+    if (ALBEDO) fs.writeFileSync(path.join(outDir, 'room_' + name.slice(2) + '.json'), await page.evaluate('window.SCENE'));
     await page.close();
     console.log('painted', name);
   }

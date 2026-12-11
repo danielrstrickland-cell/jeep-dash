@@ -7,7 +7,7 @@ src = sys.argv[1]
 out = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'app', 'src', 'main', 'assets', 'scene', 'drive')
 os.makedirs(out, exist_ok=True)
 for f in sorted(os.listdir(src)):
-    if not f.endswith('.png') or f == 'sheet.png':
+    if not f.endswith('.png') or f == 'sheet.png' or f.startswith('a_'):      # a_*: the unlit pass gi.py works from
         continue
     im = Image.open(os.path.join(src, f))
     alpha = im.mode == 'RGBA' and im.getextrema()[3][0] < 255

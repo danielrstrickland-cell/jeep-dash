@@ -110,9 +110,11 @@ public final class DriveArt {
                 new double[]{0, TREE_HIGH, 0}, -REACH / TREE_TILE + 0.37, REACH / TREE_TILE + 0.37, 1, 0, TREE_TILE, 0, true, false, true, 1));
         s.add(new Sheet("hw_rail", "hw_rail", HIGHWAY, true, true, false, new double[]{-6, 0, -REACH}, new double[]{0, 0, 2 * REACH},
                 new double[]{0, 1, 0}, -REACH / RAIL_TILE, REACH / RAIL_TILE, 1, 0, RAIL_TILE, 0, true, false, true, 2));
-        // ---- the soft shadow under the truck, in both places ----
-        s.add(new Sheet("blob", "blob", BOTH, false, true, false, new double[]{-1.3, 0.02, -2.95}, new double[]{2.6, 0, 0},
+        // ---- the shadow under the truck: a soft blob on the road, the truck's own ray-traced shadow in the garage ----
+        s.add(new Sheet("blob", "blob", HIGHWAY, false, true, false, new double[]{-1.3, 0.02, -2.95}, new double[]{2.6, 0, 0},
                 new double[]{0, 0, 5.9}, 0, 1, 1, 0, 0, 0, false, false, false, 3));
+        s.add(new Sheet("g_shadow", "g_shadow", GARAGE, false, true, false, new double[]{-2.0, 0.02, -3.75}, new double[]{4.0, 0, 0},
+                new double[]{0, 0, 7.5}, 0, 1, 1, 0, 0, 0, false, false, false, 3));
         return s;
     }
 

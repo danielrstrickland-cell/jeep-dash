@@ -4,7 +4,7 @@ public final class DriveArtTest {
     public static void garageWallsFaceIntoTheRoom() {
         int walls = 0;
         for (DriveArt.Sheet s : DriveArt.sheets()) {
-            if (s.where != DriveArt.GARAGE) continue;
+            if (s.where != DriveArt.GARAGE || s.name.equals("g_shadow")) continue;
             walls++;
             T.ok(s.oneSided, s.name + " is seen from inside only");
             double[] n = Mat4.cross(s.across, s.up);
@@ -14,6 +14,20 @@ public final class DriveArtTest {
             T.ok(Mat4.dot(n, toRoom) > 0, s.name + " faces the middle of the room");
         }
         T.eq(7, walls, "floor, ceiling, four walls and the TV");
+    }
+
+    public static void eachPlaceHasOneShadowUnderTheTruck() {
+        int garage = 0, highway = 0;
+        for (DriveArt.Sheet s : DriveArt.sheets()) {
+            if (!s.name.equals("blob") && !s.name.equals("g_shadow")) continue;
+            if ((s.where & DriveArt.GARAGE) != 0) garage++;
+            if ((s.where & DriveArt.HIGHWAY) != 0) highway++;
+            double[] c = s.corners();
+            T.ok(Math.abs(c[0] + c[3]) < 1e-9 && Math.abs(c[2] + c[8]) < 1e-9, s.name + " is centred under the truck");
+            T.ok(s.blend, s.name + " is see-through");
+        }
+        T.eq(1, garage, "one shadow in the garage");
+        T.eq(1, highway, "one shadow on the highway");
     }
 
     public static void theRoadSlidesByWholeRepeats() {
