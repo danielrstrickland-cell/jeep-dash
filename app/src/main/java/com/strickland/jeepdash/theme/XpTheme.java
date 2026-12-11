@@ -417,7 +417,7 @@ public final class XpTheme implements Theme {
         c.drawRoundRect(Art.rect(x, y, x + w, y + h), 3, 3, p);
         java.lang.String s = label;
         android.graphics.Typeface tf = bold ? Art.BOLD : Art.SANS;
-        float size = Art.fit(s, 14, w - 20, tf);
+        float size = Art.fit(s, 14 * h / 32, w - 20, tf);
         Art.text(c, s, x + 12, Art.centre(y + h / 2, size, tf), size, pal.taskInk, tf, Paint.Align.LEFT);
         buttons.put(action, new RectF(x, y - 5, x + w, y + h + 5));
     }
@@ -521,7 +521,7 @@ public final class XpTheme implements Theme {
             button(c, "tab:viz", x + bw + 6, by, bw, bh, "Visualizer", "viz".equals(s.tab) ? pal.taskOn : pal.task, pal.taskEdge, false);
             button(c, "logs", x + 2 * (bw + 6), by, bw, bh, "Drive log", pal.task, pal.taskEdge, false);
             if (s.canEdit) button(c, "edit", x + 3 * (bw + 6), by, bw, bh, "Edit gauges", pal.task, pal.taskEdge, false);
-            if (mark) button(c, "mark", x + (n - 1) * (bw + 6), by, bw, bh, "Mark", pal.task, pal.taskEdge, false);
+            if (mark) button(c, "mark", x + (n - 1) * (bw + 6), by - 30, bw, bh + 30, "MARK", pal.doneFill, pal.doneEdge, true);
         }
 
         // a balloon above the tray when there is something to tell the driver (a learning alert when nothing else)

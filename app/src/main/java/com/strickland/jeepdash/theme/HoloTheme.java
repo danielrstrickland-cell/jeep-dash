@@ -748,7 +748,7 @@ public final class HoloTheme implements Theme {
             if (s.nextLook != null) x = button(c, "switch", x, cy, bs, s.nextLook.toUpperCase(Locale.US), false) - 10;
             x = button(c, "menu", x, cy, bs, "SETUP", false) - 10;
             x = button(c, "logs", x, cy, bs, "LOGS", false) - 10;
-            if (s.status == LinkService.Status.LIVE) x = button(c, "mark", x, cy, bs, "MARK", false) - 10;
+            if (s.status == LinkService.Status.LIVE) x = button(c, "mark", x, cy - bs * 1.0f, bs * 2, "MARK", true) - 10;
             if (s.canEdit) x = button(c, "edit", x, cy, bs, "EDIT", false) - 10;
         }
         String hint = st.canOpen ? "TAP TRUCK: SPIN   •   HOLD: OPEN HOOD" : "TAP TRUCK: SPIN";

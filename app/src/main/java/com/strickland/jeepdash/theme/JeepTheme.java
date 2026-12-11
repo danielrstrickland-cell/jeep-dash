@@ -195,7 +195,12 @@ public final class JeepTheme implements Theme {
 
     /** A pill button whose right edge is at {@code right}; returns its left edge. */
     private float pill(Canvas c, String action, float right, float top, String label, boolean swap, boolean strong) {
-        float h = 44, textSize = 18;
+        return pill(c, action, right, top, label, swap, strong, 44);
+    }
+
+    /** h = 44 is the normal strip button; the MARK button is drawn bigger so it is easy to hit while driving. */
+    private float pill(Canvas c, String action, float right, float top, String label, boolean swap, boolean strong, float h) {
+        float textSize = 18 * h / 44;
         Paint m = Art.paint();
         m.setTypeface(Art.COND);
         m.setLetterSpacing(0.06f);
@@ -248,7 +253,7 @@ public final class JeepTheme implements Theme {
             x = pill(c, "switch", x, top, s.nextLook == null ? "XP STYLE" : s.nextLook, true, false) - 10;
             x = pill(c, "menu", x, top, "SETUP", false, false) - 10;
             x = pill(c, "logs", x, top, "LOGS", false, false) - 10;
-            if (s.status == LinkService.Status.LIVE) x = pill(c, "mark", x, top, "MARK", false, false) - 10;
+            if (s.status == LinkService.Status.LIVE) x = pill(c, "mark", x, top - 44, "MARK", false, true, 88) - 10;
             if (s.canEdit) x = pill(c, "edit", x, top, "EDIT", false, false) - 10;
             if (s.music) pill(c, "music", x, top, "\u266A MUSIC", false, s.musicOpen);
         }

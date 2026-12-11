@@ -322,7 +322,12 @@ public final class RetroTheme implements Theme {
             if (s.nextLook != null) x = button(c, "switch", x, top, s.nextLook, false) - 8;
             x = button(c, "menu", x, top, "SETUP", false) - 8;
             x = button(c, "logs", x, top, "LOGS", false) - 8;
-            if (s.status == LinkService.Status.LIVE) x = button(c, "mark", x, top, "MARK", false) - 8;
+            if (s.status == LinkService.Status.LIVE) {     // double size, growing upward, so it is easy to hit while driving
+                float keep = bh;
+                bh = keep * 2;
+                x = button(c, "mark", x, top - keep, "MARK", true) - 8;
+                bh = keep;
+            }
             if (s.canEdit) x = button(c, "edit", x, top, "EDIT", false) - 8;
             if (s.music) button(c, "music", x, top, "\u266A MUSIC", s.musicOpen);
         }
