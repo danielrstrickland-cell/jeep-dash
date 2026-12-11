@@ -136,6 +136,11 @@ final class Backdrop {
         return new Material.Builder().payload(b, data.length).build(engine);
     }
 
+    /**
+     * A texture wearing a bitmap, with its smaller copies. The usage has to say GEN_MIPMAPPABLE: this Filament
+     * aborts the whole app in generateMipmaps without it (dash-166 died here on the first garage picture; the
+     * builder only adds it by itself in Google's own relaxed builds, not in the Maven one).
+     */
     private Texture texture(Bitmap b) {
         int levels = 1 + (int) Math.floor(Math.log(Math.max(b.getWidth(), b.getHeight())) / Math.log(2));
         Texture t = new Texture.Builder()
@@ -144,6 +149,7 @@ final class Backdrop {
                 .levels(levels)
                 .sampler(Texture.Sampler.SAMPLER_2D)
                 .format(Texture.InternalFormat.SRGB8_A8)
+                .usage(levels > 1 ? Texture.Usage.DEFAULT | Texture.Usage.GEN_MIPMAPPABLE : Texture.Usage.DEFAULT)
                 .build(engine);
         TextureHelper.setBitmap(engine, t, 0, b);
         if (levels > 1) t.generateMipmaps(engine);
@@ -163,8 +169,16 @@ final class Backdrop {
         } catch (IOException | OutOfMemoryError e) {
             b = null;
         }
-        t = b == null ? blank : texture(b);
-        if (b != null) b.recycle();
+        // anything Filament would abort on (it cannot be caught) shows the blank one instead
+        if (b != null && b.getConfig() != Bitmap.Config.ARGB_8888) b = b.copy(Bitmap.Config.ARGB_8888, false);
+        if (b != null && (b.getWidth() < 1 || b.getHeight() < 1 || b.getWidth() > 4096 || b.getHeight() > 4096)) b = null;
+        Trail.step("picture " + name + (b == null ? " missing" : " " + b.getWidth() + "x" + b.getHeight()));
+        try {
+            t = b == null ? blank : texture(b);
+        } catch (RuntimeException e) {
+            t = blank;
+        }
+        // not recycled here: Filament reads the pixels a moment later on its own thread, then lets go of them
         pictures.put(name, t);
         return t;
     }
@@ -224,7 +238,7 @@ final class Backdrop {
 
     /** The wall TV's picture (DriveArt.TV_W by TV_H). */
     void setTv(Bitmap b) {
-        if (tv == null || b == null) return;
+        if (tv == null || b == null || b.getConfig() != Bitmap.Config.ARGB_8888) return;
         Texture t = pictures.get(DriveArt.TV);
         if (t == null) {
             t = texture(b);
