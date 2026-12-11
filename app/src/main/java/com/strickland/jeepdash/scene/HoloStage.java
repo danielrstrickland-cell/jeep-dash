@@ -414,8 +414,9 @@ public final class HoloStage implements Stage {
         spin.step(dt);
         hood.step(dt);
         if (spin.settled(0.2, 1) && spin.target() >= 360) spin.shift(-360 * Math.floor(spin.target() / 360));
-        if (feed.motion.speedMps() > 1.5 && hood.target() > 0) hood.setTarget(0);      // driving off closes it
-        double speed = feed.motion.speedMps();
+        // the highway demo: the scene, the wheels and the lamps run as if rolling; the gauges keep the real readings
+        double speed = com.strickland.jeepdash.core.DriveScene.shown(feed.motion.speedMps(), drive && state.roadDemo);
+        if (speed > 1.5 && hood.target() > 0) hood.setTarget(0);      // driving off closes it
         if (drive) {
             world.step(dt, speed);
             int where = world.highway() ? com.strickland.jeepdash.core.DriveArt.HIGHWAY : com.strickland.jeepdash.core.DriveArt.GARAGE;
@@ -428,7 +429,7 @@ public final class HoloStage implements Stage {
             }
             state.highway = world.highway();
             state.sceneLight = light;
-            busy |= world.moving();
+            busy |= world.moving() || state.roadDemo && !world.highway();
         }
         wheel = (wheel + speed / com.strickland.jeepdash.core.TruckMotion.TIRE_RADIUS_M * dt) % (2 * Math.PI);
         lamps.step(dt, speed);

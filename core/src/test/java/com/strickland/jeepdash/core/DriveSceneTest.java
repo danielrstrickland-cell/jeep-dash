@@ -45,4 +45,22 @@ public final class DriveSceneTest {
         run(s, 5, 60);
         T.eq(DriveScene.LEVELS[DriveScene.LEVELS.length - 1], s.blur(), "never past the longest painted smear");
     }
+
+    public static void theWaitBeforeACutKeepsTheSceneAwake() {
+        DriveScene s = new DriveScene();
+        run(s, DriveScene.GO_S + DriveScene.FADE_S * 3, 10);
+        run(s, 1, 0);
+        T.ok(s.highway() && s.moving(), "stopped on the highway: still counting down to the garage");
+        run(s, DriveScene.STOP_S + DriveScene.FADE_S * 3, 0);
+        T.ok(!s.highway() && !s.moving(), "back in the garage and still");
+    }
+
+    public static void theDemoShowsTheHighwayWhileParked() {
+        T.eq(0.0, DriveScene.shown(0, false), "off: the real speed");
+        T.eq(DriveScene.DEMO_MPS, DriveScene.shown(0, true), "on and parked: 55 mph");
+        T.eq(40.0, DriveScene.shown(40, true), "on and driving faster: the real speed");
+        DriveScene s = new DriveScene();
+        run(s, 2, DriveScene.shown(0, true));
+        T.ok(s.highway() && s.blur() > 0, "the demo reaches the highway with the road streaking");
+    }
 }

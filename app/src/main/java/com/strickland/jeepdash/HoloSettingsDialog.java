@@ -30,7 +30,7 @@ final class HoloSettingsDialog {
     private HoloSettingsDialog() { }
 
     static final String MOTION = "truck_motion", LIGHT = "truck_ev", QUALITY = "holo_quality", EFFECTS = "holo_effects",
-            CALM = "holo_calm", DRIVE = "holo_trail", DASH_CAM = "holo_dashcam";
+            CALM = "holo_calm", DRIVE = "holo_trail", DASH_CAM = "holo_dashcam", ROAD_DEMO = "holo_road_demo";
     static final String[] SCENES = {"Projector room", "Drive: garage parked, highway moving"};
     static final String[] GAUGE_LOOKS = {"Cinematic", "Dash cam"};
 
@@ -117,6 +117,8 @@ final class HoloSettingsDialog {
         lookSpin.setAdapter(la);
         lookSpin.setSelection(prefs.getBoolean(DASH_CAM, false) ? 1 : 0);
         box.addView(lookSpin);
+        CheckBox demo = check(a, "Highway demo (show the highway while parked, as if at 55 mph)", prefs.getBoolean(ROAD_DEMO, false));
+        box.addView(demo);
 
         box.addView(text(a, "Quality mode", 13));
         Spinner quality = new Spinner(a);
@@ -154,6 +156,7 @@ final class HoloSettingsDialog {
                     .putBoolean(TabletHealth.PREF_PROTECT, heat.isChecked())
                     .putBoolean(DRIVE, sceneSpin.getSelectedItemPosition() == 1)
                     .putBoolean(DASH_CAM, lookSpin.getSelectedItemPosition() == 1)
+                    .putBoolean(ROAD_DEMO, demo.isChecked())
                     .apply();
             act.settingsChanged();
         };
@@ -174,7 +177,7 @@ final class HoloSettingsDialog {
         quality.setOnItemSelectedListener(picked);
         sceneSpin.setOnItemSelectedListener(picked);
         lookSpin.setOnItemSelectedListener(picked);
-        for (CheckBox c : new CheckBox[]{effects, calm, heat}) c.setOnCheckedChangeListener((b, on) -> save.run());
+        for (CheckBox c : new CheckBox[]{effects, calm, heat, demo}) c.setOnCheckedChangeListener((b, on) -> save.run());
         for (int i = 0; i < slots.size(); i++) {
             final String k = slotKinds.get(i);
             slots.get(i).setOnClickListener(v -> {

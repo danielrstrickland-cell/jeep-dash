@@ -20,6 +20,13 @@ public final class DriveScene {
     public static final double[] LEVELS = {0, 0.4, 1.2, 3.6};
     /** The road repeats over this many metres (every scenery strip's length divides it). */
     public static final double LOOP_M = 768;
+    /** The highway demo's pretend speed: 55 mph. */
+    public static final double DEMO_MPS = 55 * 0.44704;
+
+    /** The speed the scene shows: the real one, or at least the demo's while the highway demo is on. */
+    public static double shown(double speedMps, boolean demo) {
+        return demo ? Math.max(speedMps, DEMO_MPS) : speedMps;
+    }
 
     private boolean highway, target;
     private double since, fade = 1, travelled, speed;
@@ -71,6 +78,6 @@ public final class DriveScene {
         return Math.max(0, Math.min(1, (blurM - LEVELS[i]) / (LEVELS[i + 1] - LEVELS[i])));
     }
 
-    /** True while anything in the scene changes: a dip, or the road going by. */
-    public boolean moving() { return target != highway || fade < 1 || highway && speed > 0.02; }
+    /** True while anything in the scene changes or is about to: a dip, the road going by, the wait before a cut. */
+    public boolean moving() { return target != highway || fade < 1 || since > 0 || highway && speed > 0.02; }
 }

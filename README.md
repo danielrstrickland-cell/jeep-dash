@@ -82,7 +82,8 @@ while parked and rolls down a highway once you move, seen from the front corner.
 streak more the faster you go; a few seconds after stopping it cuts back to the garage. In the garage the
 readings are things in the room: the wall TV shows speed and rpm, a battery tender shows volts, a shop gauge shows
 coolant and a scan tool shows fuel trims. On the highway choose the gauge look: Cinematic (a clean strip along the
-bottom) or Dash cam (readings round the edge with a REC mark).
+bottom) or Dash cam (readings round the edge with a REC mark). Highway demo shows the highway while parked, with
+the road moving and the wheels turning as if at 55 mph; the gauges keep showing the real readings.
 
 **Quality mode (Setup > Look).** Ultra: 30 frames a second, sharpest picture, soft shadow under the truck,
 strongest glow. High (normal): 60 frames a second, dropping to 30 when nothing moves or changes. Power saver: 30

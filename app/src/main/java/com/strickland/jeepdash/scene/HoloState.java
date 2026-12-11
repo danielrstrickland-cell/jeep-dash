@@ -32,6 +32,8 @@ public final class HoloState {
     public float sceneLight = 1;
     /** The Drive scene's highway gauges look like a dash camera's (else like a film's titles). */
     public boolean dashCam;
+    /** In the Drive scene: show the highway as if rolling at DriveScene.DEMO_MPS even while parked (Holo settings). */
+    public boolean roadDemo;
     /** Hood, liftgate or neither can open on this model. */
     public boolean canOpen;
 }
