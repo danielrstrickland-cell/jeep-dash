@@ -756,7 +756,7 @@ public class LinkService extends Service {
     public void clearCodes(CodesListener l) { askCodes(new CodesJob(true, l)); }
 
     private void askCodes(CodesJob job) {
-        if (runner == null) {      // no dongle link right now
+        if (!(runner instanceof PollRunner || runner instanceof com.strickland.jeepdash.core.SilveradoRunner)) {   // no link, or the Cayenne (unchanged)
             answerCodes(job, null, job.clear ? SciCodes.Outcome.NOT_ANSWERING : null);
             return;
         }
