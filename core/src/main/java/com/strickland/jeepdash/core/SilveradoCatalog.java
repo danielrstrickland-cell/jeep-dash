@@ -61,6 +61,17 @@ public final class SilveradoCatalog {
                     : SilveradoProtocol.enhancedRead(pid);
         }
 
+        /**
+         * Decodes a mode 01 answer found flexibly (header and CRC optional, see {@link SilveradoProtocol#pidData});
+         * null for a GM extra or when the answer is not this value's.
+         */
+        public Double decodeLoose(byte[] reply) {
+            if (pid < 0 || mode != SilveradoProtocol.MODE_CURRENT_DATA) return null;
+            byte[] d = SilveradoProtocol.pidData(reply, pid);
+            if (d == null) return null;
+            return formula.apply(d[0] & 0xff, d.length > 1 ? d[1] & 0xff : 0);
+        }
+
         /** Decodes a whole reply frame for this value; null when it is not this value's or is not sound. */
         public Double decode(byte[] reply) {
             if (pid < 0 || reply == null) return null;

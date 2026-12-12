@@ -309,6 +309,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         feed.setValues(service.values());
         pushActiveParams();
         service.addListener(this);
+        if (Catalog.silverado()) TruckLinkDialog.offerIfNeeded(this, service);     // no truck link setting saved yet
     }
 
     @Override
@@ -1356,11 +1357,12 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case DashMenu.LOGS: showLogs(); break;
             case DashMenu.NORMAL: NormalDialog.show(this, gaugeUnits(), this::refreshNotice); break;
             case DashMenu.SCAN: if (service != null) ScanDialog.show(this, service); break;
+            case DashMenu.FIND_LINK: if (service != null) TruckLinkDialog.show(this, service); break;
             case DashMenu.SCAN_GM:
                 showMessage("Scan GM values", "This will look for the GM-only readings (transmission temperature, fuel level, "
                         + "gear, converter slip, knock retard) on your truck and show which ones answer.\n\n"
-                        + "It needs the dongle's J1850 setup from a GearWrench capture on the Silverado first, so it is not "
-                        + "available yet and nothing is sent to the truck. Until then those readings show \"--\".");
+                        + "It is not available yet and nothing is sent to the truck. Until then those readings show \"--\". "
+                        + "Run Diagnostics \u203a Find truck link first for the standard readings.");
                 break;
             case DashMenu.TESTS: startActivity(new Intent(this, EngineTestsActivity.class)); break;
             case DashMenu.LISTEN: startActivity(new Intent(this, ListenActivity.class)); break;

@@ -72,7 +72,7 @@ public class SplashActivity extends Activity implements ServiceConnection, LinkS
             showCrash(crash + DashApp.safeAfterCrash(this));
             return;
         }
-        if (Catalog.silverado()) {          // no dongle link to check yet (waiting for the capture): straight to the dash
+        if (Catalog.silverado()) {          // no boot check for the truck link (Find truck link sets it up): straight to the dash
             openDash();
             return;
         }

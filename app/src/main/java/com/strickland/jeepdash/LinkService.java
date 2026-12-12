@@ -29,7 +29,9 @@ import android.os.Looper;
 import android.os.SystemClock;
 
 import com.strickland.jeepdash.core.Catalog;
+import com.strickland.jeepdash.core.SilveradoProbe;
 import com.strickland.jeepdash.core.SilveradoProtocol;
+import com.strickland.jeepdash.core.SilveradoRunner;
 import com.strickland.jeepdash.core.Vehicle;
 import com.strickland.jeepdash.core.DongleSession;
 import com.strickland.jeepdash.core.DriveLogWriter;
@@ -754,7 +756,7 @@ public class LinkService extends Service {
     public void clearCodes(CodesListener l) { askCodes(new CodesJob(true, l)); }
 
     private void askCodes(CodesJob job) {
-        if (!(runner instanceof PollRunner)) {      // no dongle link right now, or not the Jeep
+        if (runner == null) {      // no dongle link right now
             answerCodes(job, null, job.clear ? SciCodes.Outcome.NOT_ANSWERING : null);
             return;
         }
@@ -784,6 +786,63 @@ public class LinkService extends Service {
             answerCodes(job, null, job.clear ? SciCodes.Outcome.FAILED : null);
             throw e;
         }
+    }
+
+    // ---------------- Silverado: Find truck link (see core SilveradoProbe) ----------------
+
+    private volatile boolean probeWanted, probeJustRan;
+    private volatile SilveradoProbe probe;
+    private volatile String probeLine = "";
+    private volatile Uri probeLog;
+
+    /** The saved dongle line setting, or null when Find truck link has not found one. */
+    SilveradoProtocol.Link savedLink() {
+        return SilveradoProtocol.Link.parse(getSharedPreferences("link", MODE_PRIVATE).getString(SilveradoProtocol.LINK_PREF, null));
+    }
+
+    /** Asks the link thread to run the probe on the next dongle connection (Silverado only). */
+    public boolean startProbe() {
+        if (!Catalog.silverado() || probeWanted) return false;
+        probeLine = "Connecting to the dongle";
+        probeLog = null;
+        probeWanted = true;
+        return true;
+    }
+
+    public void cancelProbe() {
+        SilveradoProbe p = probe;
+        if (p != null) p.cancel();
+        probeWanted = false;
+    }
+
+    /** True from the request until the probe has finished or been cancelled. */
+    public boolean probeRunning() { return probeWanted; }
+
+    /** "Trying setting 0x12 (A)... 14 of 118", then the result line when it is over. */
+    public String probeLine() { return probeLine; }
+
+    /** The saved log of the last probe, or null. */
+    public Uri probeLog() { return probeLog; }
+
+    private void runProbe(DongleSession s) {
+        setStatus(Status.SETTING_UP, "Finding the truck link");
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(new java.util.Date());
+        SilveradoProbe p = new SilveradoProbe(s::send, LinkService::now, stamp);
+        p.setProgress((line, done, total) -> probeLine = line);
+        probe = p;
+        SilveradoProbe.Outcome o;
+        try {
+            o = p.run();
+        } finally {
+            probe = null;
+            probeWanted = false;
+            probeJustRan = true;
+        }
+        if (o.end == SilveradoProbe.End.HIT)
+            getSharedPreferences("link", MODE_PRIVATE).edit().putString(SilveradoProtocol.LINK_PREF, o.link.toPref()).apply();
+        probeLog = DriveLogStore.saveText(this, "silverado-probe-" + stamp + ".txt", o.report());
+        probeLine = o.summary;
+        note("Find truck link: " + o.summary);
     }
 
     /** Everything said to the dongle lately and what came back, for sharing when something misbehaves. */
@@ -1123,7 +1182,7 @@ public class LinkService extends Service {
                     pause(500);
                     continue;
                 }
-                if (Catalog.silverado()) {      // the dongle's J1850 VPW setup is not known yet: do not try to connect
+                if (Catalog.silverado() && !probeWanted && savedLink() == null) {   // no line setting yet: only the probe may connect
                     setStatus(Status.SEARCHING, SilveradoProtocol.WAITING_STATUS);
                     pause(RETRY_MS);
                     continue;
@@ -1161,6 +1220,10 @@ public class LinkService extends Service {
                 failures = 0;
                 prefs.edit().putString("address", dev.getAddress()).putInt("mode", link.mode).apply();
                 if (runConnection(link, gen)) everLive = true;
+                if (Catalog.silverado() && (probeWanted || probeJustRan)) {      // the probe took the connection: just go round again
+                    probeJustRan = false;
+                    continue;
+                }
                 if (alive(gen) && !GATE.isPaused()) {
                     setStatus(Status.RECONNECTING, "Lost the dongle. Reconnecting.");
                     pause(RETRY_MS);
@@ -1427,9 +1490,19 @@ public class LinkService extends Service {
         reader.start();
 
         // the Porsche speaks a different language on a different line; which car this is was chosen in SETUP
-        // (the Silverado never gets here: workLoop waits for the dongle capture, see SilveradoProtocol.SETUP)
+        // (the Silverado needs its saved line setting from Find truck link, or the probe itself runs here)
         Poller r;
-        if (Catalog.porsche()) {
+        if (Catalog.silverado() && probeWanted) {
+            runProbe(s);
+            if (session == s) session = null;
+            s.close();
+            return true;
+        }
+        if (Catalog.silverado()) {
+            SilveradoProtocol.Link saved = savedLink();
+            if (saved == null) { if (session == s) session = null; s.close(); return false; }
+            r = new SilveradoRunner(s::send, values, LinkService::now, saved);
+        } else if (Catalog.porsche()) {
             r = new KwpRunner(s, values, LinkService::now);
         } else {
             PollRunner jeep = new PollRunner(s, new PollScheduler(OTHER_LINE_EVERY_MS), values, LinkService::now);
@@ -1445,6 +1518,7 @@ public class LinkService extends Service {
         try {
             while (alive(gen)) {
                 if (GATE.isPaused()) break;         // Jeep Tune wants the dongle: leave() below, then the socket closes
+                if (probeWanted && Catalog.silverado()) break;      // Find truck link wants the dongle
                 if (activeDirty) {
                     activeDirty = false;
                     r.setActive(active);

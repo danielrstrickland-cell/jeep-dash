@@ -86,6 +86,7 @@ public final class Protocols {
     public static boolean allowed(byte[] inner) {
         if (inner == null || inner.length < 2) return false;
         if (FIXED.contains(Hex.str(inner))) return true;
+        if (silveradoLineSetup(inner)) return true;
         if ((inner[0] & 0xff) != 0x61 || (inner[1] & 0xff) != 0x04 || inner.length < 7) return false;
         int n = ((inner[2] & 0xff) << 8) | (inner[3] & 0xff);
         if (inner.length != 4 + n + 1 || inner[inner.length - 1] != 0x01) return false;
@@ -106,6 +107,37 @@ public final class Protocols {
         if ((n != 2 && n != 3) || (inner[4] & 0xff) != 0xf4) return false;     // f4 <id> [<id>]
         for (int i = 5; i < 4 + n; i++) if ((inner[i] & 0xff) > LAST_F4_ID) return false;
         return true;
+    }
+
+    /**
+     * The Silverado link's own setup frames: {@code 60 05 xx 01} with xx from the probe's candidate list and the
+     * 10400 baud frame (see {@link SilveradoProbe}); {@code 60 06 00} is already in {@link #FIXED}.
+     */
+    static boolean silveradoLineSetup(byte[] inner) {
+        if (inner.length == 4 && inner[0] == 0x60 && inner[1] == 0x05 && inner[3] == 0x01)
+            return SilveradoProtocol.isCandidateCode(inner[2] & 0xff);
+        return Hex.str(inner).equals(SilveradoProtocol.BAUD_FRAME);
+    }
+
+    private static final java.util.Set<String> PROBE = new java.util.HashSet<>();
+    static {
+        PROBE.add(SilveradoProtocol.LEAVE_FRAME);
+        PROBE.add(SilveradoProtocol.BAUD_FRAME);
+        for (String c : SilveradoProtocol.INFO_FRAMES) PROBE.add(c);
+        for (int code : SilveradoProtocol.candidateCodes()) PROBE.add(SilveradoProtocol.lineFrame(code));
+        PROBE.add(Hex.str(SilveradoProtocol.wrap(SilveradoProtocol.currentData(0x00))));
+        PROBE.add(Hex.str(SilveradoProtocol.wrap(SilveradoProtocol.currentData(0x0c))));
+        PROBE.add(Hex.str(SilveradoProtocol.wrap(SilveradoProtocol.readCodes())));
+    }
+
+    /**
+     * What the "Find truck link" probe may send, exactly and nothing else: the six dongle information frames,
+     * {@code 60 06 00}, {@code 60 05 xx 01} for the candidate line codes only (never 01, 02, 07, 19), the one baud
+     * frame, and the VPW mode 01 PID 00, mode 01 PID 0c and mode 03 requests with their CRC. No {@code 60 01}
+     * pin/voltage commands, no mode 04, no mode 22.
+     */
+    public static boolean allowedProbe(byte[] inner) {
+        return inner != null && PROBE.contains(Hex.str(inner));
     }
 
     /**

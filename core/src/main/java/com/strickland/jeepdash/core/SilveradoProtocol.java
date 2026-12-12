@@ -6,8 +6,8 @@ import java.util.Locale;
 
 /**
  * The 2003 Silverado's engine computer speaks SAE J1850 VPW (10.4 kbit/s on the OBD-II connector, pin 2). This
- * class builds and checks the vehicle messages only; how the XTOOL dongle is put onto the VPW line is not known
- * yet and has to come from a capture of the GearWrench app on the truck ({@link #SETUP}, empty on purpose).
+ * class builds and checks the vehicle messages only; how the XTOOL dongle is put onto the VPW line is not known,
+ * so {@link SilveradoProbe} finds the line code read-only and it is saved ({@link #LINK_PREF}).
  *
  * Message layout (J1979 over VPW, three header bytes, data, one CRC byte):
  * <pre>
@@ -19,7 +19,7 @@ import java.util.Locale;
  * on the Jeep (docs/protocol-notes.md).
  *
  * The dongle's frame around a message is assumed to be the one the Jeep's generic line uses in the captures,
- * {@code 61 04 <length16> <message> 01}. That shape is an ASSUMPTION until the Silverado capture shows it.
+ * {@code 61 04 <length16> <message> 01}. That shape is an ASSUMPTION (the probe tests it: a hit proves it).
  */
 public final class SilveradoProtocol {
     private SilveradoProtocol() { }
@@ -41,14 +41,174 @@ public final class SilveradoProtocol {
      */
     public static final int ENHANCED_MODE = 0x22, ENHANCED_PID_BYTES = 2;
 
-    /** Fill from GearWrench capture on the Silverado: the dongle commands that put it on the J1850 VPW line. */
-    public static final String[] SETUP = {};
+    /**
+     * No GearWrench capture of the truck exists, so the dongle's J1850 VPW line code is found by {@link SilveradoProbe}
+     * and saved in this preference (as {@link Link#toPref}). The link starts only when it is saved.
+     */
+    public static final String LINK_PREF = "silverado_link";
 
-    /** What the link shows while {@link #SETUP} is empty. */
-    public static final String WAITING_STATUS = "Silverado link: waiting for the dongle capture";
+    /** The dongle's 10400 baud frame (as the Cayenne's line setup sends it), the second of the two ways the probe tries. */
+    public static final String BAUD_FRAME = "60 02 00 00 28 a0 00 08";
 
-    /** False until the owner's capture has filled {@link #SETUP}: the link code does not try to connect before. */
-    public static boolean linkReady() { return SETUP.length > 0; }
+    /** Dongle command that turns its keep-alive off (nothing else is ever sent to leave the line). */
+    public static final String LEAVE_FRAME = "60 06 00";
+
+    /** Dongle information replies the probe logs first (captured earlier, known safe). */
+    public static final String[] INFO_FRAMES = {"60 cb", "60 c8", "60 c1", "60 d3", "60 c0", "60 c9"};
+
+    /** What the link shows while no setting is saved. */
+    public static final String WAITING_STATUS = "Silverado link: run Diagnostics \u203a Find truck link";
+
+    /** False until the probe has found and saved a setting: the link code does not try to connect before. */
+    public static boolean linkReady(String savedPref) { return Link.parse(savedPref) != null; }
+
+    /**
+     * Line codes the probe may try, in order: 03, 04, 05, 06, 08..18, 1a..3f. 01 (K-line), 02 (K-line, 5 baud),
+     * 07 (CAN) and 19 (SCI) are known to be other lines and 00, 40 and up are not tried.
+     */
+    public static boolean isCandidateCode(int code) {
+        return code >= 0x03 && code <= 0x3f && code != 0x07 && code != 0x19;
+    }
+
+    public static List<Integer> candidateCodes() {
+        List<Integer> out = new ArrayList<>();
+        for (int c = 0; c <= 0x3f; c++) if (isCandidateCode(c)) out.add(c);
+        return out;
+    }
+
+    /** The dongle's line-select frame: 60 05 xx 01. */
+    public static String lineFrame(int code) { return String.format(Locale.US, "60 05 %02x 01", code); }
+
+    /** A saved setting: the line code and whether the baud frame follows it (variant B). */
+    public static final class Link {
+        public final int code;
+        public final boolean baud;
+
+        public Link(int code, boolean baud) {
+            if (!isCandidateCode(code)) throw new IllegalArgumentException("not a candidate line code: " + code);
+            this.code = code;
+            this.baud = baud;
+        }
+
+        public char variant() { return baud ? 'B' : 'A'; }
+
+        /** "12B": two hex digits and the variant. */
+        public String toPref() { return String.format(Locale.US, "%02x%c", code, variant()); }
+
+        /** Null for anything that is not a saved setting. */
+        public static Link parse(String pref) {
+            if (pref == null || pref.length() != 3) return null;
+            try {
+                int code = Integer.parseInt(pref.substring(0, 2), 16);
+                char v = Character.toUpperCase(pref.charAt(2));
+                if ((v != 'A' && v != 'B') || !isCandidateCode(code)) return null;
+                return new Link(code, v == 'B');
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+
+        /** The dongle frames that put it on the line, in order (before the first request). */
+        public List<String> setupFrames() {
+            List<String> f = new ArrayList<>();
+            f.add(LEAVE_FRAME);
+            f.add(lineFrame(code));
+            if (baud) f.add(BAUD_FRAME);
+            return f;
+        }
+
+        @Override public boolean equals(Object o) { return o instanceof Link && ((Link) o).code == code && ((Link) o).baud == baud; }
+        @Override public int hashCode() { return code * 2 + (baud ? 1 : 0); }
+        @Override public String toString() { return "0x" + String.format(Locale.US, "%02x", code) + " (" + variant() + ")"; }
+    }
+
+    /** Data bytes of a mode 01 PID by the standard (J1979); -1 where not listed here. */
+    public static int pidLength(int pid) {
+        if (pid == 0x03 || pid == 0x0c || pid == 0x10 || pid == 0x1f || pid == 0x21 || pid == 0x22 || pid == 0x23
+                || pid == 0x31 || pid == 0x32 || (pid >= 0x14 && pid <= 0x1b) || (pid >= 0x3c && pid <= 0x3f)
+                || pid == 0x42 || pid == 0x43 || pid == 0x44) return 2;
+        if (pid == 0x00 || pid == 0x20 || pid == 0x40 || pid == 0x41 || (pid >= 0x24 && pid <= 0x2b)
+                || (pid >= 0x34 && pid <= 0x3b)) return 4;
+        if (pid == 0x01 || pid == 0x02) return 4;
+        if ((pid >= 0x04 && pid <= 0x0b) || (pid >= 0x0d && pid <= 0x13) || (pid >= 0x1c && pid <= 0x1e)
+                || (pid >= 0x2c && pid <= 0x30) || pid == 0x33 || (pid >= 0x45 && pid <= 0x4e)) return 1;
+        return -1;
+    }
+
+    /**
+     * The data bytes of a mode 01 answer for this PID, found flexibly: the reply may or may not carry the
+     * {@code 48 6b 10} header and the CRC, so this looks for {@code 41 <pid>} and takes the PID's standard number of
+     * bytes after it (anything after those is the CRC or padding). Null when it is not there or is cut short.
+     */
+    public static byte[] pidData(byte[] reply, int pid) {
+        if (reply == null) return null;
+        int n = pidLength(pid);
+        for (int i = 0; i + 1 < reply.length; i++) {
+            if ((reply[i] & 0xff) != MODE_CURRENT_DATA + REPLY_OFFSET || (reply[i + 1] & 0xff) != pid) continue;
+            int from = i + 2;
+            int len = n;
+            if (len < 0) {                     // unknown PID: whatever is left, less a sound CRC
+                len = reply.length - from;
+                if (i == 3 && headerIs(reply, REPLY_HEADER) && crcOk(reply)) len--;
+            }
+            if (len <= 0 || reply.length - from < len) continue;
+            byte[] d = new byte[len];
+            System.arraycopy(reply, from, d, 0, len);
+            return d;
+        }
+        return null;
+    }
+
+    /** The PIDs a supported-PIDs bitmap lists: bit 31 of the four bytes is base + 1, bit 0 is base + 32. */
+    public static List<Integer> pidList(int base, byte[] bitmap) {
+        List<Integer> out = new ArrayList<>();
+        if (bitmap == null || bitmap.length < 4) return out;
+        for (int i = 0; i < 32; i++) if ((bitmap[i / 8] & (0x80 >> (i % 8))) != 0) out.add(base + i + 1);
+        return out;
+    }
+
+    /** "01 03 04 05 0c 0d" for the log. */
+    public static String pidListText(List<Integer> pids) {
+        StringBuilder sb = new StringBuilder();
+        for (int p : pids) sb.append(sb.length() == 0 ? "" : " ").append(String.format(Locale.US, "%02x", p));
+        return sb.length() == 0 ? "(none)" : sb.toString();
+    }
+
+    /**
+     * The stored codes from one mode 03 answer, found flexibly (header and CRC optional): the bytes after 43 as
+     * two-byte codes, 00 00 padding dropped. Null when there is no 43 answer; empty when there are no codes.
+     */
+    public static List<Integer> codesIn(byte[] reply) {
+        if (reply == null || reply.length == 0) return null;
+        int at = -1;
+        boolean header = headerIs(reply, REPLY_HEADER);
+        if (header && reply.length > 3 && (reply[3] & 0xff) == MODE_READ_CODES + REPLY_OFFSET) at = 4;
+        else if ((reply[0] & 0xff) == MODE_READ_CODES + REPLY_OFFSET) at = 1;
+        if (at < 0) return null;
+        int end = reply.length;
+        if (header && crcOk(reply)) end--;
+        else if ((end - at) % 2 != 0) end--;                    // an odd byte left over is a CRC
+        List<Integer> codes = new ArrayList<>();
+        for (int i = at; i + 1 < end; i += 2) {
+            int code = ((reply[i] & 0xff) << 8) | (reply[i + 1] & 0xff);
+            if (code != 0) codes.add(code);
+        }
+        return codes;
+    }
+
+    /** True when the answer is the positive reply to mode 04 (44, with or without header and CRC). */
+    public static boolean clearedIn(byte[] reply) {
+        if (reply == null || reply.length == 0) return false;
+        if (headerIs(reply, REPLY_HEADER)) return reply.length > 3 && (reply[3] & 0xff) == MODE_CLEAR_CODES + REPLY_OFFSET;
+        return (reply[0] & 0xff) == MODE_CLEAR_CODES + REPLY_OFFSET;
+    }
+
+    /** True when the answer is a refusal of the mode 04 (7f 04 ..). */
+    public static boolean refusedIn(byte[] reply) {
+        if (reply == null) return false;
+        for (int i = 0; i + 1 < reply.length; i++) if ((reply[i] & 0xff) == 0x7f && (reply[i + 1] & 0xff) == MODE_CLEAR_CODES) return true;
+        return false;
+    }
 
     /** SAE J1850 CRC-8 (poly 0x1D, init 0xFF, final XOR 0xFF) over data[0..len). */
     public static int crc(byte[] data, int len) {

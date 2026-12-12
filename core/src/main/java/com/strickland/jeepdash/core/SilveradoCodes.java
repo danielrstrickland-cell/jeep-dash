@@ -30,8 +30,8 @@ public final class SilveradoCodes {
 
     /** The list as the Codes screen shows it: one line per code, or a sentence when there is nothing to list. */
     public static String listing(List<Integer> codes) {
-        if (codes == null && !SilveradoProtocol.linkReady())
-            return SilveradoProtocol.WAITING_STATUS + ". The codes cannot be read until the dongle's setup is captured.";
+        if (codes == null)
+            return "The truck did not answer. Turn the key on. If no truck link is set up yet, run Diagnostics \u203a Find truck link first.";
         if (codes == null || codes.isEmpty()) return SciCodes.listing(codes);
         StringBuilder sb = new StringBuilder();
         for (int code : codes) {

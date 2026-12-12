@@ -320,13 +320,34 @@ Known (SAE J1850 VPW, J1979 over it):
   level 1155 are from forum posts, as are their scalings; gear, converter slip, knock retard and battery volts have no PID yet.
   All unconfirmed; the dash does not send them and `Protocols.allowed` does not list mode 22.
 
-Unknown, needs the GearWrench app captured on the truck (fill `SilveradoProtocol.SETUP`):
-- The dongle's line-select command for J1850 VPW (the `60 05 xx 01` byte; 02, 01, 19 and 07 are the K-line, SCI and CAN values
-  seen so far), its baud/timing commands, any keep-alive and reply-filter frames, and how it leaves the line.
+Unknown (no capture of the GearWrench app on the truck is possible, so the app finds it by trying, see "Find truck link" below):
+- The dongle's line-select command for J1850 VPW (the `60 05 xx 01` byte; 02, 01, 19 and 07 are the K-line, SCI, SCI and CAN values
+  seen so far), whether it wants the baud frame, any keep-alive and reply-filter frames, and how it leaves the line.
 - Whether the dongle wants the whole message with its CRC inside the `61 04 <len> ... 01` frame as the Jeep's generic line does (assumed
-  in `SilveradoProtocol.wrap`, nothing more), or adds the CRC itself, and what it returns for a mode 03 with several frames.
+  in `SilveradoProtocol.wrap`; a probe hit proves it), or adds the CRC itself, and what it returns for a mode 03 with several frames
+  (the runner reads one reply per request).
 - Whether this truck answers PID 42 (control module voltage) and which PIDs the supported-PID masks (00, 20, 40) list.
+- Whether the dongle's reply carries the `48 6b 10` header and CRC; the code takes either (`SilveradoProtocol.pidData`, `codesIn`:
+  find `41 <pid>` and take the PID's standard length of data bytes after it).
 
-Rules kept: `Protocols.allowed` takes only the mode 01 (one PID) and mode 03 VPW reads, each with a correct CRC; `allowedWrite` adds only
-the mode 04 clear, used from the Codes screen after confirmation with engine speed read as 0, as on the Jeep. Until the capture
-exists the link code does not connect for the Silverado.
+**Find truck link (`SilveradoProbe`, run from Diagnostics, Silverado only; Protocols.allowedProbe).** Needs the key on. Sends, with a
+timestamped TX/RX log (file `silverado-probe-<date>.txt` in Downloads/JeepDash, a RESULT summary line first):
+1. The dongle information requests `60 cb`, `60 c8`, `60 c1`, `60 d3`, `60 c0`, `60 c9` (logged only).
+2. For each line code xx in 03, 04, 05, 06, 08..18, 1a..3f (01, 02, 07, 19 are known other lines; 59 codes), two tries:
+   A: `60 06 00`, `60 05 xx 01`, request. B: `60 06 00`, `60 05 xx 01`, `60 02 00 00 28 a0 00 08` (10400 baud), request.
+   The request is `61 04 00 06 68 6a f1 01 00 17 01` (mode 01 PID 00), up to 1.5 s per try; `01 ff ff`, no reply or an error is a miss.
+3. A hit is any answer holding `41 00` and four bytes, with or without header and CRC. It is repeated twice more, then PID 0c and
+   mode 03 are read once, and the line code with its variant is saved in the `link` prefs as `silverado_link` (e.g. `12B`). The
+   supported PID bitmap is decoded into the log summary. `60 06 00` ends it. It stops on cancel or Bluetooth loss.
+Never sent: `60 01 ..` (pin/voltage), mode 04, mode 22, codes 01/02/07/19 or any other frame; `Protocols.allowedProbe` is an exact list
+and the probe refuses anything else (tests in `SilveradoProbeTest`).
+
+**Live link on a saved setting (`SilveradoRunner`).** `60 06 00`, `60 05 xx 01`, the baud frame if variant B, then the supported-PIDs
+request (and masks 20 and 40 when listed). An answer means the line is up; then the catalog's pollable PIDs the truck said it supports are
+polled with wrapped mode 01 requests. No keep-alive message is sent (VPW mode 01 needs none; add one only if the truck stops answering
+mid-drive). Two misses in a row three times over count as key off and the line is set up again every 4 s. Codes: mode 03 read (two-byte
+DTCs, P/C/B/U by the top two bits), and mode 04 clear only from the Codes screen after confirmation with engine speed read as 0.
+
+Rules kept: `Protocols.allowed` takes the mode 01 (one PID) and mode 03 VPW reads, each with a correct CRC, the `60 05 xx 01` candidate
+line frames and the one baud frame; `allowedWrite` adds only the mode 04 clear, as on the Jeep. Without a saved setting the link does not
+connect for the Silverado (status "Silverado link: run Diagnostics > Find truck link").
