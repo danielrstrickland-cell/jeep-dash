@@ -383,3 +383,11 @@ DTCs, P/C/B/U by the top two bits), and mode 04 clear only from the Codes screen
 Rules kept: `Protocols.allowed` takes the mode 01 (one PID) and mode 03 VPW reads, each with a correct CRC, the `60 05 xx 01` candidate
 line frames and the one baud frame; `allowedWrite` adds only the mode 04 clear, as on the Jeep. Without a saved setting the link does not
 connect for the Silverado (status "Silverado link: run Diagnostics > Find truck link").
+
+**GM mode 22 on the truck (scan of 2026-12-11 22:05).** Every two-byte read `6c 10 f1 22 hh ll crc` (1536 PIDs in
+1000-13ff, 1900-19ff, 2800-28ff) came back `6c f1 10 7f 22 hh ll 12` (sub-function not supported / invalid format), so the
+PCM hears the physical header but wants another format. GM's own tools add a "data rate" byte `01` (`22 hh ll 01`), and forum
+reports say many PIDs answer 7F 12 without it; since then the scan tries each header first with that byte, then without,
+and uses the first form that gets a `62` answer. Between replies the dongle also passed on broadcast Class 2 traffic, e.g.
+`88 83 10 0a <counter>` (a rising 16-bit counter from the PCM), `88 4b 10 11 <x>`, `88 25 29 07 00`, and `08 ff <node> 03`
+node-alive frames from 29, 40, 58, 60, 98, a0, a1; logged, not decoded yet.

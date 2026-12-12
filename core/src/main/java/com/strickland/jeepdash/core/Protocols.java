@@ -160,12 +160,16 @@ public final class Protocols {
     public static boolean allowedGmScan(byte[] inner) {
         if (inner == null) return false;
         if (GM_SCAN.contains(Hex.str(inner))) return true;
-        if (inner.length != 12 || inner[0] != 0x61 || inner[1] != 0x04 || inner[2] != 0x00 || inner[3] != 0x07
-                || inner[11] != 0x01 || inner[7] != 0x22) return false;
-        byte[] m = java.util.Arrays.copyOfRange(inner, 4, 11);
+        // 61 04 00 07 <hdr> 22 hh ll crc 01, or with GM's rate byte: 61 04 00 08 <hdr> 22 hh ll 01 crc 01
+        boolean rate = inner.length == 13 && inner[3] == 0x08;
+        if (!(inner.length == 12 && inner[3] == 0x07) && !rate) return false;
+        if (inner[0] != 0x61 || inner[1] != 0x04 || inner[2] != 0x00 || inner[inner.length - 1] != 0x01 || inner[7] != 0x22) return false;
+        int n = rate ? 8 : 7;
+        byte[] m = java.util.Arrays.copyOfRange(inner, 4, 4 + n);
+        if (rate && m[6] != 0x01) return false;
         boolean physical = (m[0] & 0xff) == 0x6c && (m[1] & 0xff) == 0x10 && (m[2] & 0xff) == 0xf1;
         boolean functional = (m[0] & 0xff) == 0x68 && (m[1] & 0xff) == 0x6a && (m[2] & 0xff) == 0xf1;
-        return (physical || functional) && (m[6] & 0xff) == SilveradoProtocol.crc(m, 6);
+        return (physical || functional) && (m[n - 1] & 0xff) == SilveradoProtocol.crc(m, n - 1);
     }
 
     private static final String BATTERY = SilveradoProtocol.BATTERY_FRAME;

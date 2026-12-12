@@ -43,6 +43,8 @@ public final class GmScan {
         public End end;
         /** The header used for the scan: PHYSICAL or FUNCTIONAL; null when it was cancelled before any was chosen. */
         public int[] header;
+        /** Whether the reads carry GM's trailing rate byte 01. */
+        public boolean rate;
         public final Map<Integer, byte[]> answered = new LinkedHashMap<>();
         public int refused, silent, odd, tried;
         public String summary = "", log = "", csv = "";
@@ -97,7 +99,13 @@ public final class GmScan {
     public void cancel() { cancelled = true; }
 
     /** The wrapped mode 22 read of one PID with a header. */
-    public static byte[] request(int[] header, int pid) { return SilveradoProtocol.wrap(SilveradoProtocol.enhancedRead(header, pid)); }
+    public static byte[] request(int[] header, int pid) { return request(header, pid, false); }
+
+    public static byte[] request(int[] header, int pid, boolean rate) {
+        return SilveradoProtocol.wrap(SilveradoProtocol.enhancedRead(header, pid, rate));
+    }
+
+    private boolean rate;
 
     /**
      * Understands one answer to a read of {@code pid}: {@code <hdr> 62 hh ll data.. crc} (header 6C F1 10 or 48 6B 10; the
@@ -149,11 +157,13 @@ public final class GmScan {
                 line("neither header got any reply to 1940 or 1155; scanning with " + headerText(header) + " anyway");
             }
             out.header = header;
+            out.rate = rate;
+            line("reads " + (rate ? "with" : "without") + " the rate byte 01");
             for (int i = 0; i < plan.size(); i++) {
                 int pid = plan.get(i);
                 out.tried = i + 1;
                 say(out, String.format(Locale.US, "Reading 0x%04x... %d of %d", pid, i + 1, plan.size()), i + 1, plan.size());
-                record(out, pid, parse(answer(tx(request(header, pid), true, READ_MS)), pid), true);
+                record(out, pid, parse(answer(tx(request(header, pid, rate), true, READ_MS)), pid), true);
             }
             out.end = End.DONE;
         } catch (Halt h) {
@@ -177,20 +187,32 @@ public final class GmScan {
         return out;
     }
 
-    /** The physical header first; if neither check PID gets any reply, the functional one. Null when neither does. */
+    /**
+     * Tries the check PIDs with the physical header, then the functional one, each first with GM's rate byte and then
+     * without. The first form that gets a real answer (62) wins; else the first that got any reply; null when none did.
+     */
     private int[] chooseHeader(Outcome out, int total) throws Halt, IOException {
+        int[] heardH = null;
+        boolean heardRate = false;
         for (int[] h : new int[][]{PHYSICAL, FUNCTIONAL}) {
-            say(out, "Checking header " + headerText(h), 0, total);
-            boolean heard = false;
-            for (int pid : CHECK_PIDS) {
-                Reply r = parse(answer(tx(request(h, pid), true, READ_MS)), pid);
-                if (r.kind != Kind.SILENT) heard = true;
-                record(out, pid, r, false);
+            for (boolean r : new boolean[]{true, false}) {
+                String form = headerText(h) + (r ? " + rate byte" : "");
+                say(out, "Checking " + form, 0, total);
+                boolean heard = false, answered = false;
+                for (int pid : CHECK_PIDS) {
+                    Reply rep = parse(answer(tx(request(h, pid, r), true, READ_MS)), pid);
+                    if (rep.kind != Kind.SILENT) heard = true;
+                    if (rep.kind == Kind.ANSWERED) answered = true;
+                    record(out, pid, rep, false);
+                }
+                line(form + (answered ? ": answered, using it" : heard ? ": got a reply" : ": no reply to 1940 or 1155"));
+                if (answered) { rate = r; return h; }
+                if (heard && heardH == null) { heardH = h; heardRate = r; }
             }
-            line("header " + headerText(h) + (heard ? ": got a reply, using it" : ": no reply to 1940 or 1155"));
-            if (heard) return h;
         }
-        return null;
+        rate = heardRate;
+        if (heardH != null) line("no form got a real answer; using " + headerText(heardH) + (heardRate ? " + rate byte" : ""));
+        return heardH;
     }
 
     private void record(Outcome out, int pid, Reply r, boolean count) {

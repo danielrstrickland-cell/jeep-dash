@@ -264,14 +264,23 @@ public final class SilveradoProtocol {
     public static final int[] PHYSICAL_HEADER = {0x6c, 0x10, 0xf1};
 
     /** A GM enhanced read with the given three-byte header (physical 6C 10 F1 or functional 68 6A F1) and its CRC. */
-    public static byte[] enhancedRead(int[] header, int pid) {
+    public static byte[] enhancedRead(int[] header, int pid) { return enhancedRead(header, pid, false); }
+
+    /**
+     * The same, optionally with GM's trailing "data rate" byte 01 ({@code 22 hh ll 01}). The truck refused every
+     * two-byte request with 7F 22 .. 12 (wrong format) in the 2026-12-11 scan; GM's own tools send the rate byte
+     * (gmtnation "VPW bus scantool accessible vehicle data" thread), so the scan tries it first.
+     */
+    public static byte[] enhancedRead(int[] header, int pid, boolean rate) {
         if (pid < 0 || pid > 0xffff) throw new IllegalArgumentException("not a two-byte PID: " + pid);
-        byte[] m = new byte[7];
+        int n = rate ? 8 : 7;
+        byte[] m = new byte[n];
         for (int i = 0; i < 3; i++) m[i] = (byte) header[i];
         m[3] = (byte) ENHANCED_MODE;
         m[4] = (byte) (pid >> 8);
         m[5] = (byte) pid;
-        m[6] = (byte) crc(m, 6);
+        if (rate) m[6] = 0x01;
+        m[n - 1] = (byte) crc(m, n - 1);
         return m;
     }
 
