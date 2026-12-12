@@ -9,7 +9,8 @@ package com.strickland.jeepdash.core;
 public final class WarmIdle {
     static final double STOPPED_MPH = 0.5;                 // the speed reading is 0
     static final double IDLE_MIN_RPM = 450, IDLE_MAX_RPM = 1200;
-    static final double JEEP_WARM_F = 180, PORSCHE_WARM_F = 176;      // the Porsche's is 80 °C
+    static final double JEEP_WARM_F = 180, PORSCHE_WARM_F = 176,      // the Porsche's is 80 °C
+            SILVERADO_WARM_F = 185;                        // the 4.3's thermostat opens at 195 °F
     static final long STEADY_MS = 10_000;
     static final double MOVING_MPH = 10;
     static final long SETTLED_MS = 300_000;
@@ -23,7 +24,11 @@ public final class WarmIdle {
     private long lastMs = NEVER, idleSince = NEVER, warmSince = NEVER, idleRpmMs = NEVER;
     private boolean stoppedWarm, moving;
 
-    public WarmIdle(boolean porsche) { warmF = porsche ? PORSCHE_WARM_F : JEEP_WARM_F; }
+    public WarmIdle(boolean porsche) { this(porsche ? Vehicle.PORSCHE : Vehicle.JEEP); }
+
+    public WarmIdle(Vehicle v) {
+        warmF = v == Vehicle.PORSCHE ? PORSCHE_WARM_F : v == Vehicle.SILVERADO ? SILVERADO_WARM_F : JEEP_WARM_F;
+    }
 
     /** The latest readings (null when missing). */
     public synchronized void update(Double mph, Double rpm, Double coolantF, long nowMs) {

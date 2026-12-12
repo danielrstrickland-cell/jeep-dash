@@ -26,6 +26,9 @@ public final class TabletWatch {
     /** True when the watch runs: on the Jeep, whatever the dash shows. */
     public static boolean wanted(boolean porsche) { return !porsche; }
 
+    /** The Jeep's only: not on the Cayenne's head unit and not on the Silverado's phone. */
+    public static boolean wanted(Vehicle v) { return v == Vehicle.JEEP; }
+
     public synchronized void battery(double tempC, int pct, boolean charging, long nowMs) {
         this.tempC = tempC;
         this.pct = pct;

@@ -21,11 +21,20 @@ public final class HoloFace {
 
     public static boolean isHolo(String look) { return "holo".equals(look); }
 
-    public static float minSize(String look) { return isHolo(look) ? MIN_SIZE : Layout.MIN_SIZE; }
+    public static float minSize(String look) {
+        return isHolo(look) ? MIN_SIZE : SilveradoFace.isSilveradoLook(look) ? SilveradoFace.MIN_SIZE : Layout.MIN_SIZE;
+    }
 
     /** The looks a car offers, in the order the switch button steps through them. Holo (and its 3D truck) is the Jeep's. */
-    public static String[] looks(boolean porsche) {
-        return porsche ? new String[]{"p_retro", "p_gt", "p_watch"} : new String[]{"xp", "jeep", "retro", "holo"};
+    public static String[] looks(boolean porsche) { return looks(porsche ? Vehicle.PORSCHE : Vehicle.JEEP); }
+
+    /** The Silverado's: the plain Grid and List readouts first, then XP and 80s digital. No 3D, Holo or trail. */
+    public static String[] looks(Vehicle v) {
+        switch (v) {
+            case PORSCHE: return new String[]{"p_retro", "p_gt", "p_watch"};
+            case SILVERADO: return new String[]{"s_grid", "s_list", "xp", "retro"};
+            default: return new String[]{"xp", "jeep", "retro", "holo"};
+        }
     }
 
     // ---------------- styles ----------------

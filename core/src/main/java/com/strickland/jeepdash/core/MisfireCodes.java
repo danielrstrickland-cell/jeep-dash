@@ -19,10 +19,16 @@ public final class MisfireCodes {
 
     /** The first misfire code in the list as a label (e.g. "P0303"), or null when there is none. */
     public static String first(List<Integer> codes, boolean porsche) {
+        return first(codes, porsche ? Vehicle.PORSCHE : Vehicle.JEEP);
+    }
+
+    /** The Cayenne's and the Silverado's codes are plain P numbers (two bytes), the Jeep's are Chrysler numbers. */
+    public static String first(List<Integer> codes, Vehicle v) {
         if (codes == null) return null;
+        boolean p = v != Vehicle.JEEP;
         for (int c : codes) {
-            if (porsche ? isPorscheMisfire(c) : isJeepMisfire(c))
-                return porsche ? KwpCodes.label(c) : SciCodes.describe(c).pcode;
+            if (p ? isPorscheMisfire(c) : isJeepMisfire(c))
+                return p ? KwpCodes.label(c) : SciCodes.describe(c).pcode;
         }
         return null;
     }

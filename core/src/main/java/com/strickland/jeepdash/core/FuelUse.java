@@ -45,6 +45,8 @@ public final class FuelUse {
             Arrays.asList("mpg", "mpg_avg", "fuel_used", "fuel_gph"));
     private static final List<String> PORSCHE_INPUTS = Collections.unmodifiableList(
             Arrays.asList("maf", "lambda_r", "lambda_l", "speed"));
+    private static final List<String> SILVERADO_INPUTS = Collections.unmodifiableList(
+            Arrays.asList("maf", "speed"));
     private static final List<String> JEEP_INPUTS = Collections.unmodifiableList(
             Arrays.asList("inj_ms", "rpm", "speed"));
     private static final long NEVER = Long.MIN_VALUE / 2;          // halved so "now - NEVER" cannot overflow
@@ -62,6 +64,10 @@ public final class FuelUse {
     /** What the values worked out here are made from, on each car. */
     public static List<String> inputs(boolean porsche) { return porsche ? PORSCHE_INPUTS : JEEP_INPUTS; }
 
+    public static List<String> inputs(Vehicle v) {
+        return v == Vehicle.SILVERADO ? SILVERADO_INPUTS : inputs(v == Vehicle.PORSCHE);
+    }
+
     /** True when the inputs have to be read: a fuel gauge is on screen, or a fill-up period is being counted. */
     public static boolean needsInputs(Collection<String> shownIds, boolean fillStarted) {
         if (fillStarted) return true;
@@ -75,8 +81,13 @@ public final class FuelUse {
      */
     public static Set<String> withInputs(Set<String> requested, Collection<String> dashShown, boolean porsche,
                                          boolean fillStarted) {
+        return withInputs(requested, dashShown, porsche ? Vehicle.PORSCHE : Vehicle.JEEP, fillStarted);
+    }
+
+    public static Set<String> withInputs(Set<String> requested, Collection<String> dashShown, Vehicle v,
+                                         boolean fillStarted) {
         Set<String> out = new LinkedHashSet<>(requested);
-        if (needsInputs(out, fillStarted) || needsInputs(dashShown, false)) out.addAll(inputs(porsche));
+        if (needsInputs(out, fillStarted) || needsInputs(dashShown, false)) out.addAll(inputs(v));
         return out;
     }
 
@@ -100,6 +111,17 @@ public final class FuelUse {
             double lambda = r && l ? (lambdaR + lambdaL) / 2 : r ? lambdaR : l ? lambdaL : 1.0;
             lb = Math.max(0, mafLbH) / (AIR_PER_FUEL * lambda);
         }
+        sample(lb, mph, nowMs);
+    }
+
+    static final double G_PER_LB = 453.59237;
+
+    /**
+     * The Silverado: fuel lb/h = air flow (MAF, g/s) x 3600 / 453.6 / 14.7, petrol burnt exactly (lambda 1.0, as
+     * the closed-loop truck holds it); the same pounds-per-gallon as the Cayenne's path turns it into gallons.
+     */
+    public synchronized void silverado(Double mafGs, Double mph, long nowMs) {
+        Double lb = mafGs == null ? null : Math.max(0, mafGs) * 3600 / G_PER_LB / AIR_PER_FUEL;
         sample(lb, mph, nowMs);
     }
 

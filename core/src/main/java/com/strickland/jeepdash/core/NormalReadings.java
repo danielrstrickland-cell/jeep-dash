@@ -98,11 +98,29 @@ public final class NormalReadings {
             atIdle("load", "Idle engine load", "%", 5, 0),
             COOLANT));
 
+    /** The Silverado's J1979 readings (the O2 sensor is read as its share of time rich, like the Jeep's). */
+    private static final List<Watch> SILVERADO = Collections.unmodifiableList(Arrays.asList(
+            atIdle("rpm", "Idle speed", "rpm", 50, 0),
+            atIdle("map", "Idle manifold pressure", "psi", 0.5, 1),
+            atIdle("maf", "Idle air flow", "g/s", 0.5, 1),
+            atIdle("stft_b1", "Idle short-term fuel trim B1", "%", 3, 1),
+            atIdle("ltft_b1", "Idle long-term fuel trim B1", "%", 3, 1),
+            atIdle("stft_b2", "Idle short-term fuel trim B2", "%", 3, 1),
+            atIdle("ltft_b2", "Idle long-term fuel trim B2", "%", 3, 1),
+            atIdle("load", "Idle engine load", "%", 5, 0),
+            atIdle("batt_v", "Idle battery voltage", "V", 0.3, 1),
+            new Watch("o2_rich", "o2_b1s1", "Idle front O2 time rich (bank 1)", "%", 15, 0, Kind.RICH_SHARE),
+            COOLANT));
+
     /** What is watched on each car, in the order the menu lists it. */
     public static List<Watch> watched(boolean porsche) { return porsche ? PORSCHE : JEEP; }
 
+    public static List<Watch> watched(Vehicle v) { return v == Vehicle.SILVERADO ? SILVERADO : watched(v == Vehicle.PORSCHE); }
+
     /** Each car's memory is kept under its own name. */
     public static String storeKey(boolean porsche) { return porsche ? "normal_readings_p" : "normal_readings"; }
+
+    public static String storeKey(Vehicle v) { return v.key("normal_readings"); }
 
     /**
      * What to read: the given list plus engine speed; road speed and coolant as well while the engine speed is
@@ -110,6 +128,10 @@ public final class NormalReadings {
      * gauges are not slowed on the move. Adds nothing when nothing is being read. The given set is not changed.
      */
     public static Set<String> withInputs(Set<String> ids, boolean porsche, boolean nearIdle, boolean stoppedWarm) {
+        return withInputs(ids, porsche ? Vehicle.PORSCHE : Vehicle.JEEP, nearIdle, stoppedWarm);
+    }
+
+    public static Set<String> withInputs(Set<String> ids, Vehicle v, boolean nearIdle, boolean stoppedWarm) {
         Set<String> out = new LinkedHashSet<>(ids);
         if (ids.isEmpty()) return out;
         out.add("rpm");
@@ -117,7 +139,7 @@ public final class NormalReadings {
             out.add("speed");
             out.add("coolant");
         }
-        if (stoppedWarm) for (Watch w : watched(porsche)) if (w.kind != Kind.DRIVING) out.add(w.source);
+        if (stoppedWarm) for (Watch w : watched(v)) if (w.kind != Kind.DRIVING) out.add(w.source);
         return out;
     }
 
@@ -139,7 +161,7 @@ public final class NormalReadings {
         Normal(double median, double spread, long afterWall) { this.median = median; this.spread = spread; this.afterWall = afterWall; }
     }
 
-    private final boolean porsche;
+    private final Vehicle vehicle;
     private final List<Watch> watches;
     private WarmIdle idle;
     private long firstWall = NEVER;
@@ -155,13 +177,17 @@ public final class NormalReadings {
     private final Set<String> dismissed = new HashSet<>();
     private boolean unsaved;
 
-    public NormalReadings(boolean porsche) {
-        this.porsche = porsche;
-        watches = watched(porsche);
-        idle = new WarmIdle(porsche);
+    public NormalReadings(boolean porsche) { this(porsche ? Vehicle.PORSCHE : Vehicle.JEEP); }
+
+    public NormalReadings(Vehicle vehicle) {
+        this.vehicle = vehicle;
+        watches = watched(vehicle);
+        idle = new WarmIdle(vehicle);
     }
 
-    public boolean porsche() { return porsche; }
+    public boolean porsche() { return vehicle == Vehicle.PORSCHE; }
+
+    public Vehicle vehicle() { return vehicle; }
 
     /**
      * The drive that started at startedMs on the link's clock (see LinkService): a different one finishes the
@@ -175,7 +201,7 @@ public final class NormalReadings {
         samples.clear();
         lastTaken.clear();
         lastIdleMs = NEVER;
-        idle = new WarmIdle(porsche);
+        idle = new WarmIdle(vehicle);
         dismissed.clear();
         if (!learned && firstWall != NEVER && wallMs - firstWall >= LEARN_DAYS * DAY_MS && countingDrives(false) >= LEARN_DRIVES)
             learned = true;
@@ -427,7 +453,7 @@ public final class NormalReadings {
     /** The memory as text, the drive under way included (saved as a finished drive). */
     public synchronized String save() {
         summarise();
-        StringBuilder sb = new StringBuilder(HEADER).append(porsche ? "porsche" : "jeep").append('\n');
+        StringBuilder sb = new StringBuilder(HEADER).append(vehicle.id).append('\n');
         sb.append("learned ").append(learned).append('\n');
         if (firstWall != NEVER) sb.append("first ").append(firstWall).append('\n');
         for (Map.Entry<String, Normal> e : normals.entrySet())
@@ -446,8 +472,12 @@ public final class NormalReadings {
 
     /** The memory saved for this car; empty (learning from the start) when there is none or it is another car's. */
     public static NormalReadings restore(String text, boolean porsche) {
-        NormalReadings n = new NormalReadings(porsche);
-        if (text == null || !text.startsWith(HEADER + (porsche ? "porsche" : "jeep") + "\n")) return n;
+        return restore(text, porsche ? Vehicle.PORSCHE : Vehicle.JEEP);
+    }
+
+    public static NormalReadings restore(String text, Vehicle vehicle) {
+        NormalReadings n = new NormalReadings(vehicle);
+        if (text == null || !text.startsWith(HEADER + vehicle.id + "\n")) return n;
         Set<String> known = new HashSet<>();
         for (Watch w : n.watches) known.add(w.id);
         try {
@@ -474,7 +504,7 @@ public final class NormalReadings {
                 }
             }
         } catch (RuntimeException e) {
-            return new NormalReadings(porsche);               // unreadable: start again rather than half-load it
+            return new NormalReadings(vehicle);               // unreadable: start again rather than half-load it
         }
         return n;
     }

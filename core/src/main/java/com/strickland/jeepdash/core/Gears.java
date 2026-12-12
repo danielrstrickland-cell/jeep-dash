@@ -54,6 +54,14 @@ public final class Gears {
         return new Gears(new double[]{4.15, 2.37, 1.56, 1.16, 0.86, 0.69}, 0.69 * 3.70 * RPM_PER_MPH / 28.7);
     }
 
+    /**
+     * The Silverado's four-speed 4L60E (3.06, 1.63, 1.00, 0.70) with a 3.42 axle on 245/75R16 tyres (about 30.5 inches);
+     * the real top-gear figure is learned from steady highway driving, as on the Jeep.
+     */
+    public static Gears silverado() {
+        return new Gears(new double[]{3.06, 1.63, 1.00, 0.70}, 0.70 * 3.42 * RPM_PER_MPH / 30.5);
+    }
+
     public int count() { return ratios.length; }
 
     public double ratio(int gear) { return ratios[gear - 1]; }

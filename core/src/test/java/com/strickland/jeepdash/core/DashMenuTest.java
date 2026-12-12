@@ -127,7 +127,7 @@ public class DashMenuTest {
 
     public static void thePorscheHasTheVisualizerButNoFastRefresh() {
         DashMenu.State s = jeepXp();
-        s.porsche = true;
+        s.vehicle = Vehicle.PORSCHE;
         s.look = "p_gt";
         s.fastAvailable = false;
         List<DashMenu.Group> m = DashMenu.build(s);
@@ -139,7 +139,7 @@ public class DashMenuTest {
     public static void theLosslessPlayerIsInTheMusicMenuOnTheJeepOnly() {
         T.eq("Music", groupOf(DashMenu.build(jeepXp()), DashMenu.PLAYER), "the player sits with the music entries");
         DashMenu.State p = jeepXp();
-        p.porsche = true;
+        p.vehicle = Vehicle.PORSCHE;
         T.ok(find(DashMenu.build(p), DashMenu.PLAYER) == null, "and is not on the Porsche");
     }
 
@@ -157,7 +157,7 @@ public class DashMenuTest {
         T.eq("Normal readings (learning: drive 3 of 5, day 4 of 7)", find(gs, DashMenu.NORMAL).label, "progress beside it");
         s.normalProgress = null;
         T.eq("Normal readings", find(DashMenu.build(s), DashMenu.NORMAL).label, "learned");
-        s.porsche = true;
+        s.vehicle = Vehicle.PORSCHE;
         s.linked = false;
         T.ok(find(DashMenu.build(s), DashMenu.NORMAL) != null, "both cars, link or not");
     }
@@ -174,7 +174,7 @@ public class DashMenuTest {
         T.eq(null, find(DashMenu.build(s), DashMenu.SCAN), "not without the link");
         T.eq(null, find(DashMenu.build(s), DashMenu.TESTS), "engine tests need the link too");
         s.linked = true;
-        s.porsche = true;
+        s.vehicle = Vehicle.PORSCHE;
         T.eq(null, find(DashMenu.build(s), DashMenu.SCAN), "not on the Porsche");
         T.eq(null, find(DashMenu.build(s), DashMenu.TESTS), "engine tests are Jeep-only");
     }

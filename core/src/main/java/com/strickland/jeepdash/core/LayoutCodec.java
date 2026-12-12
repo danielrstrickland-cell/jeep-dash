@@ -74,6 +74,10 @@ public final class LayoutCodec {
         Layout l = new Layout(w, h, HoloFace.minSize(look));
         if (HoloFace.isHolo(look)) {
             holo(l, sx, sy);
+        } else if (SilveradoFace.GRID.equals(look)) {
+            SilveradoFace.grid(l, w, h);               // laid out on the real screen, not scaled from 1280 x 800
+        } else if (SilveradoFace.LIST.equals(look)) {
+            SilveradoFace.list(l, w, h);
         } else if ("retro".equals(look)) {
             // the Jeep in 1980s digital: tachometer band across the top, big speed in the middle, bars either side
             put(l, sx, sy, "g1", "rpm", GaugeType.DIAL, 40, 20, 1200, 296);
@@ -132,6 +136,7 @@ public final class LayoutCodec {
             for (int i = 0; i < bottom.length; i++)
                 put(l, sx, sy, "g" + (3 + i), bottom[i], GaugeType.BAR, 16 + i * (colW + 16), 452, colW, 290);
         }
+        if (Catalog.silverado()) for (GaugeSpec g : l.gauges) if ("map_kpa".equals(g.paramId)) g.paramId = "map";   // psi, the truck's own
         return l;
     }
 

@@ -59,8 +59,13 @@ public final class TimingPulled {
      * Porsche. The given set is not changed.
      */
     public static Set<String> withInputs(Set<String> ids, Collection<String> dashShown, boolean porsche) {
+        return withInputs(ids, dashShown, porsche ? Vehicle.PORSCHE : Vehicle.JEEP);
+    }
+
+    /** Jeep line only: never on the Porsche or the Silverado. */
+    public static Set<String> withInputs(Set<String> ids, Collection<String> dashShown, Vehicle v) {
         Set<String> out = new LinkedHashSet<>(ids);
-        if (!porsche && (needsInputs(ids) || needsInputs(dashShown))) out.addAll(INPUTS);
+        if (v == Vehicle.JEEP && (needsInputs(ids) || needsInputs(dashShown))) out.addAll(INPUTS);
         return out;
     }
 

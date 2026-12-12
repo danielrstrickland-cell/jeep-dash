@@ -129,7 +129,7 @@ public final class HoloFaceTest {
         T.eq(Arrays.asList("p_retro", "p_gt", "p_watch"), Arrays.asList(HoloFace.looks(true)), "the Porsche: 80s, GT and the watch");
         T.eq(Arrays.asList("xp", "jeep", "retro", "holo"), Arrays.asList(HoloFace.looks(false)), "Jeep looks");
         DashMenu.State s = new DashMenu.State();
-        s.porsche = true;
+        s.vehicle = Vehicle.PORSCHE;
         s.look = "p_gt";
         T.eq(null, entry(s, DashMenu.TRUCK), "no truck entries on the Porsche");
         T.eq(null, entry(s, DashMenu.QUALITY), "no quality entry on the Porsche");

@@ -111,20 +111,31 @@ public final class Catalog {
             new java.util.HashSet<>(java.util.Arrays.asList("roll", "pitch", "normal", "tablet_temp", "tablet_batt",
                     "tablet_heat", "tablet_ma")));
 
-    // Which car the app is set up for. Chosen once in SETUP and applied when the app starts, so every screen
+    // Which vehicle the app is set up for. Chosen once in SETUP and applied when the app starts, so every screen
     // and the link service agree; the Jeep is the default.
-    private static volatile boolean porsche;
+    private static volatile Vehicle vehicle = Vehicle.JEEP;
 
-    public static void useVehicle(String id) { porsche = "porsche".equals(id); }
+    public static void useVehicle(String id) { vehicle = Vehicle.of(id); }
 
-    public static boolean porsche() { return porsche; }
+    public static Vehicle vehicle() { return vehicle; }
+
+    /** True for the Cayenne only (its KWP line, oil countdown and watches). */
+    public static boolean porsche() { return vehicle == Vehicle.PORSCHE; }
+
+    /** True for the Silverado only (J1979 / J1850 VPW readings, GM extras). */
+    public static boolean silverado() { return vehicle == Vehicle.SILVERADO; }
 
     public static List<Param> all() {
-        if (porsche) return PorscheCatalog.all();
+        if (vehicle == Vehicle.PORSCHE) return PorscheCatalog.all();
+        if (vehicle == Vehicle.SILVERADO) return SilveradoCatalog.all();
         return Collections.unmodifiableList(new ArrayList<>(BY_ID.values()));
     }
 
-    public static Param byId(String id) { return porsche ? PorscheCatalog.byId(id) : BY_ID.get(id); }
+    public static Param byId(String id) {
+        if (vehicle == Vehicle.PORSCHE) return PorscheCatalog.byId(id);
+        if (vehicle == Vehicle.SILVERADO) return SilveradoCatalog.byId(id);
+        return BY_ID.get(id);
+    }
 
     /** A Jeep value whichever vehicle is selected (the Jeep's own runner uses it). */
     public static Param jeep(String id) { return BY_ID.get(id); }

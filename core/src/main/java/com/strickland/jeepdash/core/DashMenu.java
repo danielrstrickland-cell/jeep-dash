@@ -20,14 +20,14 @@ public final class DashMenu {
             SWITCH_LOOK = "switch_look", XP_SCHEME = "xp_scheme", XP_MODE = "xp_mode", JEEP_BACKLIGHT = "jeep_backlight",
             MUSIC_BUTTON = "music_button", VOLUME = "volume", VISUALIZER = "visualizer", SOUND = "sound", PLAYER = "player",
             FUEL = "fuel",
-            CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan", TESTS = "tests",
+            CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan", SCAN_GM = "scan_gm", TESTS = "tests",
             AUTO_START = "auto_start", UPDATE = "update", LISTEN = "listen", PROBE = "probe", TUNE_LOG = "tune_log",
             TRUCK = "truck", ADD_TRUCK = "add_truck", QUALITY = "quality", FPS = "fps", PROFILE = "profile", GFX_TOGGLES = "gfx_toggles", GFX_SCALE = "gfx_scale", RES = "res", MODEL_DETAIL = "model_detail", EFFECTS = "effects", CALM = "calm",
             HEAT = "heat", CRASH = "crash";
 
     /** What the menu needs to know, filled in by the dash each time it opens. */
     public static final class State {
-        public boolean porsche;
+        public Vehicle vehicle = Vehicle.JEEP;
         public String serviceLine;             // the Cayenne's oil-change countdown; null on the Jeep
         public String look = "xp";
         public String nextLook;
@@ -70,14 +70,14 @@ public final class DashMenu {
         List<Group> out = new ArrayList<>();
 
         List<Entry> car = new ArrayList<>();
-        car.add(new Entry(VEHICLE, "Vehicle: " + (s.porsche ? "Porsche Cayenne" : "Jeep Grand Cherokee")));
-        if (s.linked && s.fastAvailable) car.add(new Entry(FAST, fastLabel(s.fast)));
-        if (s.linked && s.stallAvailable) car.add(new Entry(STALL_WATCH, "Hot stall watch (reads only): " + onOff(s.stallOn)
+        car.add(new Entry(VEHICLE, "Vehicle: " + s.vehicle.menuName));
+        if (s.linked && s.fastAvailable && s.vehicle == Vehicle.JEEP) car.add(new Entry(FAST, fastLabel(s.fast)));
+        if (s.linked && s.stallAvailable && s.vehicle == Vehicle.JEEP) car.add(new Entry(STALL_WATCH, "Hot stall watch (reads only): " + onOff(s.stallOn)
                 + (s.stallOn ? " (only its 11 values are read, fast; tap for status)" : " (fast reads of a few values, saves a capture and names the likely cause)")));
         car.add(new Entry(RECORD_ALL, "Record everything in the drive log: " + onOff(s.recordAll)
                 + (s.recordAll ? " (every value read; each updates less often)" : " (only what is on screen)")));
         car.add(new Entry(SPEED_CORRECTION, correctionLabel(s.speedCorrectionPct)));
-        if (s.porsche && s.serviceLine != null) car.add(new Entry(SERVICE, s.serviceLine + ": tap when changed, or to set the interval"));
+        if (s.vehicle == Vehicle.PORSCHE && s.serviceLine != null) car.add(new Entry(SERVICE, s.serviceLine + ": tap when changed, or to set the interval"));
         car.add(new Entry(BLUETOOTH, "Android Bluetooth settings (to pair the dongle)"));
         car.add(new Entry(LINK_LOG, "Share link log (for troubleshooting)"));
         add(out, "Car and connection", car);
@@ -118,8 +118,8 @@ public final class DashMenu {
         if (s.linked)
             music.add(new Entry(VOLUME, "Volume follows speed (experimental): " + SpeedVolume.Strength.of(s.volume).name().toLowerCase(Locale.US)));
         music.add(new Entry(VISUALIZER, "Music visualizer"));
-        if (!s.porsche) music.add(new Entry(SOUND, "Sound (EQ, Calibrate, adaptive; or two-finger swipe up)"));
-        if (!s.porsche) music.add(new Entry(PLAYER, "Lossless player (your files, with room correction)"));
+        if (s.vehicle == Vehicle.JEEP) music.add(new Entry(SOUND, "Sound (EQ, Calibrate, adaptive; or two-finger swipe up)"));
+        if (s.vehicle == Vehicle.JEEP) music.add(new Entry(PLAYER, "Lossless player (your files, with room correction)"));
         add(out, "Music", music);
 
         List<Entry> fuel = new ArrayList<>();
@@ -131,13 +131,16 @@ public final class DashMenu {
         if (s.linked) diag.add(new Entry(TUNE_LOG, "Tune log"));
         diag.add(new Entry(NORMAL, s.normalProgress == null ? "Normal readings"
                 : "Normal readings (" + s.normalProgress.replaceFirst("^Learning normal: ", "learning: ") + ")"));
-        if (s.linked && !s.porsche)
+        if (s.linked && s.vehicle == Vehicle.JEEP)
             diag.add(new Entry(SCAN, s.scanProgress == null ? "Scan all values (engine idling warm, in Park)"
                     : "Scan all values: " + s.scanProgress));
-        if (s.linked && !s.porsche) diag.add(new Entry(TESTS, "Engine tests (diagnosis only: injector off, purge, pump)"));
+        if (s.vehicle == Vehicle.SILVERADO) diag.add(new Entry(SCAN_GM, "Scan GM values (needs the dongle capture first)"));
+        if (s.linked && s.vehicle == Vehicle.JEEP) diag.add(new Entry(TESTS, "Engine tests (diagnosis only: injector off, purge, pump)"));
         diag.add(new Entry(LOGS, "Drive logs"));
-        diag.add(new Entry(LISTEN, "Listen mode (Kenwood stereo Bluetooth)"));
-        diag.add(new Entry(PROBE, "Stereo probe (read Kenwood sound settings)"));
+        if (s.vehicle != Vehicle.SILVERADO) {                     // the Kenwood stereo link is not for the Silverado
+            diag.add(new Entry(LISTEN, "Listen mode (Kenwood stereo Bluetooth)"));
+            diag.add(new Entry(PROBE, "Stereo probe (read Kenwood sound settings)"));
+        }
         add(out, "Diagnostics", diag);
 
         List<Entry> app = new ArrayList<>();

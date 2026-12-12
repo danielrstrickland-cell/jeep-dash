@@ -7,10 +7,12 @@ public final class CodeText {
     private CodeText() { }
 
     public static String listing(List<Integer> codes) {
+        if (Catalog.silverado()) return SilveradoCodes.listing(codes);
         return Catalog.porsche() ? KwpCodes.listing(codes) : SciCodes.listing(codes);
     }
 
     public static String searchQuery(int code) {
+        if (Catalog.silverado()) return SilveradoCodes.searchQuery(code);
         return Catalog.porsche() ? KwpCodes.searchQuery(code) : SciCodes.searchQuery(code);
     }
 }

@@ -87,6 +87,7 @@ public final class TestMain {
             HoloFaceTest.class,
             HoloEffectsTest.class,
             QualityTest.class,
+            SilveradoTest.class,
     };
 
     public static void main(String[] args) {

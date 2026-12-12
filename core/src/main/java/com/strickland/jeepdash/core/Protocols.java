@@ -77,8 +77,9 @@ public final class Protocols {
 
     /**
      * The read-only list. True only for the captured line-setup commands above, a generic "show current
-     * data" request (mode 01), a Jeep-line read of the F4 live-data table and a Porsche "read measured
-     * values" request (service 21) to the engine computer. A Jeep-line read may only ask ids 00 to ef
+     * data" request (mode 01, ISO sum or the Silverado's J1850 CRC), the Silverado's mode 03 "read codes" (CRC), a
+     * Jeep-line read of the F4 live-data table and a Porsche "read measured values" request (service 21) to the
+     * engine computer. The Silverado's GM enhanced reads (mode 22) are NOT on it. A Jeep-line read may only ask ids 00 to ef
      * ({@link #LAST_F4_ID}). Nothing that clears codes, runs a test or writes
      * anything can pass, whatever the rest of the app asks for; clearing codes has its own list below.
      */
@@ -88,14 +89,19 @@ public final class Protocols {
         if ((inner[0] & 0xff) != 0x61 || (inner[1] & 0xff) != 0x04 || inner.length < 7) return false;
         int n = ((inner[2] & 0xff) << 8) | (inner[3] & 0xff);
         if (inner.length != 4 + n + 1 || inner[inner.length - 1] != 0x01) return false;
+        if ((n == 5 || n == 6) && (inner[4] & 0xff) == 0x68 && (inner[5] & 0xff) == 0x6a && (inner[6] & 0xff) == 0xf1
+                && (inner[7] & 0xff) == 0x03) {                // Silverado (J1850 VPW) mode 03, with its CRC
+            return SilveradoProtocol.isRead(java.util.Arrays.copyOfRange(inner, 4, 4 + n));
+        }
         if (n == 6 && (inner[4] & 0xff) == 0x82) {      // 82 10 f1 21 <group> <sum>
             return (inner[5] & 0xff) == 0x10 && (inner[6] & 0xff) == 0xf1 && (inner[7] & 0xff) == 0x21
                     && (inner[9] & 0xff) == ((0x82 + 0x10 + 0xf1 + 0x21 + (inner[8] & 0xff)) & 0xff);
         }
-        if (n == 6) {                                   // 68 6a f1 01 <pid> <sum>
-            return (inner[4] & 0xff) == 0x68 && (inner[5] & 0xff) == 0x6a && (inner[6] & 0xff) == 0xf1
-                    && (inner[7] & 0xff) == 0x01
-                    && (inner[9] & 0xff) == ((0x68 + 0x6a + 0xf1 + 0x01 + (inner[8] & 0xff)) & 0xff);
+        if (n == 6) {                                   // 68 6a f1 01 <pid> <sum or, on the Silverado's VPW line, CRC>
+            if ((inner[4] & 0xff) != 0x68 || (inner[5] & 0xff) != 0x6a || (inner[6] & 0xff) != 0xf1
+                    || (inner[7] & 0xff) != 0x01) return false;
+            return (inner[9] & 0xff) == ((0x68 + 0x6a + 0xf1 + 0x01 + (inner[8] & 0xff)) & 0xff)
+                    || SilveradoProtocol.isRead(java.util.Arrays.copyOfRange(inner, 4, 10));
         }
         if ((n != 2 && n != 3) || (inner[4] & 0xff) != 0xf4) return false;     // f4 <id> [<id>]
         for (int i = 5; i < 4 + n; i++) if ((inner[i] & 0xff) > LAST_F4_ID) return false;
@@ -130,13 +136,15 @@ public final class Protocols {
 
     /**
      * The one thing the dash may change in the engine computer: clearing its stored codes, as the frames
-     * the GearWrench app sends for Clear DTC (two on the Jeep, one on the Porsche) and nothing else. Kept apart from {@link #allowed} so
+     * the GearWrench app sends for Clear DTC (two on the Jeep, one on the Porsche) and, for the Silverado, the one
+     * mode 04 message (J1979 over VPW, wrapped as {@link SilveradoProtocol#wrap}) and nothing else. Kept apart from {@link #allowed} so
      * that live data can never send them; only the clear itself asks this.
      */
     public static boolean allowedWrite(byte[] inner) {
         if (inner == null) return false;
         String hex = Hex.str(inner);
-        return hex.equals(SciCodes.CLEAR) || hex.equals(SciCodes.CLEAR_ALL) || hex.equals(KwpCodes.CLEAR);
+        return hex.equals(SciCodes.CLEAR) || hex.equals(SciCodes.CLEAR_ALL) || hex.equals(KwpCodes.CLEAR)
+                || hex.equals(Hex.str(SilveradoProtocol.wrap(SilveradoProtocol.clearCodes())));
     }
 
     public static byte[] genericRequest(int pid) {

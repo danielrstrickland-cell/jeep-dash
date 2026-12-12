@@ -1,0 +1,185 @@
+package com.strickland.jeepdash.core;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The Silverado's two plain looks, from the approved mockup (mockups/silverado-dash-v2.png): "Grid", 20 big-number
+ * tiles in 5 columns by 4 rows, and "List", the same readings as name and value rows in two columns. No dials and
+ * no 3D. This holds what they show (default readings in order, short names, how a figure is written, which
+ * readings share a tile) and where the tiles sit; the app's {@code SilveradoTheme} only draws it.
+ */
+public final class SilveradoFace {
+    private SilveradoFace() { }
+
+    public static final String GRID = "s_grid", LIST = "s_list";
+
+    public static boolean isSilveradoLook(String look) { return GRID.equals(look) || LIST.equals(look); }
+
+    /** The smallest a tile or row may be made when editing (dp): rows are low. */
+    public static final float MIN_SIZE = 24;
+
+    public static final int COLS = 5, ROWS = 4, TILES = COLS * ROWS;
+
+    /** The Grid's 20 readings, left to right and top to bottom. */
+    public static final String[] GRID_IDS = {
+            "speed", "rpm", "gear", "trans_temp", "coolant",
+            "mpg", "mpg_avg", "batt_v", "fuel_level", "iat",
+            "ltft_b1", "stft_b1", "spark", "knock_retard", "map",
+            "load", "throttle", "maf", "o2_b1s1", "tcc_slip"};
+
+    /** The List's rows: the left column top to bottom, then the right. */
+    public static final String[] LIST_IDS = {
+            "speed", "rpm", "gear", "trans_temp", "coolant", "iat", "batt_v", "fuel_level", "mpg", "fuel_used",
+            "ltft_b1", "stft_b1", "spark", "knock_retard", "map", "load", "throttle", "maf", "o2_b1s1", "tcc_slip"};
+
+    private static final Map<String, String> TILE_NAME = new HashMap<>();
+    private static final Map<String, String> ROW_NAME = new HashMap<>();
+    private static final Map<String, String> GRID_PARTNER = new HashMap<>();
+    private static final Map<String, String> LIST_PARTNER = new HashMap<>();
+    private static final Map<String, Integer> GRID_DECIMALS = new HashMap<>();
+    private static final Map<String, Integer> LIST_DECIMALS = new HashMap<>();
+
+    static {
+        String[][] tile = {{"speed", "SPEED"}, {"rpm", "RPM"}, {"gear", "GEAR"}, {"trans_temp", "TRANS TEMP"},
+                {"coolant", "COOLANT"}, {"mpg", "MPG NOW"}, {"mpg_avg", "MPG TRIP"}, {"batt_v", "VOLTS"},
+                {"fuel_level", "FUEL LVL"}, {"iat", "IAT"}, {"ltft_b1", "LTFT B1/B2"}, {"stft_b1", "STFT B1/B2"},
+                {"ltft_b2", "LTFT B2"}, {"stft_b2", "STFT B2"}, {"spark", "TIMING"}, {"knock_retard", "KNOCK"},
+                {"map", "MAP"}, {"load", "LOAD"}, {"throttle", "TPS"}, {"maf", "MAF"}, {"o2_b1s1", "O2 B1S1"},
+                {"o2_b1s2", "O2 B1S2"}, {"o2_b2s1", "O2 B2S1"}, {"o2_b2s2", "O2 B2S2"}, {"tcc_slip", "TCC SLIP"},
+                {"fuel_used", "GALLONS"}, {"fuel_gph", "GAL/H"}, {"run_time", "RUN TIME"}};
+        for (String[] t : tile) TILE_NAME.put(t[0], t[1]);
+        String[][] row = {{"speed", "Speed"}, {"rpm", "Engine speed"}, {"gear", "Gear"}, {"trans_temp", "Trans temp"},
+                {"coolant", "Coolant"}, {"iat", "Intake air"}, {"batt_v", "Battery"}, {"fuel_level", "Fuel level"},
+                {"mpg", "MPG now / trip"}, {"fuel_used", "Gallons this drive"}, {"ltft_b1", "Fuel trim long B1 / B2"},
+                {"stft_b1", "Fuel trim short B1 / B2"}, {"spark", "Timing advance"}, {"knock_retard", "Knock retard"},
+                {"map", "Manifold pressure"}, {"load", "Engine load"}, {"throttle", "Throttle"},
+                {"maf", "Mass air flow"}, {"o2_b1s1", "O2 B1S1 / B2S1"}, {"tcc_slip", "TCC slip"}};
+        for (String[] r : row) ROW_NAME.put(r[0], r[1]);
+        GRID_PARTNER.put("ltft_b1", "ltft_b2");
+        GRID_PARTNER.put("stft_b1", "stft_b2");
+        LIST_PARTNER.putAll(GRID_PARTNER);
+        LIST_PARTNER.put("o2_b1s1", "o2_b2s1");
+        LIST_PARTNER.put("mpg", "mpg_avg");
+        // figures: whole numbers on the Grid's big tiles, a decimal where the mockup's List has one
+        for (String id : new String[]{"speed", "rpm", "gear", "trans_temp", "coolant", "iat", "fuel_level", "load",
+                "throttle", "tcc_slip", "run_time", "spark", "ltft_b1", "ltft_b2", "stft_b1", "stft_b2"})
+            GRID_DECIMALS.put(id, 0);
+        for (String id : new String[]{"mpg", "mpg_avg", "batt_v", "knock_retard", "map", "maf", "fuel_gph"})
+            GRID_DECIMALS.put(id, 1);
+        GRID_DECIMALS.put("o2_b1s1", 2);
+        GRID_DECIMALS.put("o2_b1s2", 2);
+        GRID_DECIMALS.put("o2_b2s1", 2);
+        GRID_DECIMALS.put("o2_b2s2", 2);
+        GRID_DECIMALS.put("fuel_used", 2);
+        LIST_DECIMALS.putAll(GRID_DECIMALS);
+        for (String id : new String[]{"spark", "ltft_b1", "ltft_b2", "stft_b1", "stft_b2"}) LIST_DECIMALS.put(id, 1);
+        LIST_DECIMALS.put("mpg", 1);
+    }
+
+    /** The readings that share a tile or row with this one ("+3/+2"): null for most. */
+    public static String partner(String look, String id) {
+        return (LIST.equals(look) ? LIST_PARTNER : GRID_PARTNER).get(id);
+    }
+
+    /** The look's partner ids added to the given ones, so a shared tile gets both read (the given set is not changed). */
+    public static java.util.Set<String> withPartners(String look, java.util.Set<String> ids) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>(ids);
+        for (String id : ids) {
+            String p = partner(look, id);
+            if (p != null) out.add(p);
+        }
+        return out;
+    }
+
+    /** The small teal caps label of a tile. */
+    public static String tileName(String id, String paramName) {
+        String n = TILE_NAME.get(id);
+        return n != null ? n : paramName.toUpperCase(Locale.US);
+    }
+
+    /** The name on a List row. */
+    public static String rowName(String id, String paramName) {
+        String n = ROW_NAME.get(id);
+        return n != null ? n : paramName;
+    }
+
+    /** The small grey unit beside a tile's figure. */
+    public static String unitText(String id, String unit) {
+        switch (id) {
+            case "gear": return "";
+            case "knock_retard": return "° ret";
+            case "mpg": case "mpg_avg": return "mpg";
+            default: return unit;
+        }
+    }
+
+    /** What a tile or row shows when there is no reading, and for a GM extra not yet read. */
+    public static final String NONE = "--";
+
+    /** One figure: "47", "1,812", "-1.0", "+3"; "--" without a reading. Trims carry their sign. */
+    public static String figure(String id, Double v, boolean list) {
+        if (v == null) return NONE;
+        int dec = (list ? LIST_DECIMALS : GRID_DECIMALS).getOrDefault(id, defaultDecimals(id));
+        boolean signed = id.startsWith("ltft") || id.startsWith("stft");
+        String s = String.format(Locale.US, "%." + dec + "f", Math.abs(v));
+        double rounded = Double.parseDouble(s);
+        boolean negative = v < 0 && rounded != 0;
+        if ("rpm".equals(id) && rounded >= 1000) s = String.format(Locale.US, "%,.0f", rounded);
+        if (negative) return "−" + s;
+        return signed && rounded != 0 ? "+" + s : s;
+    }
+
+    private static int defaultDecimals(String id) {
+        Param p = Catalog.byId(id);
+        if (p == null) return 1;
+        if (p.max - p.min > 250) return 0;
+        return p.max - p.min <= 2 ? 2 : 1;
+    }
+
+    /** A tile's text: the figure, or the pair "+3/+2" when it shares with a partner. */
+    public static String tileText(String id, Double v, Double partner, boolean paired) {
+        if (!paired) return figure(id, v, false);
+        return figure(id, v, false) + "/" + figure(id, partner, false);
+    }
+
+    /** A List row's value: "47 mph", "+3.1 / +2.3 %", "19.4 / 16.8". */
+    public static String rowText(String id, Double v, Double partner, boolean paired, String unit) {
+        String u = unitText(id, unit);
+        String s = paired ? figure(id, v, true) + " / " + figure(id, partner, true) : figure(id, v, true);
+        if (v == null && (!paired || partner == null)) return NONE;
+        boolean mpg = "mpg".equals(id);
+        return mpg || u.isEmpty() ? s : s + " " + u;
+    }
+
+    // ---------------- where the tiles sit ----------------
+
+    private static final float MARGIN = 6, GAP = 4;
+
+    /** The status strip along the bottom (link, REC, codes, MARK, menu): about a ninth of the height, 34 to 48 dp. */
+    public static float stripHeight(float h) { return Math.max(34, Math.min(48, h * 0.11f)); }
+
+    /** The Grid: 20 tiles, 5 columns by 4 rows, filling the screen above the strip with a thin gap. */
+    public static void grid(Layout l, float w, float h) {
+        float top = MARGIN, bottom = h - stripHeight(h);
+        float tw = (w - 2 * MARGIN - (COLS - 1) * GAP) / COLS, th = (bottom - top - (ROWS - 1) * GAP) / ROWS;
+        for (int i = 0; i < TILES; i++) {
+            int col = i % COLS, row = i / COLS;
+            l.add(new GaugeSpec("g" + (i + 1), GRID_IDS[i], GaugeType.DIGITAL,
+                    MARGIN + col * (tw + GAP), top + row * (th + GAP), tw, th));
+        }
+    }
+
+    /** The List: two columns of ten rows, left column first, filling the height above the strip. */
+    public static void list(Layout l, float w, float h) {
+        int perColumn = LIST_IDS.length / 2;
+        float top = MARGIN, bottom = h - stripHeight(h);
+        float cw = (w - 2 * MARGIN - 2 * GAP) / 2, rh = (bottom - top) / perColumn;
+        for (int i = 0; i < LIST_IDS.length; i++) {
+            int col = i / perColumn, row = i % perColumn;
+            l.add(new GaugeSpec("g" + (i + 1), LIST_IDS[i], GaugeType.DIGITAL,
+                    MARGIN + col * (cw + 2 * GAP), top + row * rh, cw, rh));
+        }
+    }
+}
