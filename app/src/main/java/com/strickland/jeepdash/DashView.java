@@ -56,6 +56,8 @@ public class DashView extends View implements HoloLoop.Layers {
         /** Two fingers on the truck: their spread now over before. */
         default void onTruckPinch(float ratio) { }
         default void onTruckDoubleTap() { }
+        /** Silverado tiles: a tile was pressed and held (swap its reading). */
+        default void onGaugeHold(String key) { }
     }
 
     private static final float HANDLE = 48;           // dp: the resize corner
@@ -104,6 +106,12 @@ public class DashView extends View implements HoloLoop.Layers {
     private long lastTruckTapMs;
     private static final long DOUBLE_TAP_MS = 300;
     private final Runnable hold = this::fireHold;
+
+    // the Silverado's tiles: a hold swaps a tile's reading, a swipe sideways switches between Grid and List
+    private static final float SWIPE_DP = 72;
+    private boolean tileDown, tileHeld, tileMoved;
+    private String tileKey;
+    private final Runnable tileHold = this::fireTileHold;
 
     // the tablet heat icon (any look), shown at moderate heat and above
     private int heat;
@@ -597,6 +605,59 @@ public class DashView extends View implements HoloLoop.Layers {
         }
     }
 
+    private void fireTileHold() {
+        if (!tileDown || tileMoved || tileKey == null) return;
+        tileHeld = true;
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        host.onGaugeHold(tileKey);
+    }
+
+    /**
+     * Grid and List, not editing: a finger down off the buttons may become a hold on a tile (its reading is
+     * swapped) or a sideways swipe (the other look). Anything else is a plain tap and does nothing.
+     */
+    private boolean tilesTouch(MotionEvent e, float x, float y) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: {
+                if (theme.hit(x, y) != null || layout == null || !"gauges".equals(chrome.tab)) return false;
+                GaugeSpec g = gaugeAt(x, y);
+                tileDown = true;
+                tileHeld = false;
+                tileMoved = false;
+                tileKey = g == null ? null : g.key;
+                downX = x;
+                downY = y;
+                postDelayed(tileHold, HOLD_MS);
+                return true;
+            }
+            case MotionEvent.ACTION_MOVE:
+                if (!tileDown) return false;
+                if (Math.hypot(x - downX, y - downY) > SLOP) {
+                    tileMoved = true;
+                    removeCallbacks(tileHold);
+                }
+                return true;
+            case MotionEvent.ACTION_UP: {
+                if (!tileDown) return false;
+                tileDown = false;
+                removeCallbacks(tileHold);
+                float dx = x - downX, dy = y - downY;
+                if (!tileHeld && Math.abs(dx) >= SWIPE_DP && Math.abs(dx) > 1.5f * Math.abs(dy)) {
+                    performClick();
+                    host.onDashAction(dx < 0 ? "swipe:next" : "swipe:prev");
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL:
+                if (!tileDown) return false;
+                tileDown = false;
+                removeCallbacks(tileHold);
+                return true;
+            default:
+                return tileDown;
+        }
+    }
+
     private void fireHold() {
         if (!truckDown) return;
         holdFired = true;
@@ -704,6 +765,7 @@ public class DashView extends View implements HoloLoop.Layers {
         boolean editingGauges = chrome.editing && layout != null && "gauges".equals(chrome.tab);
         if (editingGauges && (dragKey != null || theme.hit(x, y) == null) && editTouch(e, x, y)) return true;
         if (!editingGauges && holo != null && truckTouch(e, x, y)) return true;
+        if (!editingGauges && chrome.tiles && tilesTouch(e, x, y)) return true;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downAction = theme.hit(x, y);

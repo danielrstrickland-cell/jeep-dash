@@ -45,7 +45,9 @@ import com.strickland.jeepdash.core.NowPlaying;
 import com.strickland.jeepdash.core.Param;
 import com.strickland.jeepdash.core.QualityMode;
 import com.strickland.jeepdash.core.TabletWatch;
+import com.strickland.jeepdash.core.SilveradoFace;
 import com.strickland.jeepdash.core.SpeedCorrection;
+import com.strickland.jeepdash.core.Vehicle;
 import com.strickland.jeepdash.core.SpeedVolume;
 import com.strickland.jeepdash.core.TimingPulled;
 import com.strickland.jeepdash.core.ValueScan;
@@ -59,6 +61,7 @@ import com.strickland.jeepdash.theme.GtTheme;
 import com.strickland.jeepdash.theme.HoloTheme;
 import com.strickland.jeepdash.theme.JeepTheme;
 import com.strickland.jeepdash.theme.RetroTheme;
+import com.strickland.jeepdash.theme.SilveradoTheme;
 import com.strickland.jeepdash.theme.Theme;
 import com.strickland.jeepdash.theme.XpTheme;
 
@@ -120,7 +123,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("dash", MODE_PRIVATE);
-        looks = HoloFace.looks(Catalog.porsche());
+        looks = HoloFace.looks(Catalog.vehicle());
         look = prefs.getString(lookKey(), looks[0]);
         if (!Arrays.asList(looks).contains(look)) look = looks[0];
         xp = new XpTheme(prefs.getString("xp_scheme", "Blue"));
@@ -156,11 +159,15 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     }
 
     /** Each car remembers its own look. */
-    private static String lookKey() { return Catalog.porsche() ? "look_p" : "look"; }
+    private static String lookKey() { return Catalog.vehicle().key("look"); }
+
+    /** Where this look's layout is saved: each vehicle has its own (the Jeep's keys are as they always were). */
+    private String layoutKey() { return Catalog.vehicle().layoutKey(look); }
 
     private Theme theme() {
         switch (look) {
             case "jeep": return jeep;
+            case "s_grid": case "s_list": return new SilveradoTheme(look);
             case "retro": case "p_retro": return new RetroTheme(look);
             case "p_gt": return new GtTheme();
             case "p_watch":
@@ -179,6 +186,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case "retro": case "p_retro": return "80s DIGITAL";
             case "p_gt": return "GT STYLE";
             case "p_watch": return "WATCH";
+            case "s_grid": return "GRID";
+            case "s_list": return "LIST";
             case "holo": return "HOLO";
             default: return "XP STYLE";
         }
@@ -190,6 +199,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     private void applyLook() {
         String next = lookName(nextLook());
         view.chrome.nextLook = "xp".equals(look) ? next.charAt(0) + next.substring(1).toLowerCase(java.util.Locale.US) : next;
+        view.chrome.tiles = SilveradoFace.isSilveradoLook(look);
         view.setTheme(theme());
         if (HoloFace.isHolo(look)) enterHolo();
         else exitHolo();
@@ -327,7 +337,10 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     @Override
     public void onValues(LiveValues v) {
-        if (service != null) view.chrome.readsPerSec = service.readsPerSecond();
+        if (service != null) {
+            view.chrome.readsPerSec = service.readsPerSecond();
+            view.chrome.recording = service.recording();
+        }
         if (sweepStart == 0) view.setValues(v);
         if (LinkService.now() - noticeAt >= 1000) refreshNotice();
     }
@@ -430,6 +443,9 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 // two-reading panels need both; the truck's wheels need road speed
                 ids = HoloFace.withCompanions(ids);
                 shown = HoloFace.withCompanions(shown);
+            } else if (SilveradoFace.isSilveradoLook(look)) {
+                ids = SilveradoFace.withPartners(look, ids);     // a tile with two readings (trims) gets both read
+                shown = SilveradoFace.withPartners(look, shown);
             } else if ("p_watch".equals(look)) {
                 ids = HoloFace.withWatchCompanions(ids);         // volts with intake air, the gear window's speed
                 shown = HoloFace.withWatchCompanions(shown);
@@ -457,7 +473,9 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             Param p = Catalog.byId(id);
             // fuel and timing pulled are worked out by LinkService from the car's readings
             if (p != null && p.tablet && !FuelUse.GAUGES.contains(id) && !TimingPulled.GAUGE.equals(id)
-                    && !Catalog.SCREEN_MADE.contains(id)) any = true;
+                    && !Catalog.SCREEN_MADE.contains(id)
+                    // the Silverado's gear and TCC slip come from rpm against speed: no sensors for the default tiles
+                    && !(Catalog.silverado() && (id.equals("gear") || id.equals(com.strickland.jeepdash.core.Gears.SLIP)))) any = true;
         }
         if (!any) {
             tablet.stop();
@@ -905,14 +923,14 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     private void loadLayout() {
         if (view.widthDp() <= 0) return;
-        view.setLayout(LayoutCodec.decode(prefs.getString("layout_" + look, null), look, view.widthDp(), view.heightDp()));
+        view.setLayout(LayoutCodec.decode(prefs.getString(layoutKey(), null), look, view.widthDp(), view.heightDp()));
         pushActiveParams();
     }
 
     private void saveLayout() {
         Layout l = view.layout();
         if (l == null) return;
-        prefs.edit().putString("layout_" + look, LayoutCodec.encode(l)).putString("temp_unit", tempUnit()).apply();
+        prefs.edit().putString(layoutKey(), LayoutCodec.encode(l)).putString("temp_unit", tempUnit()).apply();
         pushActiveParams();
         view.invalidate();
     }
@@ -924,6 +942,25 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             return;
         }
         switchNow();
+    }
+
+    /** Silverado: a swipe sideways goes between the Grid and the List (XP and Retro come from Switch look). */
+    private void swipeLook() {
+        if (!SilveradoFace.isSilveradoLook(look)) return;
+        view.chrome.editing = false;
+        look = SilveradoFace.GRID.equals(look) ? SilveradoFace.LIST : SilveradoFace.GRID;
+        prefs.edit().putString(lookKey(), look).apply();
+        view.chrome.tab = "gauges";
+        applyLook();
+        loadLayout();
+    }
+
+    /** Silverado tile held: the same settings screen a tap opens while editing, to swap what the tile shows. */
+    @Override
+    public void onGaugeHold(String key) {
+        Layout l = view.layout();
+        GaugeSpec g = l == null ? null : l.find(key);
+        if (g != null) GaugeSettingsDialog.show(this, l, g, look, this::saveLayout);
     }
 
     private void switchNow() {
@@ -981,6 +1018,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case "music:next": music.transport(1); break;
             case "music:window": music.windowTap(); break;
             case "heat": showTabletHeat(); break;
+            case "codes": if (service != null) CodesDialog.show(this, service); break;
+            case "swipe:next": case "swipe:prev": swipeLook(); break;
             default: break;
         }
     }
@@ -993,7 +1032,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent e) {
-        if (!Catalog.porsche()) watchSoundSwipe(e);
+        if (Catalog.vehicle() == Vehicle.JEEP) watchSoundSwipe(e);
         return super.dispatchTouchEvent(e);
     }
 
@@ -1047,7 +1086,10 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             if (!l.activeParamIds().contains(p.id)) { param = p.id; break; }
         }
         boolean holo = HoloFace.isHolo(look);
-        GaugeSpec g = holo
+        boolean tile = SilveradoFace.isSilveradoLook(look);
+        GaugeSpec g = tile
+                ? new GaugeSpec("g" + n, param, GaugeType.DIGITAL, view.widthDp() / 2 - 80, view.heightDp() / 2 - 45, 160, 90)
+                : holo
                 ? new GaugeSpec("g" + n, param, GaugeType.DIGITAL, view.widthDp() / 2 - 92, view.heightDp() * 0.82f, 184, 50)
                 : new GaugeSpec("g" + n, param, GaugeType.DIAL, view.widthDp() / 2 - 130, view.heightDp() / 2 - 130, 260, 260);
         if (holo) g.depth = 1;
@@ -1182,7 +1224,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     private DashMenu.State menuState() {
         DashMenu.State s = new DashMenu.State();
-        s.porsche = Catalog.porsche();
+        s.vehicle = Catalog.vehicle();
         s.look = look;
         s.nextLook = lookName(nextLook());
         s.linked = service != null;
@@ -1191,7 +1233,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         s.recordAll = service != null && service.recordAll();
         s.stallAvailable = service != null && service.stallWatchAvailable();
         s.stallOn = service != null && service.stallWatchOn();
-        if (s.porsche && service != null) s.serviceLine = service.oilCountdown().label();
+        if (s.vehicle == Vehicle.PORSCHE && service != null) s.serviceLine = service.oilCountdown().label();
         if (s.fastAvailable) {
             PollRunner.Fast f = service.fastRefresh();
             s.fast = f == PollRunner.Fast.ON ? "on" : f == PollRunner.Fast.OFF ? "off" : "backed_off";
@@ -1204,7 +1246,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         s.autoStart = prefs.getString(AutoStartReceiver.DEVICE, null) == null ? null
                 : prefs.getString(AutoStartReceiver.NAME, "on");
         s.speedCorrectionPct = service != null ? service.speedCorrection()
-                : prefs.getFloat(Catalog.porsche() ? "speed_corr_p" : "speed_corr", 0);
+                : prefs.getFloat(Catalog.vehicle().key("speed_corr"), 0);
         s.canEdit = view.chrome.canEdit;
         s.snap = view.chrome.snap;
         s.normalProgress = NormalStore.get(this).progress(System.currentTimeMillis());
@@ -1229,7 +1271,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         String[] titles = new String[groups.size()];
         for (int i = 0; i < titles.length; i++) titles[i] = groups.get(i).title;
         HoloDialogs.show(HoloDialogs.builder(this, holoOn)
-                .setTitle((Catalog.porsche() ? "Cayenne Dash" : "Jeep Dash") + "  (build " + buildNumber() + ")")
+                .setTitle(Catalog.vehicle().title + "  (build " + buildNumber() + ")")
                 .setItems(titles, (dlg, which) -> showGroup(groups.get(which)))
                 .setNegativeButton("Close", null), holoOn, holoState.fx.animateMs > 0);
     }
@@ -1314,6 +1356,12 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case DashMenu.LOGS: showLogs(); break;
             case DashMenu.NORMAL: NormalDialog.show(this, gaugeUnits(), this::refreshNotice); break;
             case DashMenu.SCAN: if (service != null) ScanDialog.show(this, service); break;
+            case DashMenu.SCAN_GM:
+                showMessage("Scan GM values", "This will look for the GM-only readings (transmission temperature, fuel level, "
+                        + "gear, converter slip, knock retard) on your truck and show which ones answer.\n\n"
+                        + "It needs the dongle's J1850 setup from a GearWrench capture on the Silverado first, so it is not "
+                        + "available yet and nothing is sent to the truck. Until then those readings show \"--\".");
+                break;
             case DashMenu.TESTS: startActivity(new Intent(this, EngineTestsActivity.class)); break;
             case DashMenu.LISTEN: startActivity(new Intent(this, ListenActivity.class)); break;
             case DashMenu.PROBE: startActivity(new Intent(this, ProbeActivity.class)); break;
@@ -1763,13 +1811,28 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         showMessage("Bluetooth settings", "This radio has no Android Bluetooth settings screen to open.");
     }
 
-    /** The other car speaks a different language to the dongle, so the app starts again set up for it. */
+    /** The other vehicles speak different languages to the dongle, so the app starts again set up for the one picked. */
     private void confirmVehicle() {
-        final boolean toPorsche = !Catalog.porsche();
+        final Vehicle[] all = Vehicle.values();
+        String[] names = new String[all.length];
+        int current = 0;
+        for (int i = 0; i < all.length; i++) {
+            names[i] = all[i].menuName + (all[i] == Catalog.vehicle() ? " (now)" : "");
+            if (all[i] == Catalog.vehicle()) current = i;
+        }
         new AlertDialog.Builder(this)
-                .setTitle(toPorsche ? "Switch to the Porsche Cayenne?" : "Switch to the Jeep Grand Cherokee?")
-                .setMessage("The app restarts set up for that vehicle. Each vehicle keeps its own looks and gauge layouts.")
-                .setPositiveButton("Switch", (d, w) -> DashApp.switchVehicle(this, toPorsche ? DashApp.PORSCHE : DashApp.JEEP))
+                .setTitle("Which vehicle?")
+                .setSingleChoiceItems(names, current, (d, which) -> {
+                    d.dismiss();
+                    if (all[which] == Catalog.vehicle()) return;
+                    final Vehicle to = all[which];
+                    new AlertDialog.Builder(this)
+                            .setTitle("Switch to the " + to.menuName + "?")
+                            .setMessage("The app restarts set up for that vehicle. Each vehicle keeps its own looks and gauge layouts.")
+                            .setPositiveButton("Switch", (d2, w2) -> DashApp.switchVehicle(this, to.id))
+                            .setNegativeButton("Cancel", null)
+                            .show();
+                })
                 .setNegativeButton("Cancel", null)
                 .show();
     }
@@ -1779,7 +1842,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 .setTitle("Original layout")
                 .setMessage("Put this look's gauges back where they started? Your own arrangement for this look is replaced.")
                 .setPositiveButton("Reset", (d, w) -> {
-                    prefs.edit().remove("layout_" + look).apply();
+                    prefs.edit().remove(layoutKey()).apply();
                     view.chrome.editing = false;
                     loadLayout();
                 })

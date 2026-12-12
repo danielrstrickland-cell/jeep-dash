@@ -25,6 +25,8 @@ public interface Theme {
         public boolean musicOpen;          // its window is open
         public String musicTitle = "", musicArtist = "";     // the window's two lines (see NowPlaying)
         public boolean musicPlaying;
+        public boolean recording;          // a drive log is being written (the Silverado strip's REC)
+        public boolean tiles;              // the Silverado's Grid and List: swipe sideways switches, hold on a tile swaps it
     }
 
     /** "xp" or "jeep": also the key the layout is saved under. */

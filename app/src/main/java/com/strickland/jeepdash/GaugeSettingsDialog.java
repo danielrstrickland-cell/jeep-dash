@@ -20,6 +20,7 @@ import com.strickland.jeepdash.core.HoloFace;
 import com.strickland.jeepdash.core.Layout;
 import com.strickland.jeepdash.core.Param;
 import com.strickland.jeepdash.core.PorscheCatalog;
+import com.strickland.jeepdash.core.SilveradoCatalog;
 import com.strickland.jeepdash.core.Units;
 
 import java.util.ArrayList;
@@ -52,7 +53,8 @@ final class GaugeSettingsDialog {
         int current = 0;
         for (int i = 0; i < params.size(); i++) {
             Param p = params.get(i);
-            String line = Catalog.porsche() ? "" : p.tablet ? "  ·  from the tablet"
+            String line = Catalog.silverado() ? (SilveradoCatalog.unconfirmed(p.id) ? "  ·  GM extra, unconfirmed" : p.tablet ? "  ·  worked out" : "")
+                    : Catalog.porsche() ? "" : p.tablet ? "  ·  from the tablet"
                     : p.pid == null ? "  ·  Jeep line only" : p.sciIds == null ? "  ·  generic line" : "";
             names[i] = p.name + " (" + p.unit + ")" + line;
             if (p.id.equals(g.paramId)) current = i;

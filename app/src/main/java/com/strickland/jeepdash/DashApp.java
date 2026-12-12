@@ -9,13 +9,15 @@ import android.os.Handler;
 import android.os.Looper;
 
 import com.strickland.jeepdash.core.Catalog;
+import com.strickland.jeepdash.core.Vehicle;
 
 /**
  * Remembers which car the app is set up for (the Jeep unless SETUP says otherwise) and applies it before
  * any screen or the link service starts, so they all read the same list of values.
  */
 public class DashApp extends Application {
-    static final String PREFS = "dash", VEHICLE = "vehicle", JEEP = "jeep", PORSCHE = "porsche";
+    static final String PREFS = "dash", VEHICLE = "vehicle", JEEP = Vehicle.JEEP.id, PORSCHE = Vehicle.PORSCHE.id,
+            SILVERADO = Vehicle.SILVERADO.id;
 
     private static volatile int visible;        // this app's screens on view now (see inFront)
 
@@ -239,7 +241,7 @@ public class DashApp extends Application {
     static boolean inFront() { return visible > 0; }
 
     static String vehicle(Context c) {
-        return PORSCHE.equals(c.getSharedPreferences(PREFS, MODE_PRIVATE).getString(VEHICLE, JEEP)) ? PORSCHE : JEEP;
+        return Vehicle.of(c.getSharedPreferences(PREFS, MODE_PRIVATE).getString(VEHICLE, JEEP)).id;
     }
 
     /**

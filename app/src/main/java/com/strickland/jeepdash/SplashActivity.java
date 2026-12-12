@@ -23,6 +23,7 @@ import com.strickland.jeepdash.theme.GtBoot;
 import com.strickland.jeepdash.theme.NeonSign;
 import com.strickland.jeepdash.theme.BootArt;
 import com.strickland.jeepdash.core.Catalog;
+import com.strickland.jeepdash.core.Vehicle;
 
 import java.util.Arrays;
 import java.util.LinkedHashSet;
@@ -41,7 +42,7 @@ public class SplashActivity extends Activity implements ServiceConnection, LinkS
     private static final int LOW_BATTERY_TENTHS = 118;  // under 11.8 V, as shown, is flagged
     private static final int TITLE = 0, LINK = 1, ENGINE = 2, READOUT = 3, VERDICT = 4;
     private static final String[] LABEL = {
-            "JEEP DASH  //  BUILD ",
+            Catalog.vehicle() == Vehicle.JEEP ? "JEEP DASH  //  BUILD " : Catalog.vehicle().title.toUpperCase(Locale.US) + "  //  BUILD ",
             "> DONGLE LINK .................. ",
             "> ENGINE COMPUTER .............. ",
             "> BATTERY ...................... ",
@@ -69,6 +70,10 @@ public class SplashActivity extends Activity implements ServiceConnection, LinkS
         if (crash == null) crash = exit;
         if (crash != null) {
             showCrash(crash + DashApp.safeAfterCrash(this));
+            return;
+        }
+        if (Catalog.silverado()) {          // no dongle link to check yet (waiting for the capture): straight to the dash
+            openDash();
             return;
         }
         setContentView(Catalog.porsche() ? new CarBoot(this) : new Intro(this));

@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 
 import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.FuelUse;
+import com.strickland.jeepdash.core.Vehicle;
 
 /**
  * The one FuelUse for the app, fed by LinkService whichever screen is in front and read by the dash and the
@@ -19,16 +20,16 @@ final class FuelStore {
     private static final long SAVE_EVERY_MS = 60000;       // or this long has passed
 
     private static FuelUse fuel;
-    private static boolean forPorsche;
+    private static Vehicle forVehicle;
     private static SharedPreferences prefs;
     private static double savedSinceFill;
     private static long savedAt;
 
     static synchronized FuelUse get(Context c) {
-        boolean porsche = Catalog.porsche();
-        if (fuel == null || porsche != forPorsche) {
+        Vehicle vehicle = Catalog.vehicle();
+        if (fuel == null || vehicle != forVehicle) {
             prefs = c.getApplicationContext().getSharedPreferences("dash", Context.MODE_PRIVATE);
-            forPorsche = porsche;
+            forVehicle = vehicle;
             fuel = new FuelUse();
             fuel.restore(prefs.getFloat(key("fuel_factor"), 1f), prefs.getFloat(key("fuel_since_fill"), 0f),
                     prefs.getBoolean(key("fuel_fill_on"), false), prefs.getLong(key("fuel_fill_moving_ms"), 0),
@@ -61,5 +62,5 @@ final class FuelStore {
                 .apply();
     }
 
-    private static String key(String base) { return forPorsche ? base + "_p" : base; }
+    private static String key(String base) { return forVehicle.key(base); }
 }

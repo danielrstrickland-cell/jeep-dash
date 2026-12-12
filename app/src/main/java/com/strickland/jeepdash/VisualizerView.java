@@ -85,10 +85,12 @@ public class VisualizerView extends View {
         super(context);
         this.host = host;
         density = context.getResources().getDisplayMetrics().density;
-        boolean cayenne = com.strickland.jeepdash.core.Catalog.porsche();
-        prefs = context.getSharedPreferences(cayenne ? "viz_p" : "viz", Context.MODE_PRIVATE);
-        painter.simple = cayenne;
-        painter.choices = cayenne ? VizTune.porscheChoices(MilkDrop.ready()) : VizTune.CHOICES;
+        com.strickland.jeepdash.core.Vehicle car = com.strickland.jeepdash.core.Catalog.vehicle();
+        boolean cayenne = car == com.strickland.jeepdash.core.Vehicle.PORSCHE;
+        boolean light = car != com.strickland.jeepdash.core.Vehicle.JEEP;       // the Cayenne's head unit and the phone: light looks only
+        prefs = context.getSharedPreferences(car.key("viz"), Context.MODE_PRIVATE);
+        painter.simple = light;
+        painter.choices = light ? VizTune.porscheChoices(cayenne && MilkDrop.ready()) : VizTune.CHOICES;
         boolean low = VizDevice.lowEnd(context);
         SwirlLook plain = new SwirlLook();                          // the old main-processor swirl, as a fallback
         GpuSwirl xp = GpuSwirl.supported() ? new GpuSwirl(low ? 3 : 2) : null;

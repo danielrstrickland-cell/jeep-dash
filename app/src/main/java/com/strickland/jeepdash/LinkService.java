@@ -29,6 +29,8 @@ import android.os.Looper;
 import android.os.SystemClock;
 
 import com.strickland.jeepdash.core.Catalog;
+import com.strickland.jeepdash.core.SilveradoProtocol;
+import com.strickland.jeepdash.core.Vehicle;
 import com.strickland.jeepdash.core.DongleSession;
 import com.strickland.jeepdash.core.DriveLogWriter;
 import com.strickland.jeepdash.core.FuelUse;
@@ -175,8 +177,8 @@ public class LinkService extends Service {
     private com.strickland.jeepdash.core.ServiceCountdown oil;
     private long oilTickAt = -1;
     private static final String OIL_PREF = "oil_countdown_p";
-    private final Gears gears = Catalog.porsche() ? Gears.porsche() : Gears.jeep();
-    private static final String GEARING_KEY = Catalog.porsche() ? "gearing_p" : "gearing";
+    private final Gears gears = Catalog.silverado() ? Gears.silverado() : Catalog.porsche() ? Gears.porsche() : Gears.jeep();
+    private static final String GEARING_KEY = Catalog.vehicle().key("gearing");
     private static final long RPM_WITHIN_MS = 1500;        // engine and road speed this close in time make a pair
     private double savedGearing;                            // ticker thread: the learned gearing as last saved
     private long lastSpeedAt = Long.MIN_VALUE;              // ticker thread: the speed reading carMotion had last
@@ -201,7 +203,7 @@ public class LinkService extends Service {
     private Poller countedRunner;
     private int countedReads;
     private long lastUsefulMs;
-    private DriveLogWriter log;
+    private volatile DriveLogWriter log;
     private long logStartMs, lastDataMs, logRetryAfterMs, logStartWallMs, driveWallMs;
     private int rowsSinceFlush;
     private SpeedVolume volume;             // set while it is raising the volume; null otherwise
@@ -233,20 +235,22 @@ public class LinkService extends Service {
 
     /** Works the read list out again (also after a fill-up was marked). */
     public void refreshActive() {
-        if (stallOn && !Catalog.porsche()) {            // hot stall watch: only its few values, so each updates faster
+        if (stallOn && jeep()) {            // hot stall watch: only its few values, so each updates faster
             active = com.strickland.jeepdash.core.StallWatch.idSet();
             activeDirty = true;
             return;
         }
         FuelUse f = fuel;
-        Set<String> ids = FuelUse.withInputs(wanted(), dashShown, Catalog.porsche(), f != null && f.fillStarted());
+        Set<String> ids = FuelUse.withInputs(wanted(), dashShown, Catalog.vehicle(), f != null && f.fillStarted());
         ids = Motion.withCarInputs(ids, dashShown);              // gear, pull and 0-60 behind another screen
-        ids = TimingPulled.withInputs(ids, dashShown, Catalog.porsche());     // timing pulled, likewise
+        ids = TimingPulled.withInputs(ids, dashShown, Catalog.vehicle());     // timing pulled, likewise
         // the learning alerts: engine speed, then road speed and coolant near idle, the idle values at warm idle
-        if (normal != null) ids = NormalReadings.withInputs(ids, Catalog.porsche(), learnNearIdle, learnStoppedWarm);
+        if (normal != null) ids = NormalReadings.withInputs(ids, Catalog.vehicle(), learnNearIdle, learnStoppedWarm);
         if (Catalog.porsche()) ids = com.strickland.jeepdash.core.CayenneWatch.withInputs(ids, learnStoppedWarm);
         ids = SpeedVolume.withSpeed(ids, volumeStrength);         // speed is read while volume follows it
-        active = SoundEngine.withInputs(ids, this, Catalog.porsche());   // and what the Sound hub's DSP follows
+        ids = SoundEngine.withInputs(ids, this, !jeep());        // and what the Sound hub's DSP follows
+        // the Silverado: only the standard readings are ever asked of the truck; GM extras wait to be confirmed
+        active = Catalog.silverado() ? com.strickland.jeepdash.core.SilveradoCatalog.pollable(ids) : ids;
         activeDirty = true;
     }
 
@@ -257,7 +261,7 @@ public class LinkService extends Service {
 
     private TabletHealth tablet;
 
-    /** The tablet's heat and battery watch (Jeep only; null on the Porsche). */
+    /** The tablet's heat and battery watch (Jeep only; null on the Porsche and the Silverado). */
     TabletHealth tablet() { return tablet; }
 
     /** The dash is in front: it shows the tablet's alerts itself, so no notification. */
@@ -322,7 +326,10 @@ public class LinkService extends Service {
 
     // ---------------- speed correction ----------------
 
-    private static String correctionKey() { return Catalog.porsche() ? "speed_corr_p" : "speed_corr"; }
+    private static String correctionKey() { return Catalog.vehicle().key("speed_corr"); }
+
+    /** The Jeep-line things (fast refresh, hot stall watch, Sound hub, timing pulled) exist on the Jeep only. */
+    private static boolean jeep() { return Catalog.vehicle() == Vehicle.JEEP; }
 
     /** This car's speed correction in percent (0 when none). */
     public double speedCorrection() { return speedCorrection; }
@@ -443,7 +450,9 @@ public class LinkService extends Service {
         long now = now();
         FuelUse f = fuel;
         f.drive(driveStartedMs);
-        if (Catalog.porsche())
+        if (Catalog.silverado())
+            f.silverado(FuelUse.fresh(values, "maf", now), FuelUse.fresh(values, "speed", now), now);
+        else if (Catalog.porsche())
             f.porsche(FuelUse.fresh(values, "maf", now), FuelUse.fresh(values, "lambda_r", now),
                     FuelUse.fresh(values, "lambda_l", now), FuelUse.fresh(values, "speed", now), now);
         else
@@ -489,7 +498,7 @@ public class LinkService extends Service {
 
     /** Ticker thread: while the gauge is on screen or on the dash, works it out; blank at once when it means nothing. */
     private void workOutTiming() {
-        if (Catalog.porsche() || !(TimingPulled.needsInputs(wanted()) || TimingPulled.needsInputs(dashShown))) return;
+        if (!jeep() || !(TimingPulled.needsInputs(wanted()) || TimingPulled.needsInputs(dashShown))) return;
         long now = now();
         Double pulled = timing.update(values, now);
         if (pulled != null) values.put(TimingPulled.GAUGE, pulled, now);
@@ -589,6 +598,9 @@ public class LinkService extends Service {
 
     public int readsPerSecond() { return readsPerSec; }
 
+    /** True while a drive log is being written (the Silverado strip's REC). */
+    public boolean recording() { return log != null; }
+
     public LiveValues values() { return values; }
 
     public Status status() { return status; }
@@ -596,13 +608,13 @@ public class LinkService extends Service {
     public String statusDetail() { return detail; }
 
     /** True when the experimental fast refresh exists for this vehicle (the Jeep line for now). */
-    public boolean fastRefreshAvailable() { return !Catalog.porsche(); }
+    public boolean fastRefreshAvailable() { return jeep(); }
 
     /** OFF, ON, or BACKED_OFF when it was dropped again because readings went missing. */
     public PollRunner.Fast fastRefresh() {
         Poller r = runner;
         if (r instanceof PollRunner) return ((PollRunner) r).fastRefresh();
-        if (Catalog.porsche()) return PollRunner.Fast.OFF;       // the Jeep line only
+        if (!jeep()) return PollRunner.Fast.OFF;       // the Jeep line only
         return getSharedPreferences("link", MODE_PRIVATE).getBoolean("fast", false) ? PollRunner.Fast.ON : PollRunner.Fast.OFF;
     }
 
@@ -710,12 +722,12 @@ public class LinkService extends Service {
     private volatile boolean stallOn;
     private final com.strickland.jeepdash.core.StallWatch stallWatch = new com.strickland.jeepdash.core.StallWatch();
 
-    public boolean stallWatchAvailable() { return !Catalog.porsche(); }
+    public boolean stallWatchAvailable() { return jeep(); }
     public boolean stallWatchOn() { return stallOn; }
 
     /** Hot stall watch on or off. On: only its values are read, with the fast refresh, until it is turned off. */
     public void setStallWatch(boolean on) {
-        if (on == stallOn || Catalog.porsche()) return;
+        if (on == stallOn || !jeep()) return;
         stallOn = on;
         getSharedPreferences("link", MODE_PRIVATE).edit().putBoolean("stall_watch", on).apply();
         Poller r = runner;
@@ -764,7 +776,7 @@ public class LinkService extends Service {
                 answerCodes(job, c.left, c.outcome);
             } else {
                 List<Integer> codes = r.readCodes();
-                String m = MisfireCodes.first(codes, Catalog.porsche());
+                String m = MisfireCodes.first(codes, Catalog.vehicle());
                 if (m != null && misfire != null) misfire.trigger(now(), m);     // misfire code in the list: keep 30 s either side
                 answerCodes(job, codes, null);
             }
@@ -814,7 +826,7 @@ public class LinkService extends Service {
         lastUsefulMs = now();
         instance = this;
         // the tablet's heat and battery: watched behind every screen, layout or not
-        if (com.strickland.jeepdash.core.TabletWatch.wanted(Catalog.porsche())) {
+        if (com.strickland.jeepdash.core.TabletWatch.wanted(Catalog.vehicle())) {
             tablet = new TabletHealth(this, values);
             tablet.start();
         }
@@ -835,7 +847,7 @@ public class LinkService extends Service {
         volumeStrength = SpeedVolume.Strength.of(getSharedPreferences("link", MODE_PRIVATE).getString(VOLUME_PREF, null));
         SharedPreferences dash = getSharedPreferences(DashApp.PREFS, MODE_PRIVATE);
         recordAll = getSharedPreferences("link", MODE_PRIVATE).getBoolean("record_all", false);
-        stallOn = !Catalog.porsche() && getSharedPreferences("link", MODE_PRIVATE).getBoolean("stall_watch", false);
+        stallOn = jeep() && getSharedPreferences("link", MODE_PRIVATE).getBoolean("stall_watch", false);
         savedGearing = dash.getFloat(GEARING_KEY, 0);
         gears.restore(savedGearing);                // what earlier drives taught it about this car
         speedCorrection = SpeedCorrection.clamp(dash.getFloat(correctionKey(), 0));
@@ -961,7 +973,7 @@ public class LinkService extends Service {
 
     /** True while the sound side should outlive the dash: the Tablet DSP is switched on, or the player is playing. */
     private boolean soundWanted() {
-        if (Catalog.porsche()) return false;
+        if (!jeep()) return false;
         LosslessPlayer p = player;
         return SoundPrefs.of(this).getBoolean(SoundPrefs.ENABLED, false) || (p != null && p.playing());
     }
@@ -1109,6 +1121,11 @@ public class LinkService extends Service {
                 if (GATE.isPaused()) {          // Jeep Tune has the dongle: no connecting, no retries
                     setStatus(Status.PAUSED, PAUSED_DETAIL);
                     pause(500);
+                    continue;
+                }
+                if (Catalog.silverado()) {      // the dongle's J1850 VPW setup is not known yet: do not try to connect
+                    setStatus(Status.SEARCHING, SilveradoProtocol.WAITING_STATUS);
+                    pause(RETRY_MS);
                     continue;
                 }
                 if (!hasBluetoothPermission()) {
@@ -1410,6 +1427,7 @@ public class LinkService extends Service {
         reader.start();
 
         // the Porsche speaks a different language on a different line; which car this is was chosen in SETUP
+        // (the Silverado never gets here: workLoop waits for the dongle capture, see SilveradoProtocol.SETUP)
         Poller r;
         if (Catalog.porsche()) {
             r = new KwpRunner(s, values, LinkService::now);
@@ -1489,7 +1507,7 @@ public class LinkService extends Service {
         watchCayenne();
         sampleMisfire();
         if (++tickCount % 5 == 0) followSpeed();
-        if (tickCount % 5 == 0 && !Catalog.porsche()) {
+        if (tickCount % 5 == 0 && jeep()) {
             followSoundRoute();
             sound.tick(this, values, now());
         }

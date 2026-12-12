@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 
 import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.NormalReadings;
+import com.strickland.jeepdash.core.Vehicle;
 
 /**
  * The one NormalReadings (learning alerts) for the app, fed by LinkService whichever screen is in front and read
@@ -21,11 +22,11 @@ final class NormalStore {
     private static long savedAt;
 
     static synchronized NormalReadings get(Context c) {
-        boolean porsche = Catalog.porsche();
-        if (normal == null || normal.porsche() != porsche) {
+        Vehicle vehicle = Catalog.vehicle();
+        if (normal == null || normal.vehicle() != vehicle) {
             save();                                 // the other car's, if it was loaded
             prefs = c.getApplicationContext().getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE);
-            normal = NormalReadings.restore(prefs.getString(NormalReadings.storeKey(porsche), null), porsche);
+            normal = NormalReadings.restore(prefs.getString(NormalReadings.storeKey(vehicle), null), vehicle);
         }
         return normal;
     }
@@ -40,6 +41,6 @@ final class NormalStore {
     /** Saves now if anything changed (an accepted reading, learning started again, the service closing). */
     static synchronized void save() {
         if (normal == null || !normal.unsaved()) return;
-        prefs.edit().putString(NormalReadings.storeKey(normal.porsche()), normal.save()).apply();
+        prefs.edit().putString(NormalReadings.storeKey(normal.vehicle()), normal.save()).apply();
     }
 }
