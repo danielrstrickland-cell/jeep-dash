@@ -14,8 +14,38 @@ public final class SilveradoFace {
     private SilveradoFace() { }
 
     public static final String GRID = "s_grid", LIST = "s_list";
+    /** The Terminal look (green monospace on black): the same Grid and List, dressed differently, each saved on its own. */
+    public static final String TERM_GRID = "s_tgrid", TERM_LIST = "s_tlist";
 
-    public static boolean isSilveradoLook(String look) { return GRID.equals(look) || LIST.equals(look); }
+    public static boolean isSilveradoLook(String look) {
+        return GRID.equals(look) || LIST.equals(look) || TERM_GRID.equals(look) || TERM_LIST.equals(look);
+    }
+
+    /** True for the two List looks (teal and Terminal). */
+    public static boolean isList(String look) { return LIST.equals(look) || TERM_LIST.equals(look); }
+
+    /** True for the Terminal looks. */
+    public static boolean isTerminal(String look) { return TERM_GRID.equals(look) || TERM_LIST.equals(look); }
+
+    /** The other of a pair: Grid to List and back, in the same dress (a swipe sideways). */
+    public static String otherShape(String look) {
+        switch (look) {
+            case GRID: return LIST;
+            case LIST: return GRID;
+            case TERM_GRID: return TERM_LIST;
+            case TERM_LIST: return TERM_GRID;
+            default: return look;
+        }
+    }
+
+    /**
+     * True for a saved Silverado layout that shows one reading on two tiles and has no VOLTS tile (the owner's Grid had
+     * TRANS TEMP twice where VOLTS belongs): the default is used instead. A layout with VOLTS that repeats a reading on
+     * purpose is left alone.
+     */
+    public static boolean brokenSavedLayout(java.util.List<String> paramIds) {
+        return new java.util.HashSet<>(paramIds).size() != paramIds.size() && !paramIds.contains("batt_v");
+    }
 
     /** The smallest a tile or row may be made when editing (dp): rows are low. */
     public static final float MIN_SIZE = 24;
@@ -78,9 +108,23 @@ public final class SilveradoFace {
         LIST_DECIMALS.put("mpg", 1);
     }
 
+    /**
+     * The Terminal look's amber: a reading outside normal. Either fuel trim beyond 10 % either way, coolant over 225 F,
+     * transmission over 200 F, volts under 12.5 or over 15. {@code unit} is the unit the reading is shown in (F or C).
+     */
+    public static boolean watch(String id, String unit, Double v) {
+        if (id == null || v == null) return false;
+        boolean celsius = unit != null && unit.endsWith("C");
+        if (id.startsWith("ltft") || id.startsWith("stft")) return Math.abs(v) > 10;
+        if ("coolant".equals(id)) return (celsius ? v * 9 / 5 + 32 : v) > 225;
+        if ("trans_temp".equals(id)) return (celsius ? v * 9 / 5 + 32 : v) > 200;
+        if ("batt_v".equals(id)) return v < 12.5 || v > 15;
+        return false;
+    }
+
     /** The readings that share a tile or row with this one ("+3/+2"): null for most. */
     public static String partner(String look, String id) {
-        return (LIST.equals(look) ? LIST_PARTNER : GRID_PARTNER).get(id);
+        return (isList(look) ? LIST_PARTNER : GRID_PARTNER).get(id);
     }
 
     /** The look's partner ids added to the given ones, so a shared tile gets both read (the given set is not changed). */

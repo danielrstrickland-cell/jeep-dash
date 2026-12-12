@@ -74,7 +74,7 @@ public class SilveradoRealTest {
         T.eq(Arrays.asList("60 06 00", "60 05 03 01", "61 04 00 06 68 6a f1 01 00 17 01"), t.sent, "setup on 03A, no baud frame, no 20 mask");
         T.eq(Arrays.asList(1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21, 24, 25, 28, 30),
                 new ArrayList<>(r.supported()), "supported set");
-        for (int i = 0; i < 6; i++) { clock[0] += 100; T.ok(r.poll(), "poll"); }
+        for (int i = 0; i < 7; i++) { clock[0] += 100; T.ok(r.poll(), "poll"); }       // one of them the dongle's volts read, unanswered here
         T.near(710.25, v.get("rpm", clock[0]), 1e-9, "rpm from the real reply");
         T.ok(v.get("batt_v", clock[0]) == null && v.get("run_time", clock[0]) == null, "unsupported tiles stay blank (--)");
         for (String s : t.sent) T.ok(!s.contains("f1 01 42 ") && !s.contains("f1 01 1f ") && !s.contains("f1 01 20 "), "never polled: " + s);

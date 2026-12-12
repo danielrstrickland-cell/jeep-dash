@@ -125,6 +125,10 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         prefs = getSharedPreferences("dash", MODE_PRIVATE);
         looks = HoloFace.looks(Catalog.vehicle());
         look = prefs.getString(lookKey(), looks[0]);
+        if (Catalog.silverado() && !prefs.getBoolean("silverado_terminal_done", false)) {     // Terminal is the Silverado's look; once for those already using the teal ones
+            prefs.edit().putBoolean("silverado_terminal_done", true).putString(lookKey(), looks[0]).apply();
+            look = looks[0];
+        }
         if (!Arrays.asList(looks).contains(look)) look = looks[0];
         xp = new XpTheme(prefs.getString("xp_scheme", "Blue"));
         xp.setMode(prefs.getString("xp_mode", NightHours.AUTO));
@@ -167,7 +171,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     private Theme theme() {
         switch (look) {
             case "jeep": return jeep;
-            case "s_grid": case "s_list": return new SilveradoTheme(look);
+            case "s_grid": case "s_list": case "s_tgrid": case "s_tlist": return new SilveradoTheme(look);
             case "retro": case "p_retro": return new RetroTheme(look);
             case "p_gt": return new GtTheme();
             case "p_watch":
@@ -186,6 +190,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case "retro": case "p_retro": return "80s DIGITAL";
             case "p_gt": return "GT STYLE";
             case "p_watch": return "WATCH";
+            case "s_tgrid": return "TERMINAL";
+            case "s_tlist": return "TERMINAL LIST";
             case "s_grid": return "GRID";
             case "s_list": return "LIST";
             case "holo": return "HOLO";
@@ -949,7 +955,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     private void swipeLook() {
         if (!SilveradoFace.isSilveradoLook(look)) return;
         view.chrome.editing = false;
-        look = SilveradoFace.GRID.equals(look) ? SilveradoFace.LIST : SilveradoFace.GRID;
+        look = SilveradoFace.otherShape(look);
         prefs.edit().putString(lookKey(), look).apply();
         view.chrome.tab = "gauges";
         applyLook();

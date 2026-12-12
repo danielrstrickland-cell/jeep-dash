@@ -56,6 +56,11 @@ public final class LayoutCodec {
             }
         }
         if (l.gauges.isEmpty()) return defaultFor(look, w, h);
+        if (SilveradoFace.isSilveradoLook(look)) {       // a saved Grid or List with one reading on two tiles (TRANS TEMP twice): start again from the default
+            java.util.List<String> ids = new java.util.ArrayList<>();
+            for (GaugeSpec g : l.gauges) ids.add(g.paramId);
+            if (SilveradoFace.brokenSavedLayout(ids)) return defaultFor(look, w, h);
+        }
         l.clampAll();
         return l;
     }
@@ -74,9 +79,9 @@ public final class LayoutCodec {
         Layout l = new Layout(w, h, HoloFace.minSize(look));
         if (HoloFace.isHolo(look)) {
             holo(l, sx, sy);
-        } else if (SilveradoFace.GRID.equals(look)) {
+        } else if (SilveradoFace.GRID.equals(look) || SilveradoFace.TERM_GRID.equals(look)) {
             SilveradoFace.grid(l, w, h);               // laid out on the real screen, not scaled from 1280 x 800
-        } else if (SilveradoFace.LIST.equals(look)) {
+        } else if (SilveradoFace.LIST.equals(look) || SilveradoFace.TERM_LIST.equals(look)) {
             SilveradoFace.list(l, w, h);
         } else if ("retro".equals(look)) {
             // the Jeep in 1980s digital: tachometer band across the top, big speed in the middle, bars either side

@@ -28,11 +28,11 @@ public final class HoloFace {
     /** The looks a car offers, in the order the switch button steps through them. Holo (and its 3D truck) is the Jeep's. */
     public static String[] looks(boolean porsche) { return looks(porsche ? Vehicle.PORSCHE : Vehicle.JEEP); }
 
-    /** The Silverado's: the plain Grid and List readouts first, then XP and 80s digital. No 3D, Holo or trail. */
+    /** The Silverado's: the Terminal Grid and List first, then the teal Grid and List, then XP and 80s digital. No 3D, Holo or trail. */
     public static String[] looks(Vehicle v) {
         switch (v) {
             case PORSCHE: return new String[]{"p_retro", "p_gt", "p_watch"};
-            case SILVERADO: return new String[]{"s_grid", "s_list", "xp", "retro"};
+            case SILVERADO: return new String[]{"s_tgrid", "s_tlist", "s_grid", "s_list", "xp", "retro"};
             default: return new String[]{"xp", "jeep", "retro", "holo"};
         }
     }

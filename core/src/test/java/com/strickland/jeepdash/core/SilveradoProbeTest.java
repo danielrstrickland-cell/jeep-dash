@@ -281,7 +281,7 @@ public class SilveradoProbeTest {
             r.acked = true;
             if (inner[0] == 0x60 && inner[1] == 0x05) lineCode = inner[2] & 0xff;
             if (!wantReply) return r;
-            if (!keyOn || lineCode != 0x03) { r.noResponse = true; return r; }
+            if (!keyOn || lineCode != 0x03 || inner[0] == 0x60) { r.noResponse = true; return r; }     // 60 20 (the dongle's volts) is not on this fake
             byte[] msg = Arrays.copyOfRange(inner, 4, inner.length - 1);
             int mode = msg[3] & 0xff, pid = msg.length > 4 ? msg[4] & 0xff : -1;
             String reply = null;

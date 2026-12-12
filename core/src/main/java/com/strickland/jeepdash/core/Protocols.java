@@ -71,7 +71,8 @@ public final class Protocols {
     static {
         String[][] groups = {GENERIC_SETUP_PRE, {GENERIC_INIT, GENERIC_FIRST_QUERY}, GENERIC_SETUP_POST,
                 {STOP_KEEPALIVE, SCI_FAST, SCI_SLOW, SCI_TIMING_FAST}, GENERIC_LEAVE, SCI_SETUP,
-                KWP_SETUP_PRE, {KWP_INIT}, KWP_SETUP_POST, {KwpCodes.READ}};
+                KWP_SETUP_PRE, {KWP_INIT}, KWP_SETUP_POST, {KwpCodes.READ},
+                {SilveradoProtocol.BATTERY_FRAME}};      // the dongle's own OBD-socket voltage read (Silverado's volts tile)
         for (String[] g : groups) for (String c : g) FIXED.add(c);
     }
 

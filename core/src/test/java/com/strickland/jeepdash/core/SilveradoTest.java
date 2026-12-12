@@ -276,7 +276,7 @@ public class SilveradoTest {
     public static void looksPerVehicle() {
         T.eq(Arrays.asList("xp", "jeep", "retro", "holo"), Arrays.asList(HoloFace.looks(Vehicle.JEEP)), "Jeep");
         T.eq(Arrays.asList("p_retro", "p_gt", "p_watch"), Arrays.asList(HoloFace.looks(Vehicle.PORSCHE)), "Cayenne");
-        T.eq(Arrays.asList("s_grid", "s_list", "xp", "retro"), Arrays.asList(HoloFace.looks(Vehicle.SILVERADO)), "Silverado: Grid first");
+        T.eq(Arrays.asList("s_tgrid", "s_tlist", "s_grid", "s_list", "xp", "retro"), Arrays.asList(HoloFace.looks(Vehicle.SILVERADO)), "Silverado: Terminal first, the teal Grid and List stay");
         for (String look : HoloFace.looks(Vehicle.SILVERADO)) T.ok(!HoloFace.isHolo(look), "no Holo for the Silverado");
         T.eq(Arrays.asList(HoloFace.looks(false)), Arrays.asList(HoloFace.looks(Vehicle.JEEP)), "boolean form unchanged");
     }

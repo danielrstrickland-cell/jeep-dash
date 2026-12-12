@@ -277,7 +277,8 @@ public class TruckTestTest {
     }
 
     public static void theLiveLinkListIsNotWidened() {
-        T.ok(!Protocols.allowed(b("60 20")), "60 20 is not on the live list");
+        T.ok(Protocols.allowed(b("60 20")), "60 20 (the dongle's socket voltage) is on the live list, as a dongle-only read");
+        T.ok(!Protocols.allowed(b("60 20 00")) && !Protocols.allowed(b("60 21")) && !Protocols.allowed(b("60 01")), "and nothing next to it");
         T.ok(!Protocols.allowed(SilveradoProtocol.wrap(SilveradoProtocol.readPending())), "mode 07 is not on the live list");
         T.ok(!Protocols.allowedProbe(b("60 20")) && !Protocols.allowedGmScan(b("60 20")), "nor the probe's or the scan's");
         T.ok(!Protocols.allowedWrite(SilveradoProtocol.wrap(SilveradoProtocol.readPending())), "and not a write");
