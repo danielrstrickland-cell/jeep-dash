@@ -303,3 +303,30 @@ Neither engine computer reports fuel use; the dash works it out from values it a
 - Incomplete: while moving (the last speed reading at 1 mph or more, trusted for up to 60 s when readings
   stop), time with no fresh fuel reading is counted. Over a tenth of the moving time and over 10 s, the drive's
   totals go blank and the fill-up estimate is refused for calibration.
+
+## Silverado (2003 Chevy Silverado 1500, 4.3 L LU3, 4L60E): J1850 VPW
+
+Not captured yet. What is known comes from the standard, not from the dongle.
+
+Known (SAE J1850 VPW, J1979 over it):
+- Request header `68 6A F1` (priority/type 68, all engine computers 6A, tester F1), then mode, data, CRC. Reply header from the
+  engine computer `48 6B 10`, mode + 0x40, data, CRC. Mode 01 request is one PID: `68 6A F1 01 <pid> crc`; the reply is
+  `48 6B 10 41 <pid> A [B] crc`, so it decodes like the Jeep's generic replies (`Param.decode(Source.GENERIC)`).
+- CRC is the J1850 CRC-8: polynomial 0x1D, start 0xFF, result inverted, over every byte before it. `68 6A F1 01 00` has CRC `17`
+  (the GearWrench app's first VPW try on the Jeep carried it, see Vehicle above). `68 6A F1 03` has `CD`, `68 6A F1 04` has `9E`.
+- Mode 03 (stored codes) reply: `48 6B 10 43` then up to three codes as two bytes each, padded with `00 00`, CRC; more codes come
+  in more frames (no count byte, unlike CAN). Mode 04 clears them; the positive reply is `48 6B 10 44 crc`.
+- GM enhanced reads (mode 22, `68 6A F1 22 <hi> <lo> crc`, reply `48 6B 10 62 <hi> <lo> A crc`): trans fluid temp 1940 and fuel
+  level 1155 are from forum posts, as are their scalings; gear, converter slip, knock retard and battery volts have no PID yet.
+  All unconfirmed; the dash does not send them and `Protocols.allowed` does not list mode 22.
+
+Unknown, needs the GearWrench app captured on the truck (fill `SilveradoProtocol.SETUP`):
+- The dongle's line-select command for J1850 VPW (the `60 05 xx 01` byte; 02, 01, 19 and 07 are the K-line, SCI and CAN values
+  seen so far), its baud/timing commands, any keep-alive and reply-filter frames, and how it leaves the line.
+- Whether the dongle wants the whole message with its CRC inside the `61 04 <len> ... 01` frame as the Jeep's generic line does (assumed
+  in `SilveradoProtocol.wrap`, nothing more), or adds the CRC itself, and what it returns for a mode 03 with several frames.
+- Whether this truck answers PID 42 (control module voltage) and which PIDs the supported-PID masks (00, 20, 40) list.
+
+Rules kept: `Protocols.allowed` takes only the mode 01 (one PID) and mode 03 VPW reads, each with a correct CRC; `allowedWrite` adds only
+the mode 04 clear, used from the Codes screen after confirmation with engine speed read as 0, as on the Jeep. Until the capture
+exists the link code does not connect for the Silverado.

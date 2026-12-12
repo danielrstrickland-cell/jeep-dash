@@ -41,15 +41,22 @@ public final class HoloFace {
 
     private static final GaugeType[] PLAIN = {GaugeType.DIAL, GaugeType.DIGITAL, GaugeType.BAR};
     private static final String[] PLAIN_NAMES = {"Dial", "Digital", "Bar"};
+    /** The Silverado's Grid and List have one style: a tile (or a row). */
+    private static final GaugeType[] TILE = {GaugeType.DIGITAL};
+    private static final String[] TILE_NAMES = {"Tile / row"};
     private static final GaugeType[] HOLO = {GaugeType.DIGITAL, GaugeType.BAR, GaugeType.DIAL, GaugeType.HEX,
             GaugeType.ARC_LEFT, GaugeType.ARC_RIGHT};
     private static final String[] HOLO_NAMES = {"Panel", "Big readout", "Ring", "Hexagon", "Arc, left of the truck",
             "Arc, right of the truck"};
 
     /** The styles a reading's gauge can take in this look. The truck view is not one of them. */
-    public static GaugeType[] styles(String look) { return (isHolo(look) ? HOLO : PLAIN).clone(); }
+    public static GaugeType[] styles(String look) {
+        return SilveradoFace.isSilveradoLook(look) ? TILE.clone() : (isHolo(look) ? HOLO : PLAIN).clone();
+    }
 
-    public static String[] styleNames(String look) { return (isHolo(look) ? HOLO_NAMES : PLAIN_NAMES).clone(); }
+    public static String[] styleNames(String look) {
+        return SilveradoFace.isSilveradoLook(look) ? TILE_NAMES.clone() : (isHolo(look) ? HOLO_NAMES : PLAIN_NAMES).clone();
+    }
 
     // ---------------- panels with two readings ----------------
 

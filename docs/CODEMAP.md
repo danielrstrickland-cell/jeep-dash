@@ -8,6 +8,8 @@ services and drawing, calling into core. Put logic in core with a test; keep app
 - `app/LinkService` keeps the dongle connection alive, runs the read loop, feeds `LiveValues`, opens drive logs, MARK and engine-stopped captures, fuel and learning alerts.
 - `core/DongleSession`, `XtoolFrame`, `Protocols`, `PollScheduler`, `PollRunner`: dongle frames and what to ask next (Jeep SCI line vs OBD2).
 - `core/Catalog`, `Param`, `PorscheCatalog`, `KwpBlocks`, `KwpRunner`: what values exist and how each is decoded (Jeep and Cayenne).
+- `core/Vehicle` (JEEP, PORSCHE, SILVERADO; ids, pref-key suffixes "", "_p", "_s", titles): which vehicle the app is set up for; `Catalog.vehicle()`, `Catalog.porsche()` (Cayenne only), `Catalog.silverado()`. Jeep-line-only things (fast refresh, stall watch, tests, timing pulled, Sound hub, tablet heat watch) test `Vehicle.JEEP`.
+- `core/SilveradoCatalog` (J1979 mode 01 values in US units plus GM mode 22 extras flagged `unconfirmed`, never polled; `pollable()`), `SilveradoProtocol` (VPW header 68 6A F1, reply 48 6B 10, J1850 CRC-8, mode 01/03/04 messages, mode 22 layout in one place, `SETUP` empty until the GearWrench capture on the truck), `SilveradoCodes`, `SilveradoFace` (Grid/List tiles, labels, figures, default layouts). There is no Silverado runner yet: `LinkService.workLoop` shows "Silverado link: waiting for the dongle capture" and does not connect.
 - `core/SciCodes`, `SciCodeNames`, `KwpCodes`: trouble codes; the only car write is clearing codes.
 - `core/LiveValues`: latest value per id, with staleness. `core/PauseGate`, `app/BusyReceiver`: yield the dongle to Jeep Tune.
 
@@ -22,6 +24,7 @@ services and drawing, calling into core. Put logic in core with a test; keep app
 
 ## Dash screens and looks
 - `app/DashActivity` (main screen, menu, Drive logs), `DashView` + `theme/*` (looks: XP, retro, GT, Jeep, Holo), `core/Layout`, `LayoutCodec`, `GaugeSpec`, `GaugeType`, `DashMenu`, `HoloFace`.
+- Silverado looks: `theme/SilveradoTheme` draws the Grid (`s_grid`) and List (`s_list`) from `core/SilveradoFace`; `DashView.tilesTouch` does hold-to-swap and swipe-to-switch (`Chrome.tiles`). Layouts are saved under `Vehicle.layoutKey(look)`.
 - `app/GaugeSettingsDialog`, `CodesDialog`, `ScanDialog`, `TuneLogActivity`, `NormalDialog`.
 
 ## Holo 3D truck
