@@ -332,12 +332,12 @@ Unknown (no capture of the GearWrench app on the truck is possible, so the app f
 
 **Find truck link (`SilveradoProbe`, run from Diagnostics, Silverado only; Protocols.allowedProbe).** Needs the key on. Sends, with a
 timestamped TX/RX log (file `silverado-probe-<date>.txt` in Downloads/JeepDash, a RESULT summary line first):
-1. The dongle information requests `60 cb`, `60 c8`, `60 c1`, `60 d3`, `60 c0`, `60 c9` (logged only).
-2. For each line code xx in 03, 04, 05, 06, 08..18, 1a..3f (01, 02, 07, 19 are known other lines; 59 codes), two tries:
+1. The dongle information requests `60 c9`, `60 c0`, `60 c1`, `60 cb` (logged only). Never `60 c8`: in XTOOL's own app it enters the dongle's boot loader ([vehiclebench xtool-a30m notes](https://github.com/v0l/vehiclebench/blob/HEAD/docs/sources/xtool-a30m.md)); `60 ca` writes firmware and `60 fe` sets a work mode.
+2. For line code xx = 03 then 04 only (XTOOL's protocol table, same source: 01 KWP2000, 02 ISO 9141, 03/04 SAE J1850 VPW and PWM, 05 KW1281, 07/08/09/11/1e/21 CAN, 15-17 BMW, 1a/1b/23 DoIP, 1c CAN FD; no blind sweep, since the DoIP codes may drive pin 8 to battery voltage), two tries:
    A: `60 06 00`, `60 05 xx 01`, request. B: `60 06 00`, `60 05 xx 01`, `60 02 00 00 28 a0 00 08` (10400 baud), request.
    The request is `61 04 00 06 68 6a f1 01 00 17 01` (mode 01 PID 00), up to 1.5 s per try; `01 ff ff`, no reply or an error is a miss.
 3. A hit is any answer holding `41 00` and four bytes, with or without header and CRC. It is repeated twice more, then PID 0c and
-   mode 03 are read once, and the line code with its variant is saved in the `link` prefs as `silverado_link` (e.g. `12B`). The
+   mode 03 are read once, and the line code with its variant is saved in the `link` prefs as `silverado_link` (e.g. `03A`). The
    supported PID bitmap is decoded into the log summary. `60 06 00` ends it. It stops on cancel or Bluetooth loss.
 Never sent: `60 01 ..` (pin/voltage), mode 04, mode 22, codes 01/02/07/19 or any other frame; `Protocols.allowedProbe` is an exact list
 and the probe refuses anything else (tests in `SilveradoProbeTest`).

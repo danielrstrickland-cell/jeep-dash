@@ -61,18 +61,16 @@ public class SilveradoProbeTest {
 
     public static void candidateCodesAndOrder() {
         List<Integer> c = SilveradoProtocol.candidateCodes();
-        T.eq(Arrays.asList(3, 4, 5, 6, 8, 9), c.subList(0, 6), "03 04 05 06 then 08");
-        T.ok(c.contains(0x18) && c.contains(0x1a) && c.contains(0x3f), "08..18 and 1a..3f");
-        for (int skip : new int[]{0, 1, 2, 7, 0x19, 0x40, 0x41, 0xff}) T.ok(!c.contains(skip), "not " + skip);
-        T.eq(4 + 17 + 38, c.size(), "59 codes");
+        T.eq(Arrays.asList(3, 4), c, "only 03 (VPW) and 04 (PWM)");
+        for (int skip : new int[]{0, 1, 2, 5, 7, 0x15, 0x19, 0x1a, 0x1b, 0x1c, 0x23, 0x3f, 0x40, 0xff}) T.ok(!c.contains(skip), "not " + skip);
         List<SilveradoProbe.Attempt> plan = SilveradoProbe.plan();
         T.eq(c.size() * 2, plan.size(), "two variants each");
         T.eq("0x03 (A)", plan.get(0).toString(), "first");
         T.eq("0x03 (B)", plan.get(1).toString(), "then the baud variant");
         T.eq("0x04 (A)", plan.get(2).toString(), "then the next code");
-        T.eq("0x3f (B)", plan.get(plan.size() - 1).toString(), "last");
-        T.eq(Arrays.asList("60 06 00", "60 05 12 01"), new SilveradoProtocol.Link(0x12, false).setupFrames(), "variant A frames");
-        T.eq(Arrays.asList("60 06 00", "60 05 12 01", "60 02 00 00 28 a0 00 08"), new SilveradoProtocol.Link(0x12, true).setupFrames(),
+        T.eq("0x04 (B)", plan.get(plan.size() - 1).toString(), "last");
+        T.eq(Arrays.asList("60 06 00", "60 05 03 01"), new SilveradoProtocol.Link(0x03, false).setupFrames(), "variant A frames");
+        T.eq(Arrays.asList("60 06 00", "60 05 03 01", "60 02 00 00 28 a0 00 08"), new SilveradoProtocol.Link(0x03, true).setupFrames(),
                 "variant B frames");
         T.eq("61 04 00 06 68 6a f1 01 00 17 01", Hex.str(SilveradoProbe.request()), "the request");
     }
@@ -81,11 +79,12 @@ public class SilveradoProbeTest {
         Fake f = new Fake();
         SilveradoProbe.Outcome o = probe(f).run();
         T.eq(SilveradoProbe.End.MISS, o.end, "nothing found");
-        T.eq(Arrays.asList("60 cb", "60 c8", "60 c1", "60 d3", "60 c0", "60 c9"), f.sent.subList(0, 6), "dongle info first");
-        T.eq(Arrays.asList("60 06 00", "60 05 03 01", "61 04 00 06 68 6a f1 01 00 17 01"), f.sent.subList(6, 9), "variant A of 03");
+        T.eq(Arrays.asList("60 c9", "60 c0", "60 c1", "60 cb"), f.sent.subList(0, 4), "dongle info first, never 60 c8");
+        T.ok(!f.sent.contains("60 c8"), "no boot loader command");
+        T.eq(Arrays.asList("60 06 00", "60 05 03 01", "61 04 00 06 68 6a f1 01 00 17 01"), f.sent.subList(4, 7), "variant A of 03");
         T.eq(Arrays.asList("60 06 00", "60 05 03 01", "60 02 00 00 28 a0 00 08", "61 04 00 06 68 6a f1 01 00 17 01"),
-                f.sent.subList(9, 13), "variant B of 03");
-        T.eq("60 05 04 01", f.sent.get(14), "then 04");
+                f.sent.subList(7, 11), "variant B of 03");
+        T.eq("60 05 04 01", f.sent.get(12), "then 04");
         T.eq("60 06 00", f.sent.get(f.sent.size() - 1), "keep-alive off at the end");
         T.ok(o.summary.startsWith("RESULT: MISS"), "summary says miss: " + o.summary);
         T.ok(o.report().startsWith("RESULT: MISS") && o.log.contains("TX 60 cb") && o.log.contains("[+0."), "log with times");
@@ -98,34 +97,34 @@ public class SilveradoProbeTest {
 
     public static void hitOnVariantBWithHeader() {
         Fake f = new Fake();
-        f.goodCode = 0x12;
+        f.goodCode = 0x04;
         f.needBaud = true;
         List<String> progress = new ArrayList<>();
         SilveradoProbe p = probe(f);
         p.setProgress((line, done, total) -> progress.add(line));
         SilveradoProbe.Outcome o = p.run();
         T.eq(SilveradoProbe.End.HIT, o.end, "found");
-        T.eq("12B", o.link.toPref(), "code and variant");
+        T.eq("04B", o.link.toPref(), "code and variant");
         T.eq(decoded(), o.pids, "supported PIDs from the bitmap");
-        T.ok(o.summary.contains("0x12") && o.summary.contains("variant B") && o.summary.contains("0c"), "summary: " + o.summary);
-        T.eq("Trying setting 0x12 (B)... 30 of 118", progress.get(progress.size() - 1), "progress line");
+        T.ok(o.summary.contains("0x04") && o.summary.contains("variant B") && o.summary.contains("0c"), "summary: " + o.summary);
+        T.eq("Trying setting 0x04 (B)... 4 of 4", progress.get(progress.size() - 1), "progress line");
         int requests = 0;
         for (String s : f.sent) if (s.equals("61 04 00 06 68 6a f1 01 00 17 01")) requests++;
-        T.eq(30 + 2, requests, "30 tries (the 30th a hit), then confirmed twice more");
+        T.eq(4 + 2, requests, "4 tries (the 4th a hit), then confirmed twice more");
         String tail = String.join("|", f.sent.subList(f.sent.size() - 6, f.sent.size()));
         T.ok(tail.contains("61 04 00 06 68 6a f1 01 0c " + Hex.str(new byte[]{(byte) SilveradoProtocol.crc(b("68 6a f1 01 0c"), 5)}) + " 01")
                 && tail.contains("68 6a f1 03 cd 01") && tail.endsWith("60 06 00"), "rpm, mode 03, then leave: " + tail);
         T.ok(o.log.contains("1726.0 rpm") && o.log.contains("P0301"), "rpm and codes in the log: " + o.log);
-        T.ok(!f.sent.contains("60 05 13 01"), "stops at the hit");
+        T.ok(f.sent.lastIndexOf("60 05 04 01") > 0, "stops at the hit");
     }
 
     public static void hitWithoutHeaderOrCrcAndPlainTail() {
         Fake f = new Fake();
-        f.goodCode = 0x05;
+        f.goodCode = 0x03;
         f.withHeader = false;
         SilveradoProbe.Outcome o = probe(f).run();
         T.eq(SilveradoProbe.End.HIT, o.end, "found without header");
-        T.eq("05A", o.link.toPref(), "variant A of 05");
+        T.eq("03A", o.link.toPref(), "variant A of 03");
     }
 
     public static void hitDetection() {
@@ -180,10 +179,10 @@ public class SilveradoProbeTest {
 
     public static void bluetoothLossStopsWithoutSendingMore() {
         Fake f = new Fake();
-        f.closeAtFrame = 20;
+        f.closeAtFrame = 8;
         SilveradoProbe.Outcome o = probe(f).run();
         T.eq(SilveradoProbe.End.LOST, o.end, "lost");
-        T.eq(21, f.sent.size(), "nothing sent after the link closed");
+        T.eq(9, f.sent.size(), "nothing sent after the link closed");
         T.ok(o.summary.startsWith("RESULT: LOST"), o.summary);
         // a dongle that never acknowledges counts as lost too
         Fake silent = new Fake() {
@@ -201,11 +200,10 @@ public class SilveradoProbeTest {
     // ---------------- allowlists ----------------
 
     public static void probeAllowlistIsExact() {
-        String[] ok = {"60 cb", "60 c8", "60 c1", "60 d3", "60 c0", "60 c9", "60 06 00", "60 05 03 01", "60 05 3f 01", "60 05 1a 01",
-                "60 05 18 01", "60 02 00 00 28 a0 00 08", "61 04 00 06 68 6a f1 01 00 17 01",
+        String[] ok = {"60 cb", "60 c1", "60 c0", "60 c9", "60 06 00", "60 05 03 01", "60 05 04 01", "60 02 00 00 28 a0 00 08", "61 04 00 06 68 6a f1 01 00 17 01",
                 Hex.str(SilveradoProtocol.wrap(SilveradoProtocol.currentData(0x0c))), Hex.str(SilveradoProtocol.wrap(SilveradoProtocol.readCodes()))};
         for (String s : ok) T.ok(Protocols.allowedProbe(b(s)), "allowed " + s);
-        String[] no = {"60 01 09 c5 92", "60 01 49 c4 21", "60 01 00", "60 05 01 01", "60 05 02 01", "60 05 07 01", "60 05 19 01",
+        String[] no = {"60 c8", "60 d3", "60 fe", "60 05 3f 01", "60 05 1a 01", "60 05 1b 01", "60 05 1c 01", "60 05 23 01", "60 05 15 01", "60 05 18 01", "60 05 05 01", "60 01 09 c5 92", "60 01 49 c4 21", "60 01 00", "60 05 01 01", "60 05 02 01", "60 05 07 01", "60 05 19 01",
                 "60 05 00 01", "60 05 40 01", "60 05 03 02", "60 05 03", "60 06 ff", "60 02 00 00 1e 84 00 08", "60 ca", "60 cc",
                 "60 0c 13 88 ff ff ff ff", Hex.str(SilveradoProtocol.wrap(SilveradoProtocol.clearCodes())),
                 Hex.str(SilveradoProtocol.wrap(SilveradoProtocol.enhancedRead(0x1940))),
@@ -239,7 +237,7 @@ public class SilveradoProbeTest {
     }
 
     public static void liveLinkAllowsTheSavedSetupOnly() {
-        T.ok(Protocols.allowed(b("60 05 12 01")) && Protocols.allowed(b("60 05 03 01")), "candidate line codes");
+        T.ok(Protocols.allowed(b("60 05 04 01")) && Protocols.allowed(b("60 05 03 01")) && !Protocols.allowed(b("60 05 12 01")) && !Protocols.allowed(b("60 05 1a 01")), "only 03 and 04");
         T.ok(Protocols.allowed(b(SilveradoProtocol.BAUD_FRAME)) && Protocols.allowed(b("60 06 00")), "baud frame and keep-alive off");
         T.ok(!Protocols.allowed(b("60 05 40 01")) && !Protocols.allowed(b("60 05 12 02")) && !Protocols.allowed(b("60 05 00 01")),
                 "other line frames");
@@ -283,7 +281,7 @@ public class SilveradoProbeTest {
             r.acked = true;
             if (inner[0] == 0x60 && inner[1] == 0x05) lineCode = inner[2] & 0xff;
             if (!wantReply) return r;
-            if (!keyOn || lineCode != 0x0a) { r.noResponse = true; return r; }
+            if (!keyOn || lineCode != 0x03) { r.noResponse = true; return r; }
             byte[] msg = Arrays.copyOfRange(inner, 4, inner.length - 1);
             int mode = msg[3] & 0xff, pid = msg.length > 4 ? msg[4] & 0xff : -1;
             String reply = null;
@@ -307,7 +305,7 @@ public class SilveradoProbeTest {
     }
 
     private static SilveradoRunner runner(Truck t, LiveValues v, long[] clock) {
-        SilveradoRunner r = new SilveradoRunner(t, v, () -> clock[0], new SilveradoProtocol.Link(0x0a, false));
+        SilveradoRunner r = new SilveradoRunner(t, v, () -> clock[0], new SilveradoProtocol.Link(0x03, false));
         r.setTimeouts(50, 50);
         return r;
     }
@@ -319,7 +317,7 @@ public class SilveradoProbeTest {
         SilveradoRunner r = runner(t, v, clock);
         r.setActive(Arrays.asList("rpm", "speed", "coolant", "throttle", "maf", "trans_temp", "mpg", "batt_v"));
         T.ok(r.poll(), "first step sets up");
-        T.eq(Arrays.asList("60 06 00", "60 05 0a 01", "61 04 00 06 68 6a f1 01 00 17 01"), t.sent.subList(0, 3), "setup order, variant A");
+        T.eq(Arrays.asList("60 06 00", "60 05 03 01", "61 04 00 06 68 6a f1 01 00 17 01"), t.sent.subList(0, 3), "setup order, variant A");
         T.ok(t.sent.contains("61 04 00 06 68 6a f1 01 20 " + Hex.str(new byte[]{(byte) SilveradoProtocol.crc(b("68 6a f1 01 20"), 5)}) + " 01"),
                 "reads the 20 mask when the truck lists it");
         T.ok(r.supported().contains(0x0c) && r.supported().contains(0x0d) && r.supported().contains(0x05), "bitmap");

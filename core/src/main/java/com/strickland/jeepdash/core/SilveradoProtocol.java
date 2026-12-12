@@ -54,7 +54,7 @@ public final class SilveradoProtocol {
     public static final String LEAVE_FRAME = "60 06 00";
 
     /** Dongle information replies the probe logs first (captured earlier, known safe). */
-    public static final String[] INFO_FRAMES = {"60 cb", "60 c8", "60 c1", "60 d3", "60 c0", "60 c9"};
+    public static final String[] INFO_FRAMES = {"60 c9", "60 c0", "60 c1", "60 cb"};   // never 60 c8: it puts the dongle in its boot loader (vehiclebench xtool-a30m notes)
 
     /** What the link shows while no setting is saved. */
     public static final String WAITING_STATUS = "Silverado link: run Diagnostics \u203a Find truck link";
@@ -63,11 +63,12 @@ public final class SilveradoProtocol {
     public static boolean linkReady(String savedPref) { return Link.parse(savedPref) != null; }
 
     /**
-     * Line codes the probe may try, in order: 03, 04, 05, 06, 08..18, 1a..3f. 01 (K-line), 02 (K-line, 5 baud),
-     * 07 (CAN) and 19 (SCI) are known to be other lines and 00, 40 and up are not tried.
+     * Line codes the probe may try: only 03 and 04, which XTOOL's own app lists as "SAE J1850 VPW and PWM"
+     * (vehiclebench, docs/sources/xtool-a30m.md, from CProtocol::Pack). No blind sweep: other codes include DoIP
+     * (1a, 1b, 1c, 23), which may drive the DoIP activation pin to battery voltage, and BMW lines (15-17).
      */
     public static boolean isCandidateCode(int code) {
-        return code >= 0x03 && code <= 0x3f && code != 0x07 && code != 0x19;
+        return code == 0x03 || code == 0x04;
     }
 
     public static List<Integer> candidateCodes() {

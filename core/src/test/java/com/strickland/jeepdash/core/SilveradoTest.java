@@ -78,8 +78,8 @@ public class SilveradoTest {
     public static void theLinkWaitsForTheProbeAndSavedSettingParses() {
         T.ok(!SilveradoProtocol.linkReady(null) && !SilveradoProtocol.linkReady("") && !SilveradoProtocol.linkReady("01A"),
                 "nothing saved, or a known other line: not ready");
-        T.ok(SilveradoProtocol.linkReady("12B"), "saved");
-        T.eq("12B", SilveradoProtocol.Link.parse("12b").toPref(), "round trip");
+        T.ok(SilveradoProtocol.linkReady("04B"), "saved");
+        T.eq("04B", SilveradoProtocol.Link.parse("04b").toPref(), "round trip");
         T.eq("Silverado link: run Diagnostics \u203a Find truck link", SilveradoProtocol.WAITING_STATUS, "the status line");
     }
 
