@@ -385,11 +385,22 @@ public final class PollRunner implements Poller {
         return run.end(reason);
     }
 
-    /** One pass of readings for a test: rpm, coolant, speed, manifold pressure and short-term trim. */
+    /** Coolant and speed change slowly: read on every third pass of a running test, rpm, MAP and trim on every pass. */
+    static final int TEST_SLOW_EVERY = 3;
+
+    /**
+     * One pass of readings for a test: only rpm, manifold pressure and short-term trim every pass, coolant and
+     * speed every third (and on every pass before a test starts), so the numbers that show the result refresh
+     * about twice as fast as the full set would.
+     */
     private ActuatorRun.Sample testSample(ActuatorRun run, ActuatorRun.Phase phase, ActuatorRun.Listener l) throws IOException {
         exchange(Hex.bytes(Protocols.SCI_FAST), false, ackMs);
-        Double rpm = testRead("rpm"), coolant = testRead("coolant"), mph = testRead("speed"),
-                map = testRead("map_kpa"), stft = testRead("stft");
+        List<ActuatorRun.Sample> done = run.samples();
+        ActuatorRun.Sample prev = done.isEmpty() ? null : done.get(done.size() - 1);
+        boolean slow = phase != ActuatorRun.Phase.DURING || prev == null || prev.coolantF == null || prev.mph == null
+                || done.size() % TEST_SLOW_EVERY == 0;
+        Double rpm = testRead("rpm"), map = testRead("map_kpa"), stft = testRead("stft");
+        Double coolant = slow ? testRead("coolant") : prev.coolantF, mph = slow ? testRead("speed") : prev.mph;
         ActuatorRun.Sample s = new ActuatorRun.Sample(clock.getAsLong(), phase, rpm, coolant, mph, map, stft);
         run.add(s);
         if (l != null) l.sample(run, s);
