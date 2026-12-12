@@ -20,7 +20,7 @@ public final class DashMenu {
             SWITCH_LOOK = "switch_look", XP_SCHEME = "xp_scheme", XP_MODE = "xp_mode", JEEP_BACKLIGHT = "jeep_backlight",
             MUSIC_BUTTON = "music_button", VOLUME = "volume", VISUALIZER = "visualizer", SOUND = "sound", PLAYER = "player",
             FUEL = "fuel",
-            CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan",
+            CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan", TESTS = "tests",
             AUTO_START = "auto_start", UPDATE = "update", LISTEN = "listen", PROBE = "probe", TUNE_LOG = "tune_log",
             TRUCK = "truck", ADD_TRUCK = "add_truck", QUALITY = "quality", FPS = "fps", PROFILE = "profile", GFX_TOGGLES = "gfx_toggles", GFX_SCALE = "gfx_scale", RES = "res", MODEL_DETAIL = "model_detail", EFFECTS = "effects", CALM = "calm",
             HEAT = "heat", CRASH = "crash";
@@ -134,6 +134,7 @@ public final class DashMenu {
         if (s.linked && !s.porsche)
             diag.add(new Entry(SCAN, s.scanProgress == null ? "Scan all values (engine idling warm, in Park)"
                     : "Scan all values: " + s.scanProgress));
+        if (s.linked && !s.porsche) diag.add(new Entry(TESTS, "Engine tests (diagnosis only: injector off, purge, pump)"));
         diag.add(new Entry(LOGS, "Drive logs"));
         diag.add(new Entry(LISTEN, "Listen mode (Kenwood stereo Bluetooth)"));
         diag.add(new Entry(PROBE, "Stereo probe (read Kenwood sound settings)"));

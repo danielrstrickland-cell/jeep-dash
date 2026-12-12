@@ -165,15 +165,18 @@ public class DashMenuTest {
     public static void scanAllValuesIsForTheJeepOnTheLinkOnly() {
         DashMenu.State s = jeepXp();
         List<DashMenu.Group> gs = DashMenu.build(s);
+        T.eq("Diagnostics", groupOf(gs, DashMenu.TESTS), "engine tests sit with the diagnostics");
         T.eq("Diagnostics", groupOf(gs, DashMenu.SCAN), "group");
         T.eq("Scan all values (engine idling warm, in Park)", find(gs, DashMenu.SCAN).label, "label");
         s.scanProgress = "Pass 2 of 3: id 78 of ef (50%)";
         T.eq("Scan all values: Pass 2 of 3: id 78 of ef (50%)", find(DashMenu.build(s), DashMenu.SCAN).label, "while running");
         s.linked = false;
         T.eq(null, find(DashMenu.build(s), DashMenu.SCAN), "not without the link");
+        T.eq(null, find(DashMenu.build(s), DashMenu.TESTS), "engine tests need the link too");
         s.linked = true;
         s.porsche = true;
         T.eq(null, find(DashMenu.build(s), DashMenu.SCAN), "not on the Porsche");
+        T.eq(null, find(DashMenu.build(s), DashMenu.TESTS), "engine tests are Jeep-only");
     }
 
     public static void recordEverythingIsInTheCarMenu() {

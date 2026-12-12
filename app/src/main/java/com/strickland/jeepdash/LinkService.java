@@ -53,6 +53,7 @@ import com.strickland.jeepdash.core.SpeedCorrection;
 import com.strickland.jeepdash.core.SpeedVolume;
 import com.strickland.jeepdash.core.TimingPulled;
 import com.strickland.jeepdash.core.Trace;
+import com.strickland.jeepdash.core.ActuatorTests;
 import com.strickland.jeepdash.core.ValueScan;
 
 import java.io.IOException;
@@ -611,6 +612,98 @@ public class LinkService extends Service {
         Poller r = runner;
         if (r instanceof PollRunner) ((PollRunner) r).setFastRefresh(on);
     }
+
+    // ---------------- engine tests (diagnosis only, Jeep) ----------------
+
+    /** Seconds between cylinders in "all 8 in a row", so the idle settles. */
+    static final long TEST_GAP_MS = 20000;
+
+    private final java.util.ArrayDeque<ActuatorTests.Test> testQueue = new java.util.ArrayDeque<>();
+    private volatile boolean testPark, testStop;
+    private volatile long testNextAt;
+    private volatile com.strickland.jeepdash.core.ActuatorRun testRun;           // the one under way or the last one
+    private final java.util.Map<String, com.strickland.jeepdash.core.ActuatorRun> testResults = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** True when engine tests can run: the Jeep, with the dongle linked. */
+    public boolean testsAvailable() { return runner instanceof PollRunner; }
+
+    /**
+     * Queues tests to run one after another on the link thread (live data pauses while each runs). Nothing is
+     * sent unless the dash's checks pass; see ActuatorTests. False when tests cannot run now or some are queued.
+     */
+    public synchronized boolean startTests(java.util.List<ActuatorTests.Test> tests, boolean parkConfirmed) {
+        if (!testsAvailable() || !testQueue.isEmpty() || testRunning()) return false;
+        testPark = parkConfirmed;
+        testStop = false;
+        testNextAt = 0;
+        testQueue.addAll(tests);
+        return true;
+    }
+
+    /** Stops the test under way and drops any still queued; the output is always handed back. */
+    public synchronized void stopTests() {
+        testStop = true;
+        testQueue.clear();
+    }
+
+    /** True while a test is running or more are queued. */
+    public boolean testsBusy() { return testRunning() || !testQueue.isEmpty(); }
+
+    private volatile boolean testActive;              // runTest is under way on the link thread
+
+    private boolean testRunning() { return testActive; }
+
+    /** The test under way or the last one; null before the first. */
+    public com.strickland.jeepdash.core.ActuatorRun testRun() { return testRun; }
+
+    /** The latest finished run of each test, by test id. */
+    public java.util.Map<String, com.strickland.jeepdash.core.ActuatorRun> testResults() { return testResults; }
+
+    /** Millis until the next queued test starts; 0 when none is waiting. */
+    public long testWaitMs() { return testQueue.isEmpty() ? 0 : Math.max(0, testNextAt - now()); }
+
+    /** Link thread: runs the next queued test when its turn has come; false when there is none to run now. */
+    private boolean testStep(Poller r) throws IOException {
+        ActuatorTests.Test t;
+        synchronized (this) {
+            if (testQueue.isEmpty() || now() < testNextAt || !(r instanceof PollRunner)) return false;
+            t = testQueue.poll();
+            testActive = true;
+        }
+        setStatus(Status.LIVE, "Engine test: " + t.name);
+        com.strickland.jeepdash.core.ActuatorRun run;
+        try {
+            run = ((PollRunner) r).runTest(t, testPark, () -> testStop, (x, sample) -> testRun = x);
+        } finally {
+            activeDirty = true;                     // live data sets its read list up again
+            testActive = false;
+        }
+        testRun = run;
+        if (run.wasStarted()) testResults.put(t.id, run);
+        saveTestRun(run);
+        synchronized (this) {
+            if (!run.wasStarted() || testStop) testQueue.clear();   // a check failed or Stop: the rest waits for the owner
+            testNextAt = now() + TEST_GAP_MS;
+        }
+        return true;
+    }
+
+    /** Saves the run, with every reading, as engine-test-YYYYMMDD-HHMMSS-<test>.csv in the logs folder. */
+    private void saveTestRun(com.strickland.jeepdash.core.ActuatorRun run) {
+        StringBuilder sb = new StringBuilder();
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
+        sb.append("# ").append(run.summary()).append('\n');
+        sb.append("test,phase,ms,rpm,coolant_f,mph,map_kpa,stft\n");
+        for (com.strickland.jeepdash.core.ActuatorRun.Sample x : run.samples()) {
+            sb.append(run.test.id).append(',').append(x.phase).append(',').append(x.ms).append(',')
+                    .append(n(x.rpm)).append(',').append(n(x.coolantF)).append(',').append(n(x.mph)).append(',')
+                    .append(n(x.mapKpa)).append(',').append(n(x.stft)).append('\n');
+        }
+        DriveLogStore.saveText(this, "engine-test-" + stamp + "-" + run.test.id + ".csv", sb.toString(), "text/comma-separated-values");
+        note("-- engine test: " + run.summary());
+    }
+
+    private static String n(Double v) { return v == null ? "" : String.format(java.util.Locale.US, "%.2f", v); }
 
     // ---------------- hot stall watch (reads only) ----------------
 
@@ -1339,6 +1432,10 @@ public class LinkService extends Service {
                     r.setActive(active);
                 }
                 doCodes(r);
+                if (testStep(r)) {
+                    live = true;
+                    continue;
+                }
                 if (scanStep(r)) {
                     live = true;
                     continue;
@@ -1355,6 +1452,7 @@ public class LinkService extends Service {
             if (runner == r) runner = null;
             ValueScan s2 = scan;
             if (scanOpen && s2 != null) endScan(s2);     // the link went mid-scan: keep what was read
+            synchronized (this) { testQueue.clear(); }    // queued tests never outlive the link
             CodesJob waiting = codesJob;            // asked just as the link went away
             if (waiting != null) {
                 codesJob = null;

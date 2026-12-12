@@ -1314,6 +1314,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case DashMenu.LOGS: showLogs(); break;
             case DashMenu.NORMAL: NormalDialog.show(this, gaugeUnits(), this::refreshNotice); break;
             case DashMenu.SCAN: if (service != null) ScanDialog.show(this, service); break;
+            case DashMenu.TESTS: startActivity(new Intent(this, EngineTestsActivity.class)); break;
             case DashMenu.LISTEN: startActivity(new Intent(this, ListenActivity.class)); break;
             case DashMenu.PROBE: startActivity(new Intent(this, ProbeActivity.class)); break;
             case DashMenu.TUNE_LOG:
