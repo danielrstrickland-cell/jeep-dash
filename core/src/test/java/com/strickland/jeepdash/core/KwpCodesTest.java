@@ -52,12 +52,15 @@ public class KwpCodesTest {
         T.eq("C0123", KwpCodes.label(0x4123), "chassis");
         T.eq("B1A00", KwpCodes.label(0x9a00), "body");
         T.eq("U0100", KwpCodes.label(0xc100), "network");
-        T.eq("P0301  Tap to look it up", KwpCodes.listing(Arrays.asList(0x0301)), "no name in the dash: the number and a way to find it");
+        T.eq("P0301  Cylinder 1 misfire", KwpCodes.listing(Arrays.asList(0x0301)), "a standard code gets its short name");
+        T.eq("P1234  Tap to look it up", KwpCodes.listing(Arrays.asList(0x1234)), "no name in the dash: the number and a way to find it");
+        T.eq("P1171  Tap to look it up", KwpCodes.listing(Arrays.asList(0x1171)), "a GM-only P1xxx name is not the Porsche's");
     }
 
     public static void lookingACodeUpNamesTheCar() {
         T.eq("P1525 Cylinder bank 1, camshaft adjustment, electrical circuit fault 2003 Porsche Cayenne Turbo", KwpCodes.searchQuery(0x1525), "named code");
-        T.eq("P0301 2003 Porsche Cayenne Turbo", KwpCodes.searchQuery(0x0301), "number only");
+        T.eq("P0301 Cylinder 1 misfire 2003 Porsche Cayenne Turbo", KwpCodes.searchQuery(0x0301), "generic name");
+        T.eq("P1234 2003 Porsche Cayenne Turbo", KwpCodes.searchQuery(0x1234), "number only");
     }
 
     public static void theCodesScreenSpeaksForWhicheverCarIsChosen() {

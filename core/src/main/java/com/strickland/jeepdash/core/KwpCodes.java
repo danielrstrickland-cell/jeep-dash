@@ -74,15 +74,23 @@ public final class KwpCodes {
         return "PCBU".charAt((code >> 14) & 3) + String.format(Locale.US, "%04X", code & 0x3fff);
     }
 
-    /** The code's name where the dash has one, otherwise a hint. */
+    /**
+     * The vendor app's name where the dash has one, else the SAE-generic name ({@link ObdCodeNames#generic}; never the
+     * GM-only P1xxx table), otherwise a hint.
+     */
     public static String text(int code) {
+        String name = name(code);
+        return name != null ? name : ObdCodeNames.UNKNOWN;
+    }
+
+    private static String name(int code) {
         String name = NAMES.get(code & 0xffff);
-        return name != null ? name : "Tap to look it up";
+        return name != null ? name : ObdCodeNames.generic(code);
     }
 
     /** Words to search the web with for one code. */
     public static String searchQuery(int code) {
-        String name = NAMES.get(code & 0xffff);
+        String name = name(code);
         return label(code) + (name != null ? " " + name : "") + " " + VEHICLE;
     }
 

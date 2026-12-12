@@ -167,6 +167,28 @@ public final class Protocols {
         return (physical || functional) && (m[6] & 0xff) == SilveradoProtocol.crc(m, 6);
     }
 
+    private static final String BATTERY = SilveradoProtocol.BATTERY_FRAME;
+    private static final String PENDING = Hex.str(SilveradoProtocol.wrap(SilveradoProtocol.readPending()));
+
+    /**
+     * What the "Full truck test" ({@link TruckTest}) may send, exactly: everything {@link #allowedProbe} and
+     * {@link #allowedGmScan} allow, the dongle's battery-voltage read {@code 60 20}, the wrapped mode 07 (pending codes)
+     * read {@code 61 04 00 05 68 6a f1 07 <crc> 01} with its CRC, and a wrapped mode 01 read of any one PID with a valid
+     * CRC (the test reads every PID the truck lists). Refused: every write and test (modes 04, 14, 2e, 3b, ae, 27, 31, 34,
+     * 36, 10, 20, a0), {@code 60 01}, {@code 60 c8}, {@code 60 ca}, {@code 60 fe}, other line codes, and any mode 01 or 07
+     * frame with a wrong CRC. The live link's {@link #allowed} does not take any of the three additions.
+     */
+    public static boolean allowedTruckTest(byte[] inner) {
+        if (inner == null) return false;
+        if (allowedProbe(inner) || allowedGmScan(inner)) return true;
+        String hex = Hex.str(inner);
+        if (hex.equals(BATTERY) || hex.equals(PENDING)) return true;
+        if (inner.length != 11 || inner[0] != 0x61 || inner[1] != 0x04 || inner[2] != 0x00 || inner[3] != 0x06
+                || inner[10] != 0x01) return false;
+        byte[] m = java.util.Arrays.copyOfRange(inner, 4, 10);
+        return SilveradoProtocol.isRead(m) && (m[3] & 0xff) == SilveradoProtocol.MODE_CURRENT_DATA;
+    }
+
     /**
      * The last id of the F4 live-data table. In the engine computer's fast mode a byte from f0 to ff picks
      * another table instead of reading one (fe also drops it back to slow speed), so no read may carry one.

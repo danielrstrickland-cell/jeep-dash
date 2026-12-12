@@ -29,7 +29,7 @@ public final class SilveradoProtocol {
     /** Reply header from the engine computer: 48, tester's functional address 6B, engine computer 10. */
     public static final int[] REPLY_HEADER = {0x48, 0x6b, 0x10};
 
-    public static final int MODE_CURRENT_DATA = 0x01, MODE_READ_CODES = 0x03, MODE_CLEAR_CODES = 0x04;
+    public static final int MODE_CURRENT_DATA = 0x01, MODE_READ_CODES = 0x03, MODE_CLEAR_CODES = 0x04, MODE_PENDING_CODES = 0x07;
     /** Positive reply: the request's mode plus 0x40. */
     public static final int REPLY_OFFSET = 0x40;
 
@@ -55,6 +55,12 @@ public final class SilveradoProtocol {
 
     /** Dongle information replies the probe logs first (captured earlier, known safe). */
     public static final String[] INFO_FRAMES = {"60 c9", "60 c0", "60 c1", "60 cb"};   // never 60 c8: it puts the dongle in its boot loader (vehiclebench xtool-a30m notes)
+
+    /**
+     * Dongle command that reads the voltage at the OBD socket (the Full truck test's one extra dongle frame). The answer
+     * is two bytes, big-endian, 1 mV per bit (vehiclebench xtool-a30m notes). Read-only.
+     */
+    public static final String BATTERY_FRAME = "60 20";
 
     /** What the link shows while no setting is saved. */
     public static final String WAITING_STATUS = "Silverado link: run Diagnostics \u203a Find truck link";
@@ -179,12 +185,17 @@ public final class SilveradoProtocol {
      * The stored codes from one mode 03 answer, found flexibly (header and CRC optional): the bytes after 43 as
      * two-byte codes, 00 00 padding dropped. Null when there is no 43 answer; empty when there are no codes.
      */
-    public static List<Integer> codesIn(byte[] reply) {
+    public static List<Integer> codesIn(byte[] reply) { return codesIn(reply, MODE_READ_CODES); }
+
+    /** The same for mode 07 (pending codes, reply 47). */
+    public static List<Integer> pendingCodesIn(byte[] reply) { return codesIn(reply, MODE_PENDING_CODES); }
+
+    private static List<Integer> codesIn(byte[] reply, int mode) {
         if (reply == null || reply.length == 0) return null;
         int at = -1;
         boolean header = headerIs(reply, REPLY_HEADER);
-        if (header && reply.length > 3 && (reply[3] & 0xff) == MODE_READ_CODES + REPLY_OFFSET) at = 4;
-        else if ((reply[0] & 0xff) == MODE_READ_CODES + REPLY_OFFSET) at = 1;
+        if (header && reply.length > 3 && (reply[3] & 0xff) == mode + REPLY_OFFSET) at = 4;
+        else if ((reply[0] & 0xff) == mode + REPLY_OFFSET) at = 1;
         if (at < 0) return null;
         int end = reply.length;
         if (header && crcOk(reply)) end--;
@@ -236,6 +247,9 @@ public final class SilveradoProtocol {
 
     /** Mode 03: the stored trouble codes. */
     public static byte[] readCodes() { return message(MODE_READ_CODES); }
+
+    /** Mode 07: the pending codes (seen on the last drive cycle, not yet stored). A read; only the Full truck test sends it. */
+    public static byte[] readPending() { return message(MODE_PENDING_CODES); }
 
     /** Mode 04: clear the stored codes. Only ever sent from the Codes screen, after confirmation and engine speed 0. */
     public static byte[] clearCodes() { return message(MODE_CLEAR_CODES); }

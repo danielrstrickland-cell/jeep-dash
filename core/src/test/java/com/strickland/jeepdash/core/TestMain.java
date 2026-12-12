@@ -91,6 +91,8 @@ public final class TestMain {
             SilveradoProbeTest.class,
             SilveradoRealTest.class,
             GmScanTest.class,
+            ObdCodeNamesTest.class,
+            TruckTestTest.class,
     };
 
     public static void main(String[] args) {

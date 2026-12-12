@@ -4,8 +4,8 @@ import java.util.List;
 
 /**
  * The Silverado's stored trouble codes (J1979 mode 03). A code is kept as its two bytes, 0x0300 for P0300, and is
- * written the way scan tools write it, the same as {@link KwpCodes#label}. Names are only the standard SAE
- * misfire codes; any other code is looked up by its number.
+ * written the way scan tools write it, the same as {@link KwpCodes#label}. Names come from {@link ObdCodeNames}
+ * (SAE generic codes and a few GM-only ones); any other code is looked up by its number.
  */
 public final class SilveradoCodes {
     private SilveradoCodes() { }
@@ -14,18 +14,15 @@ public final class SilveradoCodes {
 
     public static String label(int code) { return KwpCodes.label(code); }
 
-    /** The code's name where it is a standard misfire code, otherwise a hint. */
+    /** The code's short name where {@link ObdCodeNames} has one, otherwise "Tap to look it up". */
     public static String text(int code) {
-        int c = code & 0xffff;
-        if (c == 0x0300) return "Random / multiple cylinder misfire detected";
-        if (c >= 0x0301 && c <= 0x0306) return "Cylinder " + (c - 0x0300) + " misfire detected";
-        return "Tap to look it up";
+        return ObdCodeNames.text(code);
     }
 
     /** Words to search the web with for one code. */
     public static String searchQuery(int code) {
         String name = text(code);
-        return label(code) + ("Tap to look it up".equals(name) ? "" : " " + name) + " " + VEHICLE;
+        return label(code) + (ObdCodeNames.UNKNOWN.equals(name) ? "" : " " + name) + " " + VEHICLE;
     }
 
     /** The list as the Codes screen shows it: one line per code, or a sentence when there is nothing to list. */

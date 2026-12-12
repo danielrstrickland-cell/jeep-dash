@@ -341,6 +341,18 @@ device info: 60 c9 -> 00 00 ; 60 c0 -> 77 10 2e 80 ; 60 cb -> 01
 Supported mode 01 PIDs: 01 03 04 05 06 07 08 09 0b 0c 0d 0e 0f 10 11 13 14 15 18 19 1c 1e (bit for 20 is clear: nothing from 21 up, so no PID 42
 control module voltage and no 1f run time; those tiles show "--" and are never requested). Tests: `SilveradoRealTest` feeds exactly these replies.
 
+**Full truck test (`TruckTest`, Diagnostics, Silverado; `Protocols.allowedTruckTest`).** One run, reads only, six steps, each logged under a `==== Step n of 6` header:
+1. Dongle info `60 c9`, `60 c0`, `60 c1`, `60 cb` (never `60 c8`), then `60 20`: the battery voltage at the OBD socket, answer two bytes big-endian, 1 mV per bit (vehiclebench xtool-a30m notes; the answer framing is assumed: the last two data bytes are used and the raw bytes are logged).
+2. Link: the saved setting; if none, `SilveradoProbe` (03 and 04 only) and the hit is saved by the app.
+3. Link setup frames, `01 00`, then the 20 and 40 masks when flagged.
+4. Every supported PID (not the masks, not 01/13/1c) read 5 times about 100 ms apart, logged raw and decoded with the catalog's formula (a PID the catalog lacks is logged raw only); min/max/last table. PID 01 (bit 7 of A: check-engine light; bits 0-6: number of codes), 13 (O2 sensors present, bits 0-3 bank 1 sensors 1-4, bits 4-7 bank 2) and 1c (OBD standard) twice each.
+5. Mode 03 stored codes and mode 07 pending codes, `61 04 00 05 68 6a f1 07 <crc> 01`, reply `48 6b 10 47 <codes>` laid out like mode 03; both with `ObdCodeNames`. Mode 04 is never sent.
+6. `GmScan` as it is (header fallback, 1536 mode 22 reads), then `60 06 00`.
+A failed step is logged and the next runs when it can (no link: steps 3-6 skipped; no PID list: step 4 skipped; lost dongle: the rest skipped); cancel stops after the frame in flight. File `truck-test-<yyyyMMdd-HHmm>.txt`: `RESULT:` line, one line per step (`Step n of 6, <name>: ok|failed|skipped|cancelled - facts`), the gauge table, `==== FULL TRACE`, the GM CSV.
+`allowedTruckTest` is exactly `allowedProbe` + `allowedGmScan` + `60 20` + the wrapped mode 07 read with its CRC + a wrapped mode 01 read of any one PID with a valid CRC (needed to read every supported PID). Refused: modes 04, 14, 2e, 3b, ae, 27, 31, 34, 36, 10, 20, a0, `60 01`, `60 c8`, `60 ca`, `60 fe`, other line codes, wrong CRCs. The live list `Protocols.allowed` is unchanged (tests in `TruckTestTest`).
+
+**Code names (`ObdCodeNames`).** SAE-generic powertrain names (P0000-P0999, common P2xxx) for the Silverado and Cayenne screens, and a separate small GM-only P1xxx table (1999-2003 GM trucks), used by the Silverado only; the Jeep keeps `SciCodeNames`.
+
 **Scan GM values (`GmScan`, Diagnostics, Silverado, needs the saved link; `Protocols.allowedGmScan`).** GM enhanced data is mode 22
 read-by-PID: physical request `6C 10 F1 22 <hi> <lo> <crc>`, answer `6C F1 10 62 <hi> <lo> <data...> <crc>`, refusal `7F 22 ...` (31/12/11), wrapped
 like the mode 01 reads as `61 04 00 07 6c 10 f1 22 hh ll cc 01`. Sequence: the saved link's setup frames, the mode 01 PID 00 request, a header check

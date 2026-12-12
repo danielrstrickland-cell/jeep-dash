@@ -380,7 +380,7 @@ public class SilveradoTest {
             T.ok(!ids.contains(off), "off for the Silverado: " + off);
         for (String on : new String[]{DashMenu.CODES, DashMenu.LOGS, DashMenu.FUEL, DashMenu.NORMAL, DashMenu.TUNE_LOG,
                 DashMenu.RECORD_ALL, DashMenu.SPEED_CORRECTION, DashMenu.MUSIC_BUTTON, DashMenu.VISUALIZER, DashMenu.AUTO_START,
-                DashMenu.SCAN_GM, DashMenu.SWITCH_LOOK})
+                DashMenu.SCAN_GM, DashMenu.FULL_TEST, DashMenu.SWITCH_LOOK})
             T.ok(ids.contains(on), "carried over: " + on);
         // the Jeep still has what it had
         DashMenu.State j = new DashMenu.State();
@@ -389,6 +389,8 @@ public class SilveradoTest {
         List<String> jids = new ArrayList<>();
         for (DashMenu.Group g : DashMenu.build(j)) for (DashMenu.Entry e : g.entries) jids.add(e.id);
         T.ok(jids.contains(DashMenu.FAST) && jids.contains(DashMenu.SOUND) && jids.contains(DashMenu.TESTS) && jids.contains(DashMenu.LISTEN)
-                && !jids.contains(DashMenu.SCAN_GM), "Jeep menu unchanged");
+                && !jids.contains(DashMenu.SCAN_GM) && !jids.contains(DashMenu.FULL_TEST), "Jeep menu unchanged");
+        int full = ids.indexOf(DashMenu.FULL_TEST);
+        T.ok(full >= 0 && full < ids.indexOf(DashMenu.FIND_LINK) && full < ids.indexOf(DashMenu.SCAN_GM) && full + 1 == ids.indexOf(DashMenu.FIND_LINK) && full < ids.indexOf(DashMenu.CODES), "Full truck test sits above the old items");
     }
 }

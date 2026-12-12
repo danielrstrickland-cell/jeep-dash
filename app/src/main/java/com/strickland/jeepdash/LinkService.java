@@ -54,6 +54,7 @@ import com.strickland.jeepdash.core.PollRunner;
 import com.strickland.jeepdash.core.Poller;
 import com.strickland.jeepdash.core.PollScheduler;
 import com.strickland.jeepdash.core.SciCodes;
+import com.strickland.jeepdash.core.TruckTest;
 import com.strickland.jeepdash.core.SpeedCorrection;
 import com.strickland.jeepdash.core.SpeedVolume;
 import com.strickland.jeepdash.core.TimingPulled;
@@ -803,7 +804,7 @@ public class LinkService extends Service {
 
     /** Asks the link thread to run the probe on the next dongle connection (Silverado only). */
     public boolean startProbe() {
-        if (!Catalog.silverado() || probeWanted) return false;
+        if (!Catalog.silverado() || probeWanted || fullWanted) return false;
         probeLine = "Connecting to the dongle";
         probeLog = null;
         probeWanted = true;
@@ -855,7 +856,7 @@ public class LinkService extends Service {
 
     /** Asks the link thread to run the GM scan on the next dongle connection; needs the saved link setting. */
     public boolean startGmScan() {
-        if (!Catalog.silverado() || gmWanted || probeWanted || savedLink() == null) return false;
+        if (!Catalog.silverado() || gmWanted || probeWanted || fullWanted || savedLink() == null) return false;
         gmLine = "Connecting to the dongle";
         gmLog = null;
         gmWanted = true;
@@ -896,6 +897,58 @@ public class LinkService extends Service {
         gmLog = DriveLogStore.saveText(this, "gm-scan-" + stamp + ".txt", o.report());
         gmLine = o.summary;
         note("Scan GM values: " + o.summary);
+    }
+
+    // ---------------- Silverado: Full truck test (see core TruckTest) ----------------
+
+    private volatile boolean fullWanted;
+    private volatile TruckTest fullTest;
+    private volatile String fullLine = "";
+    private volatile Uri fullLog;
+
+    /** Asks the link thread to run the Full truck test on the next dongle connection. Works without a saved link setting (it finds one). */
+    public boolean startFullTest() {
+        if (!Catalog.silverado() || fullWanted || gmWanted || probeWanted) return false;
+        fullLine = "Connecting to the dongle";
+        fullLog = null;
+        fullWanted = true;
+        return true;
+    }
+
+    public void cancelFullTest() {
+        TruckTest t = fullTest;
+        if (t != null) t.cancel();
+        fullWanted = false;
+    }
+
+    /** True from the request until the test has finished or been cancelled. */
+    public boolean fullTestRunning() { return fullWanted; }
+
+    /** "Step 3 of 6: reading every gauge...", then the result line when it is over. */
+    public String fullTestLine() { return fullLine; }
+
+    /** The saved log of the last test, or null. */
+    public Uri fullTestLog() { return fullLog; }
+
+    private void runFullTest(DongleSession s) {
+        setStatus(Status.SETTING_UP, "Full truck test");
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(new java.util.Date());
+        TruckTest t = new TruckTest(s::send, savedLink(), LinkService::now, stamp);
+        t.setProgress((line, step, total) -> fullLine = line);
+        fullTest = t;
+        TruckTest.Outcome o;
+        try {
+            o = t.run();
+        } finally {
+            fullTest = null;
+            fullWanted = false;
+            probeJustRan = true;
+        }
+        if (o.linkFound && o.link != null)
+            getSharedPreferences("link", MODE_PRIVATE).edit().putString(SilveradoProtocol.LINK_PREF, o.link.toPref()).apply();
+        fullLog = DriveLogStore.saveText(this, "truck-test-" + stamp + ".txt", o.report());
+        fullLine = o.result;
+        note("Full truck test: " + o.summary());
     }
 
     /** Everything said to the dongle lately and what came back, for sharing when something misbehaves. */
@@ -1235,7 +1288,7 @@ public class LinkService extends Service {
                     pause(500);
                     continue;
                 }
-                if (Catalog.silverado() && !probeWanted && savedLink() == null) {   // no line setting yet: only the probe may connect
+                if (Catalog.silverado() && !probeWanted && !fullWanted && savedLink() == null) {   // no line setting yet: only the probe may connect
                     setStatus(Status.SEARCHING, SilveradoProtocol.WAITING_STATUS);
                     pause(RETRY_MS);
                     continue;
@@ -1273,7 +1326,7 @@ public class LinkService extends Service {
                 failures = 0;
                 prefs.edit().putString("address", dev.getAddress()).putInt("mode", link.mode).apply();
                 if (runConnection(link, gen)) everLive = true;
-                if (Catalog.silverado() && (probeWanted || gmWanted || probeJustRan)) {      // the probe took the connection: just go round again
+                if (Catalog.silverado() && (probeWanted || gmWanted || fullWanted || probeJustRan)) {      // the probe took the connection: just go round again
                     probeJustRan = false;
                     continue;
                 }
@@ -1551,6 +1604,12 @@ public class LinkService extends Service {
             s.close();
             return true;
         }
+        if (Catalog.silverado() && fullWanted) {
+            runFullTest(s);
+            if (session == s) session = null;
+            s.close();
+            return true;
+        }
         if (Catalog.silverado() && gmWanted) {
             runGmScan(s);
             if (session == s) session = null;
@@ -1577,7 +1636,7 @@ public class LinkService extends Service {
         try {
             while (alive(gen)) {
                 if (GATE.isPaused()) break;         // Jeep Tune wants the dongle: leave() below, then the socket closes
-                if ((probeWanted || gmWanted) && Catalog.silverado()) break;      // Find truck link or Scan GM values wants the dongle
+                if ((probeWanted || gmWanted || fullWanted) && Catalog.silverado()) break;      // Find truck link, Scan GM values or the Full truck test wants the dongle
                 if (activeDirty) {
                     activeDirty = false;
                     r.setActive(active);
