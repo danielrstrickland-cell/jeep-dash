@@ -136,7 +136,7 @@ public final class ActuatorTests {
         if (t.when == When.ENGINE_OFF) {
             return s.rpm > 0 ? "Engine-off test: switch the engine off, key on." : null;
         }
-        if (!parkConfirmed) return "Confirm the shifter is in Park with the parking brake on.";
+        if (!parkConfirmed) return "Confirm the shifter is in Park.";
         if (s.rpm < IDLE_MIN_RPM) return "The engine is not running.";
         if (s.rpm > IDLE_MAX_RPM) return String.format(Locale.US, "Let it settle to idle (%.0f rpm now).", s.rpm);
         if (s.coolantF == null) return "Coolant temperature did not come back.";

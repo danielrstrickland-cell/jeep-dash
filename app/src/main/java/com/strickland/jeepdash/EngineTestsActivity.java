@@ -128,7 +128,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         body.addView(leftScroll, new LinearLayout.LayoutParams(dp(400), ViewGroup.LayoutParams.MATCH_PARENT));
 
         park = new CheckBox(this);
-        park.setText("Shifter in Park, parking brake on");
+        park.setText("Shifter in Park");
         park.setTextColor(Color.WHITE);
         park.setTextSize(16);
         park.setPadding(dp(8), dp(10), dp(8), dp(10));
@@ -260,10 +260,10 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         ActuatorTests.Test first = tests.get(0);
         boolean idling = first.when == ActuatorTests.When.IDLING;
         if (idling && !park.isChecked()) {
-            message("Tick \"Shifter in Park, parking brake on\" first.");
+            message("Tick \"Shifter in Park\" first.");
             return;
         }
-        String how = idling ? "Engine idling warm, in Park, parking brake on. The dash checks rpm, coolant and speed first "
+        String how = idling ? "Engine idling warm, in Park. The dash checks rpm, coolant and speed first "
                 + "and stops the test if anything changes."
                 : "Key on, engine off. The test stops at once if the engine turns.";
         new AlertDialog.Builder(this)
