@@ -25,6 +25,7 @@ public class SilveradoFixesTest {
     static class Truck implements SilveradoProbe.Transport {
         final List<String> sent = new ArrayList<>();
         final List<Integer> pids = new ArrayList<>();
+        final List<Integer> gmPids = new ArrayList<>();
         String mode = "good";            // good | silent | wrongPid
         byte[] volts = b("31 45");       // 60 20 answer
         boolean line;
@@ -42,6 +43,12 @@ public class SilveradoFixesTest {
             byte[] msg = Arrays.copyOfRange(inner, 4, inner.length - 1);
             int pid = msg.length > 4 ? msg[4] & 0xff : -1;
             if (msg[3] == 0x01 && pid == 0x00) { r.data = b(SUPPORTED); return r; }
+            if (msg[3] == 0x22 && msg[0] == 0x6c && msg.length == 8 && msg[6] == 0x01) {      // GM mode 22, rate byte form
+                int gm = ((msg[4] & 0xff) << 8) | (msg[5] & 0xff);
+                gmPids.add(gm);
+                r.data = withCrc(String.format("6c f1 10 62 %02x %02x 40 40", gm >> 8, gm & 0xff));
+                return r;
+            }
             if (msg[3] != 0x01) { r.noResponse = true; return r; }
             pids.add(pid);
             if (mode.equals("silent")) { r.noResponse = true; return r; }
@@ -205,7 +212,7 @@ public class SilveradoFixesTest {
                 Layout l = LayoutCodec.defaultFor(look, 891, 411);
                 Set<String> ids = SilveradoFace.withPartners(look, l.activeParamIds());
                 T.ok(ids.contains("ltft_b2") && ids.contains("stft_b2"), look + ": B2 trims are wanted with B1");
-                if (SilveradoFace.isList(look)) T.ok(ids.contains("o2_b2s1") && ids.contains("mpg_avg"), look + ": list partners");
+                if (SilveradoFace.isList(look)) T.ok(ids.contains("mpg_avg"), look + ": list partners");
                 Truck t = new Truck();
                 LiveValues v = new LiveValues();
                 long[] clock = {1000};
@@ -215,9 +222,10 @@ public class SilveradoFixesTest {
                 for (int i = 0; i < 120; i++) { clock[0] += 20; r.poll(); }
                 Set<Integer> got = new TreeSet<>(t.pids);
                 got.remove(0x00);
-                Set<Integer> want = new TreeSet<>(Arrays.asList(0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x14));
-                if (SilveradoFace.isList(look)) want.add(0x18);
-                T.eq(want, got, look + ": polled PIDs (rpm, load, maf, o2 b1s1, both banks' trims...)");
+                Set<Integer> want = new TreeSet<>(Arrays.asList(0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11));
+                T.eq(want, got, look + ": polled PIDs (rpm, load, maf, both banks' trims...)");
+                Set<Integer> gm = new TreeSet<>(Arrays.asList(0x1940, 0x11a6, 0x199a, 0x132a, 0x115c, 0x119e, 0x1141));
+                T.eq(gm, new TreeSet<>(t.gmPids), look + ": polled GM PIDs: trans temp, knock, gear, fuel, oil pressure, target AFR, ign volts");
                 for (String id : ids) {
                     SilveradoCatalog.Value val = SilveradoCatalog.value(id);
                     if (val == null || val.unconfirmed || !val.hasRequest() || val.pid == 0x42) continue;
@@ -225,7 +233,8 @@ public class SilveradoFixesTest {
                 }
                 T.ok(v.get("ltft_b2", clock[0]) != null && v.get("stft_b2", clock[0]) != null, look + ": B2 trims read");
                 T.ok(v.get("batt_v", clock[0]) != null, look + ": volts through the dongle");
-                T.ok(v.get("trans_temp", clock[0]) == null, "GM extras are not polled");
+                T.ok(v.get("trans_temp", clock[0]) != null && v.get("oil_press", clock[0]) != null, look + ": GM readings are polled now");
+                T.ok(v.get("baro_gm", clock[0]) == null, "a GM reading not on screen is not read");
             }
         } finally {
             Catalog.useVehicle("jeep");

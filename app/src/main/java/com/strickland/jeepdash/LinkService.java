@@ -291,7 +291,9 @@ public class LinkService extends Service {
         long now = now();
         putIf("g_accel", carMotion.gAccel(now), now);
         putIf("zero_sixty", carMotion.zeroSixty(now), now);
-        putIf("gear", gears.gear(now), now);
+        Double fromComputer = Catalog.silverado() ? values.get(com.strickland.jeepdash.core.SilveradoCatalog.GEAR_FROM_COMPUTER, now) : null;
+        if (fromComputer != null && fromComputer >= 1 && fromComputer <= 4) values.put("gear", fromComputer, now);   // the computer's own gear (mode 22 199A) wins
+        else putIf("gear", gears.gear(now), now);
         Long rpmAt = values.timeOf("rpm"), mphAt = values.timeOf("speed");
         Double slip = rpmAt != null && mphAt != null && Math.abs(rpmAt - mphAt) <= RPM_WITHIN_MS
                 ? gears.slip(values.get("rpm", now), values.get("speed", now)) : null;

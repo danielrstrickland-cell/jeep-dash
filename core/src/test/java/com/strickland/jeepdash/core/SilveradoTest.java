@@ -178,31 +178,63 @@ public class SilveradoTest {
         T.ok(!SilveradoCatalog.value("rpm").optional, "rpm is standard");
     }
 
-    public static void gmExtrasAreUnconfirmedAndNeverPolledByDefault() {
-        for (String id : new String[]{"trans_temp", "fuel_level", "gear_gm", "tcc_slip_gm", "knock_retard", "batt_v_gm"}) {
-            T.ok(SilveradoCatalog.unconfirmed(id), id + " is unconfirmed");
-            T.ok(SilveradoCatalog.value(id).mode == SilveradoProtocol.ENHANCED_MODE, id + " is a mode 22 read");
+    public static void gmReadingsAreConfirmedAndPolledWithTheRateByteRequest() {
+        String[] ids = {"trans_temp", "knock_retard", "ign_volts", "oil_press", "gear_gm", "fuel_level", "run_time_gm", "target_afr", "baro_gm",
+                "inj_pw_r", "maf_hz", "iac_desired", "loop_status", "ltft_b1_gm", "ltft_b2_gm"};
+        int[] pids = {0x1940, 0x11a6, 0x1141, 0x115c, 0x199a, 0x132a, 0x11a1, 0x119e, 0x119d, 0x125b, 0x1250, 0x12f7, 0x1105, 0x120b, 0x123a};
+        for (int i = 0; i < ids.length; i++) {
+            SilveradoCatalog.Value v = SilveradoCatalog.value(ids[i]);
+            T.ok(!SilveradoCatalog.unconfirmed(ids[i]), ids[i] + " is confirmed");
+            T.eq(SilveradoProtocol.ENHANCED_MODE, v.mode, ids[i] + " is a mode 22 read");
+            T.eq(pids[i], v.pid, ids[i] + " PID");
+            byte[] req = SilveradoProtocol.wrap(v.request());
+            T.eq(13, req.length, ids[i] + " request is the wrapped rate-byte form");
+            T.ok(Protocols.allowed(req), ids[i] + " may be sent on the live link");
         }
-        T.eq(0x1940, SilveradoCatalog.value("trans_temp").pid, "trans fluid temp PID from the forum posts");
-        T.eq(0x1155, SilveradoCatalog.value("fuel_level").pid, "fuel level PID from the forum posts");
-        T.ok(!SilveradoCatalog.value("knock_retard").hasRequest(), "placeholder: no PID to ask for");
-        T.eq(null, SilveradoCatalog.value("knock_retard").request(), "so no request");
+        T.eq("61 04 00 08 6c 10 f1 22 19 40 01 ec 01", Hex.str(SilveradoProtocol.wrap(SilveradoCatalog.value("trans_temp").request())), "the real request of the log");
+        T.eq("61 04 00 08 6c 10 f1 22 11 a6 01 03 01", Hex.str(SilveradoProtocol.wrap(SilveradoCatalog.value("knock_retard").request())), "knock, as logged");
+        T.ok(SilveradoCatalog.value("tcc_slip_gm") == null && SilveradoCatalog.value("batt_v_gm") == null, "the placeholders are gone");
+        T.ok(SilveradoCatalog.value("cam_retard") == null, "no cam retard (115E did not answer)");
+        T.ok(SilveradoCatalog.byId(Gears.SLIP).tablet, "TCC slip stays the computed one");
         Set<String> wanted = new LinkedHashSet<>(Arrays.asList("speed", "rpm", "trans_temp", "fuel_level", "knock_retard", "mpg", "gear"));
-        T.eq(new LinkedHashSet<>(Arrays.asList("speed", "rpm")), SilveradoCatalog.pollable(wanted),
-                "only confirmed standard values are polled; screen-made ones are not read");
-        T.ok(!SilveradoCatalog.unconfirmed("rpm"), "standard values are not flagged");
-        for (SilveradoCatalog.Value v : SilveradoCatalog.values()) {
-            byte[] req = v.request();
-            if (req != null && v.unconfirmed) T.ok(!Protocols.allowed(SilveradoProtocol.wrap(req)), v.param.id + " is not allowed to be sent");
-        }
+        T.eq(new LinkedHashSet<>(Arrays.asList("speed", "rpm", "trans_temp", "fuel_level", "knock_retard", "gear_gm")), SilveradoCatalog.pollable(wanted),
+                "confirmed values are polled, the Gear tile also reads the computer's gear; screen-made ones are not read");
+        T.eq(0L, SilveradoCatalog.value("knock_retard").everyMs, "knock every round");
+        T.eq(0L, SilveradoCatalog.value("gear_gm").everyMs, "gear every round");
+        T.eq(1000L, SilveradoCatalog.value("trans_temp").everyMs, "trans temp about every second");
+        for (String slow : new String[]{"run_time_gm", "baro_gm", "maf_hz", "loop_status", "fuel_level", "oil_press", "ign_volts"})
+            T.ok(SilveradoCatalog.value(slow).everyMs >= 2000, slow + " is a slow one");
     }
 
-    public static void gmExtraDecodesWhenConfirmed() {
-        // layout: 48 6B 10 62 <hi> <lo> A crc
-        byte[] r = reply("48 6b 10 62 19 40 a0");
-        T.near((160 - 40) * 9 / 5.0 + 32, SilveradoCatalog.value("trans_temp").decode(r), 1e-9, "A - 40 C as F");
-        T.eq(null, SilveradoCatalog.value("fuel_level").decode(r), "another PID's reply");
+    /** The owner's real replies of the 2026-12-11 full test. */
+    public static void gmRepliesFromTheRealTruckDecode() {
+        T.near(180, SilveradoCatalog.value("trans_temp").decode(b("6c f1 10 62 19 40 7a 67")), 0.5, "trans temp 7a = 82 C = 179.6, 180 F on the tile");
+        T.near(0, SilveradoCatalog.value("knock_retard").decode(b("6c f1 10 62 11 a6 00 03")), 1e-9, "knock 0");
+        T.near(13.7, SilveradoCatalog.value("ign_volts").decode(b("6c f1 10 62 11 41 89 7f")), 1e-9, "ignition volts 13.7");
+        T.near(19.76, SilveradoCatalog.value("oil_press").decode(b("6c f1 10 62 11 5c 39 9c")), 0.05, "oil pressure 19.8 psi");
+        T.near(1, SilveradoCatalog.value("gear_gm").decode(b("6c f1 10 62 19 9a 01 a4")), 1e-9, "gear 1");
+        T.near(63.0, SilveradoCatalog.value("fuel_level").decode(b("6c f1 10 62 13 2a 18 9b 3b")), 0.01, "fuel 63 %");
+        T.near(14, SilveradoCatalog.value("run_time_gm").decode(b("6c f1 10 62 11 a1 03 47 02")), 0.05, "run time 14 min");
+        T.near(14.6, SilveradoCatalog.value("target_afr").decode(b("6c f1 10 62 11 9e 92 49")), 1e-9, "target AFR 14.6");
+        T.near(101.8, SilveradoCatalog.value("baro_gm").decode(b("6c f1 10 62 11 9d f8 db")), 0.05, "baro 101.8 kPa");
+        T.near(4.06, SilveradoCatalog.value("inj_pw_r").decode(b("6c f1 10 62 12 5b 01 0a 35")), 0.01, "injector pulse 4.1 ms");
+        T.near(2419, SilveradoCatalog.value("maf_hz").decode(b("6c f1 10 62 12 50 13 5b 5a")), 0.5, "MAF 2419 Hz");
+        T.near(30, SilveradoCatalog.value("iac_desired").decode(b("6c f1 10 62 12 f7 1e f6")), 1e-9, "IAC 30");
+        T.near(1, SilveradoCatalog.value("loop_status").decode(b("6c f1 10 62 11 05 3f 9a")), 1e-9, "loop status 3f: closed");
+        T.near(0, SilveradoCatalog.value("loop_status").decode(withCrc6c("62 11 05 3e")), 1e-9, "bit 0 clear: open");
+        T.near(14.84, SilveradoCatalog.value("ltft_b1_gm").decode(b("6c f1 10 62 12 0b 93 c4")), 0.01, "GM long trim B1 14.8");
+        T.near(10.16, SilveradoCatalog.value("ltft_b2_gm").decode(b("6c f1 10 62 12 3a 8d 22")), 0.01, "GM long trim B2 10.2");
+        // the real frames carry a valid CRC; a bad CRC, another PID's answer, a refusal, and a broadcast are not readings
+        T.eq(null, SilveradoCatalog.value("trans_temp").decode(b("6c f1 10 62 19 40 7a 68")), "bad CRC");
+        T.eq(null, SilveradoCatalog.value("trans_temp").decode(b("6c f1 10 62 11 a6 00 03")), "another PID's answer");
+        T.eq(null, SilveradoCatalog.value("trans_temp").decode(b("88 25 29 07 00 97")), "a broadcast frame");
+        T.eq(null, SilveradoCatalog.value("trans_temp").decode(withCrc6c("7f 22 12")), "a refusal");
+        T.eq("CLOSED", SilveradoFace.figure("loop_status", 1.0, false), "loop status text");
+        T.eq("OPEN", SilveradoFace.figure("loop_status", 0.0, false), "loop status text");
+        T.eq("0.0", SilveradoFace.figure("knock_retard", 0.0, false), "knock figure");
     }
+
+    private static byte[] withCrc6c(String tail) { return reply("6c f1 10 " + tail); }
 
     public static void everyStandardValueHasItsPidInItsParamSoParamDecodeWorks() {
         for (SilveradoCatalog.Value v : SilveradoCatalog.values())
@@ -288,8 +320,8 @@ public class SilveradoTest {
             T.eq(20, l.gauges.size(), "20 tiles");
             List<String> ids = new ArrayList<>();
             for (GaugeSpec g : l.gauges) ids.add(g.paramId);
-            T.eq(Arrays.asList("speed", "rpm", "gear", "trans_temp", "coolant", "mpg", "mpg_avg", "batt_v", "fuel_level", "iat",
-                    "ltft_b1", "stft_b1", "spark", "knock_retard", "map", "load", "throttle", "maf", "o2_b1s1", "tcc_slip"), ids, "order");
+            T.eq(Arrays.asList("speed", "rpm", "gear", "trans_temp", "coolant", "mpg", "oil_press", "batt_v", "fuel_level", "iat",
+                    "ltft_b1", "stft_b1", "spark", "knock_retard", "map", "load", "throttle", "maf", "target_afr", "ign_volts"), ids, "order");
             for (GaugeSpec g : l.gauges) T.ok(Catalog.byId(g.paramId) != null, "in the catalog: " + g.paramId);
             GaugeSpec first = l.gauges.get(0), last = l.gauges.get(19);
             T.ok(first.x < 10 && first.y < 10, "starts at the corner");

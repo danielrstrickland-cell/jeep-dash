@@ -60,6 +60,7 @@ public final class LayoutCodec {
             java.util.List<String> ids = new java.util.ArrayList<>();
             for (GaugeSpec g : l.gauges) ids.add(g.paramId);
             if (SilveradoFace.brokenSavedLayout(ids)) return defaultFor(look, w, h);
+            if (SilveradoFace.isPreviousDefault(look, l, w, h)) return defaultFor(look, w, h);    // untouched old default: the new one (oil pressure, target AFR, ignition volts)
         }
         l.clampAll();
         return l;

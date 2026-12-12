@@ -316,9 +316,8 @@ Known (SAE J1850 VPW, J1979 over it):
   (the GearWrench app's first VPW try on the Jeep carried it, see Vehicle above). `68 6A F1 03` has `CD`, `68 6A F1 04` has `9E`.
 - Mode 03 (stored codes) reply: `48 6B 10 43` then up to three codes as two bytes each, padded with `00 00`, CRC; more codes come
   in more frames (no count byte, unlike CAN). Mode 04 clears them; the positive reply is `48 6B 10 44 crc`.
-- GM enhanced reads (mode 22, `68 6A F1 22 <hi> <lo> crc`, reply `48 6B 10 62 <hi> <lo> A crc`): trans fluid temp 1940 and fuel
-  level 1155 are from forum posts, as are their scalings; gear, converter slip, knock retard and battery volts have no PID yet.
-  All unconfirmed; the dash does not send them and `Protocols.allowed` does not list mode 22.
+- GM enhanced reads (mode 22): confirmed on the truck, see "GM enhanced readings" below (physical header, rate byte, reply
+  `6C F1 10 62 <hi> <lo> data.. crc`). The earlier forum-post guesses (fuel level 1155, placeholders) are gone.
 
 Unknown (no capture of the GearWrench app on the truck is possible, so the app finds it by trying, see "Find truck link" below):
 - The dongle's line-select command for J1850 VPW (the `60 05 xx 01` byte; 02, 01, 19 and 07 are the K-line, SCI, SCI and CAN values
@@ -360,7 +359,7 @@ like the mode 01 reads as `61 04 00 07 6c 10 f1 22 hh ll cc 01`. Sequence: the s
 then every PID of 1100-11FF, 1200-12FF, 1900-19FF, 1000-10FF, 1300-13FF, 2800-28FF in that order (1536 reads, 300 ms timeout each), and `60 06 00`. Stops on cancel,
 Bluetooth loss or 3 unacknowledged frames. A 7F is counted as "refused", not "answered". Log `gm-scan-<yyyyMMdd-HHmm>.txt`: a `RESULT:` first line, every TX/RX with a time, then `pid,bytes,hex`.
 It sends only what `allowedGmScan` lists: `60 06 00`, `60 05 03 01`/`04`, the baud frame, mode 01 PID 00, and wrapped mode 22 reads (header `6c 10 f1` or `68 6a f1`, two PID
-bytes, valid CRC); never modes 04, 14, 2e, 3b, ae, 27, 31, 34, 36, 10, 20, a0, `60 01`, `60 c8`, `60 ca`, `60 fe` or other line codes. `Protocols.allowed` (live data) still has no mode 22.
+bytes, valid CRC); never modes 04, 14, 2e, 3b, ae, 27, 31, 34, 36, 10, 20, a0, `60 01`, `60 c8`, `60 ca`, `60 fe` or other line codes. `Protocols.allowed` (live data) takes only the confirmed rate-byte reads listed below.
 
 **Find truck link (`SilveradoProbe`, run from Diagnostics, Silverado only; Protocols.allowedProbe).** Needs the key on. Sends, with a
 timestamped TX/RX log (file `silverado-probe-<date>.txt` in Downloads/JeepDash, a RESULT summary line first):
@@ -381,7 +380,10 @@ mid-drive). Two misses in a row three times over count as key off and the line i
 DTCs, P/C/B/U by the top two bits), and mode 04 clear only from the Codes screen after confirmation with engine speed read as 0.
 
 Rules kept: `Protocols.allowed` takes the mode 01 (one PID) and mode 03 VPW reads, each with a correct CRC, the `60 05 xx 01` candidate
-line frames and the one baud frame; `allowedWrite` adds only the mode 04 clear, as on the Jeep. Without a saved setting the link does not
+line frames and the one baud frame, and the wrapped rate-byte mode 22 reads below (`61 04 00 08 6c 10 f1 22 hh ll 01 crc 01`, valid CRC,
+PID in the catalog's confirmed GM list; nothing else of mode 22: no other PID, no functional header, no read without the rate byte).
+The pending-codes read (mode 07, exactly `61 04 00 05 68 6a f1 07 b9 01`) has its own check, `Protocols.allowedPending`, and is sent only by
+the Codes screen when mode 03 found nothing or failed (the list then shows those codes marked "(pending)"); `allowedWrite` adds only the mode 04 clear, as on the Jeep. Without a saved setting the link does not
 connect for the Silverado (status "Silverado link: run Diagnostics > Find truck link").
 
 **GM mode 22 on the truck (scan of 2026-12-11 22:05).** Every two-byte read `6c 10 f1 22 hh ll crc` (1536 PIDs in
@@ -391,3 +393,42 @@ reports say many PIDs answer 7F 12 without it; since then the scan tries each he
 and uses the first form that gets a `62` answer. Between replies the dongle also passed on broadcast Class 2 traffic, e.g.
 `88 83 10 0a <counter>` (a rising 16-bit counter from the PCM), `88 4b 10 11 <x>`, `88 25 29 07 00`, and `08 ff <node> 03`
 node-alive frames from 29, 40, 58, 60, 98, a0, a1; logged, not decoded yet.
+
+### GM enhanced readings (confirmed 2026-12-11, `SilveradoCatalog`)
+
+Request, as GM's own tools send it, physical header plus the trailing "data rate" byte: `6c 10 f1 22 hh ll 01 crc`, wrapped
+`61 04 00 08 6c 10 f1 22 hh ll 01 crc 01` (trans temp: `61 04 00 08 6c 10 f1 22 19 40 01 ec 01`). The truck answers
+`6c f1 10 62 hh ll data.. crc` (a refusal is `6c f1 10 7f 22 hh ll 12|31`). The same read without the rate byte, or with the functional
+header, came back 7F. Formulas are from the PcmHammer / UniversalPatcher parameter files (`Parameters.Standard.xml`, P01/P59 VPW), checked
+against the real values in the log. The live dash reads a value only while it is on screen; slow ones about every 2.5 s, trans temp, target AFR,
+injector pulse, IAC and the GM trims about every second, knock and gear every round.
+
+| id | PID | bytes | formula | log reply -> value |
+|---|---|---|---|---|
+| trans_temp | 1940 | 1 | (A - 40) C, shown in F | 7a -> 82 C = 179.6 F |
+| knock_retard | 11A6 | 1 | A x 0.0879 degrees | 00 -> 0 |
+| ign_volts | 1141 | 1 | A / 10 V | 89 -> 13.7 |
+| oil_press | 115C | 1 | (A x 4.326 - 110.313) kPa, shown in psi (not under 0) | 39 -> 136.3 kPa = 19.8 psi |
+| gear_gm | 199A | 1 | A (current gear) | 01 -> 1 |
+| fuel_level | 132A | 2 | (A x 256 + B) / 100 % | 189b -> 63.0 % |
+| run_time_gm | 11A1 | 2 | (A x 256 + B) / 60 min | 0347 -> 14 min |
+| target_afr | 119E | 1 | A / 10 | 92 -> 14.6 |
+| baro_gm | 119D | 1 | (A + 28) / 2.71 kPa | f8 -> 101.8 |
+| inj_pw_r | 125B | 2 | (A x 256 + B) / 65.535 ms | 010a -> 4.06 ms |
+| maf_hz | 1250 | 2 | (A x 256 + B) / 2.048 Hz | 135b -> 2419 Hz |
+| iac_desired | 12F7 | 1 | A counts | 1e -> 30 |
+| loop_status | 1105 | 1 | bit 0: 1 = closed loop, 0 = open (tile shows CLOSED / OPEN) | 3f -> closed |
+| ltft_b1_gm / ltft_b2_gm | 120B / 123A | 1 | (A - 128) / 1.28 % | 93 -> 14.8, 8d -> 10.2 |
+
+Not in the table: TCC slip 1991 answers (`15 d8`) but has no known scaling, so the TCC SLIP tile stays the one worked out from rpm and
+speed; cam retard 115E did not answer. The Gear tile reads gear_gm and uses it when it is there, else the gear worked out from rpm and speed.
+Fuel level and oil pressure are still to be checked against the dash gauges.
+
+### Other modules' frames between answers, and the retry
+
+The dongle hands back whatever frame it sees, so a request is sometimes answered by an unrelated Class 2 broadcast: `88 25 29 07 00 97`,
+`88 4b 10 11 22 ab`, `88 83 10 0a ba ce b2`, `08 ff 60 03 73`, `e8 ff 10 03 b3`, `28 ff 40 06 07 0b 0b 83` and similar. In the 2026-12-11 full test this
+gave about 20 % "no usable answer" in step 4 and the failed mode 03 read (`TX ... 68 6a f1 03 cd 01` -> `RX 88 25 29 07 00 97`).
+`SilveradoProtocol.isExpectedReply` says whether a reply is the answer to a request (`48 6b 10 <mode+40|7f>`, or `6c f1 10 62|7f` for mode 22). When it is
+not, `SilveradoRunner`, `TruckTest` and `GmScan` log it and send the same request again, 3 tries in all. Such a frame is not an answer and not a miss:
+only no reply at all counts toward the 5-miss key-off.

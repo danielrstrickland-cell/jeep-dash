@@ -91,6 +91,7 @@ public final class TestMain {
             SilveradoProbeTest.class,
             SilveradoRealTest.class,
             SilveradoFixesTest.class,
+            SilveradoGmTest.class,
             GmScanTest.class,
             ObdCodeNamesTest.class,
             TruckTestTest.class,

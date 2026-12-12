@@ -80,7 +80,9 @@ public final class Protocols {
      * The read-only list. True only for the captured line-setup commands above, a generic "show current
      * data" request (mode 01, ISO sum or the Silverado's J1850 CRC), the Silverado's mode 03 "read codes" (CRC), a
      * Jeep-line read of the F4 live-data table and a Porsche "read measured values" request (service 21) to the
-     * engine computer. The Silverado's GM enhanced reads (mode 22) are NOT on it. A Jeep-line read may only ask ids 00 to ef
+     * engine computer, and the Silverado's confirmed GM enhanced reads: exactly the wrapped rate-byte mode 22 read
+     * {@code 61 04 00 08 6c 10 f1 22 hh ll 01 crc 01} with a valid CRC and a PID of {@link SilveradoCatalog#isGmPid}
+     * (nothing else of mode 22: no other PID, no functional header, no read without the rate byte). A Jeep-line read may only ask ids 00 to ef
      * ({@link #LAST_F4_ID}). Nothing that clears codes, runs a test or writes
      * anything can pass, whatever the rest of the app asks for; clearing codes has its own list below.
      */
@@ -91,6 +93,7 @@ public final class Protocols {
         if ((inner[0] & 0xff) != 0x61 || (inner[1] & 0xff) != 0x04 || inner.length < 7) return false;
         int n = ((inner[2] & 0xff) << 8) | (inner[3] & 0xff);
         if (inner.length != 4 + n + 1 || inner[inner.length - 1] != 0x01) return false;
+        if (SilveradoProtocol.isGmLiveRead(inner)) return true;   // confirmed GM mode 22 read, rate byte form, physical header
         if ((n == 5 || n == 6) && (inner[4] & 0xff) == 0x68 && (inner[5] & 0xff) == 0x6a && (inner[6] & 0xff) == 0xf1
                 && (inner[7] & 0xff) == 0x03) {                // Silverado (J1850 VPW) mode 03, with its CRC
             return SilveradoProtocol.isRead(java.util.Arrays.copyOfRange(inner, 4, 4 + n));
@@ -119,6 +122,16 @@ public final class Protocols {
             return SilveradoProtocol.isCandidateCode(inner[2] & 0xff);
         return Hex.str(inner).equals(SilveradoProtocol.BAUD_FRAME);
     }
+
+    /**
+     * The Silverado's mode 07 (pending codes) read, exactly {@code 61 04 00 05 68 6a f1 07 b9 01}: a read, sent by the Codes
+     * screen after mode 03 found nothing. Not part of {@link #allowed}, so live data cannot send it.
+     */
+    public static boolean allowedPending(byte[] inner) {
+        return inner != null && Hex.str(inner).equals(PENDING_FRAME);
+    }
+
+    private static final String PENDING_FRAME = Hex.str(SilveradoProtocol.wrap(SilveradoProtocol.readPending()));
 
     private static final java.util.Set<String> PROBE = new java.util.HashSet<>();
     static {

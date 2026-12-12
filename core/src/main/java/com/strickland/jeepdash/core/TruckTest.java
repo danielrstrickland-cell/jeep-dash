@@ -305,13 +305,13 @@ public final class TruckTest {
 
     private String stepSupported() throws Halt, Fail, IOException {
         for (String f : link.setupFrames()) tx(Hex.bytes(f), false, ACK_MS);
-        byte[] bitmap = SilveradoProtocol.pidData(answer(tx(SilveradoProbe.request(), true, READ_MS)), 0x00);
+        byte[] bitmap = SilveradoProtocol.pidData(ask(SilveradoProbe.request(), READ_MS), 0x00);
         if (bitmap == null) throw new Fail("the truck did not answer the supported-PIDs request (key on? setting "
                 + link.toPref() + " right?)");
         TreeSet<Integer> all = new TreeSet<>(SilveradoProtocol.pidList(0, bitmap));
         for (int base : new int[]{0x20, 0x40}) {
             if (!all.contains(base)) continue;
-            byte[] more = SilveradoProtocol.pidData(answer(tx(SilveradoProtocol.wrap(SilveradoProtocol.currentData(base)), true, READ_MS)), base);
+            byte[] more = SilveradoProtocol.pidData(ask(SilveradoProtocol.wrap(SilveradoProtocol.currentData(base)), READ_MS), base);
             if (more != null) all.addAll(SilveradoProtocol.pidList(base, more));
             else line("the truck flagged the " + String.format(Locale.US, "%02x", base) + " mask but did not answer it");
         }
@@ -340,7 +340,7 @@ public final class TruckTest {
             stats.put(pid, st);
             for (int k = 1; k <= GAUGE_READS; k++) {
                 say(4, String.format(Locale.US, "reading every gauge… PID %02x (%d of %d), read %d of %d", pid, i + 1, gauges.size(), k, GAUGE_READS));
-                byte[] reply = answer(tx(SilveradoProtocol.wrap(SilveradoProtocol.currentData(pid)), true, READ_MS));
+                byte[] reply = ask(SilveradoProtocol.wrap(SilveradoProtocol.currentData(pid)), READ_MS);
                 byte[] data = SilveradoProtocol.pidData(reply, pid);
                 if (data == null) {
                     line(String.format(Locale.US, "PID %02x %s read %d/%d: no usable answer", pid, st.name, k, GAUGE_READS));
@@ -368,7 +368,7 @@ public final class TruckTest {
             String text = null;
             for (int k = 1; k <= STATUS_READS; k++) {
                 say(4, String.format(Locale.US, "reading every gauge… PID %02x, read %d of %d", pid, k, STATUS_READS));
-                byte[] data = SilveradoProtocol.pidData(answer(tx(SilveradoProtocol.wrap(SilveradoProtocol.currentData(pid)), true, READ_MS)), pid);
+                byte[] data = SilveradoProtocol.pidData(ask(SilveradoProtocol.wrap(SilveradoProtocol.currentData(pid)), READ_MS), pid);
                 String t = data == null ? null : statusText(pid, data);
                 line(String.format(Locale.US, "PID %02x read %d/%d: %s", pid, k, STATUS_READS,
                         data == null ? "no usable answer" : "raw " + Hex.str(data) + " -> " + t));
@@ -429,9 +429,9 @@ public final class TruckTest {
     // ---------------- step 5: codes ----------------
 
     private String stepCodes() throws Halt, Fail, IOException {
-        byte[] stored = answer(tx(SilveradoProtocol.wrap(SilveradoProtocol.readCodes()), true, READ_MS));
+        byte[] stored = ask(SilveradoProtocol.wrap(SilveradoProtocol.readCodes()), READ_MS);
         List<Integer> codes = SilveradoProtocol.codesIn(stored);
-        byte[] pending = answer(tx(SilveradoProtocol.wrap(SilveradoProtocol.readPending()), true, READ_MS));
+        byte[] pending = ask(SilveradoProtocol.wrap(SilveradoProtocol.readPending()), READ_MS);
         List<Integer> pend = SilveradoProtocol.pendingCodesIn(pending);
         String s = codeList(codes), p = codeList(pend);
         line("stored codes (mode 03): " + s);
@@ -499,6 +499,23 @@ public final class TruckTest {
     }
 
     private static byte[] answer(DongleSession.Result r) { return r == null ? null : r.data; }
+
+    /** A request is sent this many times in all when the dongle keeps handing back another module's frame. */
+    static final int TRIES = 3;
+
+    /**
+     * Sends a request that wants an answer and returns the reply bytes, or null for no reply. Another module's frame
+     * ({@code 88 25 29 07 00 97}, {@code 08 ff 60 03 73} ...: not {@code 48 6B 10 4x} for this request) is logged and the same
+     * request sent again, {@link #TRIES} times in all, as the live link does; if only such frames come, the result is null.
+     */
+    private byte[] ask(byte[] frame, int timeoutMs) throws Halt, IOException {
+        for (int attempt = 1; attempt <= TRIES; attempt++) {
+            byte[] data = answer(tx(frame, true, timeoutMs));
+            if (data == null || SilveradoProtocol.isExpectedReply(frame, data)) return data;
+            line("other traffic on the line, not the answer (try " + attempt + " of " + TRIES + "): " + Hex.str(data));
+        }
+        return null;
+    }
 
     private DongleSession.Result tx(byte[] frame, boolean wantReply, int timeoutMs) throws Halt, IOException {
         if (cancelled && !leaving) throw new Halt("cancelled");

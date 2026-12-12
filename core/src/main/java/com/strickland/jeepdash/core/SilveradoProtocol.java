@@ -35,9 +35,9 @@ public final class SilveradoProtocol {
 
     /**
      * GM enhanced reads ("mode 22"): one place for the byte layout, because the PIDs and their scalings come from
-     * forum posts and the layout itself has to be confirmed on the truck. Request {@code 68 6A F1 22 <hi> <lo> crc},
-     * reply {@code 48 6B 10 62 <hi> <lo> A [B] crc}. NOT sent by the dash and NOT on the read-only list
-     * ({@link Protocols#allowed}) until the owner has confirmed them.
+     * parameter files. The live dash sends only the confirmed ones, in GM's form: physical header, trailing rate byte
+     * {@code 6C 10 F1 22 <hi> <lo> 01 crc}, wrapped {@code 61 04 00 08 ... 01}; the truck answers
+     * {@code 6C F1 10 62 <hi> <lo> data.. crc} ({@link #enhancedReplyData}). See {@link Protocols#allowed}.
      */
     public static final int ENHANCED_MODE = 0x22, ENHANCED_PID_BYTES = 2;
 
@@ -254,7 +254,7 @@ public final class SilveradoProtocol {
     /** Mode 04: clear the stored codes. Only ever sent from the Codes screen, after confirmation and engine speed 0. */
     public static byte[] clearCodes() { return message(MODE_CLEAR_CODES); }
 
-    /** GM enhanced read request, for when the PIDs are confirmed (see {@link #ENHANCED_MODE}); not sent today. */
+    /** GM enhanced read request, functional header, no rate byte (the form the truck refused with 7F .. 12). */
     public static byte[] enhancedRead(int pid) {
         if (pid < 0 || pid > 0xffff) throw new IllegalArgumentException("not a two-byte PID: " + pid);
         return message(ENHANCED_MODE, pid >> 8, pid & 0xff);
@@ -312,6 +312,54 @@ public final class SilveradoProtocol {
         if (!headerIs(m, REQUEST_HEADER) || !crcOk(m)) return false;
         int mode = m[3] & 0xff;
         return mode == MODE_CURRENT_DATA && m.length == 6 || mode == MODE_READ_CODES && m.length == 5;
+    }
+
+    /** Reply header of a GM mode 22 answer: priority/type 6C, to the tester F1, from the engine computer 10. */
+    public static final int[] ENHANCED_REPLY_HEADER = {0x6c, 0xf1, 0x10};
+
+    /**
+     * The data bytes of a sound GM mode 22 answer {@code 6C F1 10 62 hh ll data.. crc} to a read of {@code pid}: header,
+     * positive reply byte, the echoed PID, a correct CRC. Null otherwise (another PID's answer, a refusal, a bad CRC).
+     */
+    public static byte[] enhancedReplyData(byte[] reply, int pid) {
+        if (!headerIs(reply, ENHANCED_REPLY_HEADER) || !crcOk(reply) || reply.length < 7 || (reply[3] & 0xff) != ENHANCED_MODE + REPLY_OFFSET
+                || (reply[4] & 0xff) != pid >> 8 || (reply[5] & 0xff) != (pid & 0xff)) return null;
+        byte[] d = new byte[reply.length - 7];
+        System.arraycopy(reply, 6, d, 0, d.length);
+        return d;
+    }
+
+    /**
+     * True for the live dash's one kind of mode 22 read: the wrapped rate-byte form {@code 61 04 00 08 6c 10 f1 22 hh ll 01
+     * crc 01} with a correct CRC and a PID of a confirmed GM reading ({@link SilveradoCatalog#isGmPid}).
+     */
+    public static boolean isGmLiveRead(byte[] inner) {
+        if (inner == null || inner.length != 13 || inner[0] != 0x61 || inner[1] != 0x04 || inner[2] != 0x00 || inner[3] != 0x08
+                || inner[12] != 0x01) return false;
+        byte[] m = java.util.Arrays.copyOfRange(inner, 4, 12);
+        if (!headerIs(m, PHYSICAL_HEADER) || (m[3] & 0xff) != ENHANCED_MODE || m[6] != 0x01 || !crcOk(m)) return false;
+        return SilveradoCatalog.isGmPid(((m[4] & 0xff) << 8) | (m[5] & 0xff));
+    }
+
+    /**
+     * True when {@code reply} is the engine computer's answer to {@code request} (the message, or the wrapped frame): the
+     * reply header {@code 48 6B 10} (or {@code 6C F1 10} for mode 22) with the request's mode + 0x40 or a refusal 0x7F, or the
+     * same without header (the flexible decoders accept those). Anything else is another module's frame the dongle handed back
+     * (Class 2 broadcasts such as {@code 88 25 29 07 00 97}, {@code 08 ff 60 03 73}, {@code 88 4b 10 11 22 ab}), which is not an answer.
+     * A null reply is "no reply", not this.
+     */
+    public static boolean isExpectedReply(byte[] request, byte[] reply) {
+        if (request == null || reply == null || reply.length == 0) return false;
+        int at = request.length > 4 && request[0] == 0x61 && request[1] == 0x04 ? 4 : 0;
+        if (request.length < at + 4) return false;
+        int mode = request[at + 3] & 0xff;
+        int ok = mode + REPLY_OFFSET;
+        if (reply.length >= 4 && (headerIs(reply, REPLY_HEADER) || headerIs(reply, ENHANCED_REPLY_HEADER))) {
+            int m = reply[3] & 0xff;
+            return m == ok || m == 0x7f;
+        }
+        int first = reply[0] & 0xff;
+        return first == ok || first == 0x7f;
     }
 
     /** True only for the mode 04 clear-codes message with a correct CRC. */

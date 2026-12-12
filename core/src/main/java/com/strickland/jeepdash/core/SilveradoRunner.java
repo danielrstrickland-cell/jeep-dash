@@ -13,8 +13,14 @@ import java.util.function.LongSupplier;
  * ({@link SilveradoProtocol.Link}): {@code 60 06 00}, {@code 60 05 xx 01}, the baud frame for variant B, then the
  * supported-PIDs request (and the 20 and 40 masks when the truck lists them). An answer means the line is up; then the
  * catalog's pollable PIDs the truck said it supports are read with mode 01 requests, answers decoded flexibly
- * ({@link SilveradoProtocol#pidData}). No keep-alive message is sent: VPW mode 01 needs none. Read-only apart from the
+ * ({@link SilveradoProtocol#pidData}); the confirmed GM readings on screen are read with mode 22 (rate byte form, answers
+ * {@code 6C F1 10 62 hh ll data..}). Fast ones take their turn in every round, slow ones ({@link SilveradoCatalog.Value#everyMs})
+ * only every second or few. No keep-alive message is sent: VPW mode 01 needs none. Read-only apart from the
  * one mode 04 clear the owner asks for on the Codes screen; it sends only what {@link Protocols} lists.
+ *
+ * Between answers the dongle sometimes hands back an unrelated Class 2 broadcast frame instead (88 25 29 07 00 97,
+ * 08 ff 60 03 73 ...). Such a frame is neither an answer nor a miss: it is logged and the same request is sent again, up to
+ * {@link #TRIES} times in all. Only no reply at all counts toward a key-off.
  */
 public final class SilveradoRunner implements Poller {
     /** Reads in a row with no reply at all (not a reply that fails to decode) before the key is taken as off. */
@@ -30,6 +36,8 @@ public final class SilveradoRunner implements Poller {
     /** A reply that would not decode is logged at most once per PID per this long. */
     static final long LOG_UNDECODED_MS = 60_000;
     static final double MIN_VOLTS = 6, MAX_VOLTS = 20;
+    /** A request is sent this many times in all when the dongle keeps handing back another module's frame. */
+    static final int TRIES = 3;
 
     private final SilveradoProbe.Transport transport;
     private final LiveValues values;
@@ -39,6 +47,9 @@ public final class SilveradoRunner implements Poller {
     private Trace trace;
     private List<SilveradoCatalog.Value> wanted = new ArrayList<>();
     private List<SilveradoCatalog.Value> cycle = new ArrayList<>();
+    private List<SilveradoCatalog.Value> slow = new ArrayList<>();          // read on a timer, not in every round
+    private final java.util.Map<String, Long> slowDue = new java.util.HashMap<>();
+    private boolean foreign;                  // the last exchangeAnswer saw another module's frame
     private Set<Integer> supported;          // null until the truck has said
     private int next;
     private boolean up;
@@ -80,15 +91,24 @@ public final class SilveradoRunner implements Poller {
         rebuild();
     }
 
-    /** Wanted values the truck supports, each as many times as its weight, interleaved. */
+    /**
+     * Wanted values the truck supports (a GM reading needs only the line to be up), the every-round ones as many times as
+     * their weight, interleaved; the ones with their own period go to the timer list.
+     */
     private void rebuild() {
-        List<SilveradoCatalog.Value> usable = new ArrayList<>();
-        if (supported != null) for (SilveradoCatalog.Value v : wanted) if (supported.contains(v.pid)) usable.add(v);
+        List<SilveradoCatalog.Value> usable = new ArrayList<>(), timed = new ArrayList<>();
+        if (supported != null) for (SilveradoCatalog.Value v : wanted) {
+            if (v.isGm() || supported.contains(v.pid)) usable.add(v);
+        }
+        List<SilveradoCatalog.Value> everyRound = new ArrayList<>();
+        for (SilveradoCatalog.Value v : usable) (v.everyMs > 0 ? timed : everyRound).add(v);
         int max = 0;
-        for (SilveradoCatalog.Value v : usable) max = Math.max(max, v.param.weight);
+        for (SilveradoCatalog.Value v : everyRound) max = Math.max(max, v.param.weight);
         List<SilveradoCatalog.Value> c = new ArrayList<>();
-        for (int round = 0; round < max; round++) for (SilveradoCatalog.Value v : usable) if (v.param.weight > round) c.add(v);
+        for (int round = 0; round < max; round++) for (SilveradoCatalog.Value v : everyRound) if (v.param.weight > round) c.add(v);
         cycle = c;
+        slow = timed;
+        slowDue.keySet().retainAll(idsOf(timed));
         usableNow = usable;
         next = 0;
         boolean wasWanting = wantVolts;
@@ -96,6 +116,12 @@ public final class SilveradoRunner implements Poller {
         if (wantVolts && !wasWanting) nextVoltsMs = Long.MIN_VALUE;
         values.clearStaleMs();
         updateStale();
+    }
+
+    private static Set<String> idsOf(List<SilveradoCatalog.Value> list) {
+        Set<String> out = new LinkedHashSet<>();
+        for (SilveradoCatalog.Value v : list) out.add(v.param.id);
+        return out;
     }
 
     private static boolean containsId(List<SilveradoCatalog.Value> list, String id) {
@@ -109,8 +135,8 @@ public final class SilveradoRunner implements Poller {
     }
 
     private void updateStale() {
-        long stale = staleFor(cycle.size(), avgReadMs);
-        for (SilveradoCatalog.Value v : usableNow) values.setStaleMs(v.param.id, stale);
+        long stale = staleFor(cycle.size() + slow.size(), avgReadMs);
+        for (SilveradoCatalog.Value v : usableNow) values.setStaleMs(v.param.id, Math.max(stale, 3 * v.everyMs));
         if (wantVolts) values.setStaleMs("batt_v", Math.max(stale, 3 * VOLTS_EVERY_MS));
     }
 
@@ -134,14 +160,21 @@ public final class SilveradoRunner implements Poller {
             readVolts();
             return true;
         }
-        if (cycle.isEmpty()) return wantVolts;   // the truck supports none of what is on screen
-        SilveradoCatalog.Value v = cycle.get(next);
-        next = (next + 1) % cycle.size();
-        if (next == 0) updateStale();
+        SilveradoCatalog.Value v = dueSlow(now);
+        if (v != null) {
+            slowDue.put(v.param.id, now + v.everyMs);
+        } else {
+            if (cycle.isEmpty()) return wantVolts;   // the truck supports none of what is on screen, or the slow ones are not due yet
+            v = cycle.get(next);
+            next = (next + 1) % cycle.size();
+            if (next == 0) updateStale();
+        }
         long t0 = clock.getAsLong();
-        byte[] reply = exchange(SilveradoProtocol.wrap(v.request()), true, readMs).data;
-        if (reply == null) {                      // no reply at all: only this counts toward a key-off
-            if (++misses >= MISSES_BEFORE_KEY_OFF) {
+        byte[] request = SilveradoProtocol.wrap(v.request());
+        byte[] reply = exchangeAnswer(request, readMs).data;
+        if (reply == null) {
+            if (foreign) return true;             // other modules were talking: neither an answer nor a miss
+            if (++misses >= MISSES_BEFORE_KEY_OFF) {   // no reply at all: only this counts toward a key-off
                 misses = 0;
                 up = false;                       // set the line up again on the next step, first after 1 s
                 nextSetupMs = clock.getAsLong() + FIRST_RETRY_MS;
@@ -164,6 +197,20 @@ public final class SilveradoRunner implements Poller {
         return true;
     }
 
+    /** The slow value most overdue, or null when none is due. */
+    private SilveradoCatalog.Value dueSlow(long now) {
+        SilveradoCatalog.Value best = null;
+        long bestDue = Long.MAX_VALUE;
+        for (SilveradoCatalog.Value v : slow) {
+            long due = slowDue.getOrDefault(v.param.id, Long.MIN_VALUE);
+            if (due <= now && due < bestDue) {
+                best = v;
+                bestDue = due;
+            }
+        }
+        return best;
+    }
+
     private void logUndecoded(int pid, byte[] reply) {
         long now = clock.getAsLong();
         Long last = undecodedLogged.get(pid);
@@ -183,7 +230,7 @@ public final class SilveradoRunner implements Poller {
     private void setUp() throws IOException {
         note("-- set up the Silverado line (" + link + ")");
         for (String f : link.setupFrames()) exchange(Hex.bytes(f), false, ackMs);
-        byte[] bitmap = SilveradoProtocol.pidData(exchange(SilveradoProbe.request(), true, readMs).data, 0x00);
+        byte[] bitmap = SilveradoProtocol.pidData(exchangeAnswer(SilveradoProbe.request(), readMs).data, 0x00);
         if (bitmap == null) {
             note("-- the truck did not answer");
             answering = false;
@@ -193,7 +240,7 @@ public final class SilveradoRunner implements Poller {
         Set<Integer> s = new LinkedHashSet<>(SilveradoProtocol.pidList(0, bitmap));
         for (int base : new int[]{0x20, 0x40}) {
             if (!s.contains(base)) continue;
-            byte[] more = SilveradoProtocol.pidData(exchange(SilveradoProtocol.wrap(SilveradoProtocol.currentData(base)), true, readMs).data, base);
+            byte[] more = SilveradoProtocol.pidData(exchangeAnswer(SilveradoProtocol.wrap(SilveradoProtocol.currentData(base)), readMs).data, base);
             if (more != null) s.addAll(SilveradoProtocol.pidList(base, more));
         }
         supported = s;
@@ -203,13 +250,23 @@ public final class SilveradoRunner implements Poller {
         rebuild();
     }
 
-    /** The stored codes (mode 03), reading the line up first when it is not. Null when the truck gave no usable list. */
+    /**
+     * The codes for the Codes screen: the stored ones (mode 03) and, when none are stored or that read failed, the pending
+     * ones (mode 07, flagged {@link SilveradoCodes#PENDING}); the line is set up first when it is not. Each read is retried
+     * when another module's frame comes back instead of the answer. Null when neither read gave a usable list.
+     */
     @Override
     public synchronized List<Integer> readCodes() throws IOException {
         if (!up) setUp();
         if (!up) return null;
         note("-- read stored codes");
-        return SilveradoProtocol.codesIn(exchange(SilveradoProtocol.wrap(SilveradoProtocol.readCodes()), true, readMs).data);
+        List<Integer> stored = SilveradoProtocol.codesIn(exchangeAnswer(SilveradoProtocol.wrap(SilveradoProtocol.readCodes()), readMs).data);
+        if (stored != null && !stored.isEmpty()) return stored;
+        note("-- no stored codes (" + (stored == null ? "no usable answer" : "none") + "): read pending codes");
+        byte[] inner = SilveradoProtocol.wrap(SilveradoProtocol.readPending());
+        if (!Protocols.allowedPending(inner)) throw new IllegalStateException("not a permitted read: " + Hex.str(inner));
+        List<Integer> pending = SilveradoProtocol.pendingCodesIn(transactAnswer(inner, readMs).data);
+        return SilveradoCodes.combine(stored, pending);
     }
 
     /**
@@ -220,13 +277,13 @@ public final class SilveradoRunner implements Poller {
     public synchronized SciCodes.Cleared clearCodes() throws IOException {
         List<Integer> before = readCodes();
         if (before == null) return new SciCodes.Cleared(SciCodes.Outcome.NOT_ANSWERING, null);
-        byte[] rpm = SilveradoProtocol.pidData(exchange(SilveradoProtocol.wrap(SilveradoProtocol.currentData(0x0c)), true, readMs).data, 0x0c);
+        byte[] rpm = SilveradoProtocol.pidData(exchangeAnswer(SilveradoProtocol.wrap(SilveradoProtocol.currentData(0x0c)), readMs).data, 0x0c);
         if (rpm == null) return new SciCodes.Cleared(SciCodes.Outcome.NOT_ANSWERING, before);
         if (((rpm[0] & 0xff) * 256 + (rpm[1] & 0xff)) > 0) return new SciCodes.Cleared(SciCodes.Outcome.ENGINE_RUNNING, before);
         note("-- clear stored codes (asked for on the Codes screen)");
         byte[] inner = SilveradoProtocol.wrap(SilveradoProtocol.clearCodes());
         if (!Protocols.allowedWrite(inner)) throw new IllegalStateException("not a permitted write: " + Hex.str(inner));
-        byte[] answer = transact(inner, true, readMs).data;
+        byte[] answer = transactAnswer(inner, readMs).data;       // a mode 04 repeats harmlessly if another module's frame came back first
         SciCodes.Outcome outcome = SilveradoProtocol.clearedIn(answer) ? SciCodes.Outcome.CLEARED
                 : SilveradoProtocol.refusedIn(answer) ? SciCodes.Outcome.DENIED : SciCodes.Outcome.FAILED;
         return new SciCodes.Cleared(outcome, readCodes());
@@ -256,6 +313,32 @@ public final class SilveradoRunner implements Poller {
     private DongleSession.Result exchange(byte[] inner, boolean wantReply, int timeoutMs) throws IOException {
         if (!Protocols.allowed(inner)) throw new IllegalStateException("not on the read-only list: " + Hex.str(inner));
         return transact(inner, wantReply, timeoutMs);
+    }
+
+    /**
+     * Sends a request that expects an answer and returns it. A reply that is another module's frame (not {@code 48 6B 10 4x}
+     * or {@code 6C F1 10 62|7F} for this request, see {@link SilveradoProtocol#isExpectedReply}) is logged and the same
+     * request is sent again, {@link #TRIES} times in all; {@link #foreign} says whether any was seen, and the result then
+     * carries no data unless a later try got the answer.
+     */
+    private DongleSession.Result exchangeAnswer(byte[] inner, int timeoutMs) throws IOException {
+        if (!Protocols.allowed(inner)) throw new IllegalStateException("not on the read-only list: " + Hex.str(inner));
+        return transactAnswer(inner, timeoutMs);
+    }
+
+    private DongleSession.Result transactAnswer(byte[] inner, int timeoutMs) throws IOException {
+        foreign = false;
+        DongleSession.Result r = null;
+        for (int attempt = 1; attempt <= TRIES; attempt++) {
+            r = transact(inner, true, timeoutMs);
+            if (r.data == null || SilveradoProtocol.isExpectedReply(inner, r.data)) return r;
+            foreign = true;
+            note("-- another module's frame, not the answer (try " + attempt + " of " + TRIES + "): " + Hex.str(r.data));
+        }
+        DongleSession.Result none = new DongleSession.Result();
+        none.acked = r.acked;
+        none.timedOut = true;
+        return none;
     }
 
     private DongleSession.Result transact(byte[] inner, boolean wantReply, int timeoutMs) throws IOException {

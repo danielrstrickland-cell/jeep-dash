@@ -144,7 +144,7 @@ public final class GmScan {
         try {
             for (String f : link.setupFrames()) tx(Hex.bytes(f), false, ACK_MS);
             say(out, "Setting up the link", 0, plan.size());
-            boolean up = SilveradoProtocol.pidData(answer(tx(SilveradoProbe.request(), true, SETUP_READ_MS)), 0x00) != null;
+            boolean up = SilveradoProtocol.pidData(ask(SilveradoProbe.request(), SETUP_READ_MS), 0x00) != null;
             line(up ? "the truck answers the supported-PIDs request" : "the truck did not answer the supported-PIDs request (key on?)");
             int[] header = chooseHeader(out, plan.size());
             boolean any = header != null;
@@ -163,7 +163,7 @@ public final class GmScan {
                 int pid = plan.get(i);
                 out.tried = i + 1;
                 say(out, String.format(Locale.US, "Reading 0x%04x... %d of %d", pid, i + 1, plan.size()), i + 1, plan.size());
-                record(out, pid, parse(answer(tx(request(header, pid, rate), true, READ_MS)), pid), true);
+                record(out, pid, parse(ask(request(header, pid, rate), READ_MS), pid), true);
             }
             out.end = End.DONE;
         } catch (Halt h) {
@@ -200,7 +200,7 @@ public final class GmScan {
                 say(out, "Checking " + form, 0, total);
                 boolean heard = false, answered = false;
                 for (int pid : CHECK_PIDS) {
-                    Reply rep = parse(answer(tx(request(h, pid, r), true, READ_MS)), pid);
+                    Reply rep = parse(ask(request(h, pid, r), READ_MS), pid);
                     if (rep.kind != Kind.SILENT) heard = true;
                     if (rep.kind == Kind.ANSWERED) answered = true;
                     record(out, pid, rep, false);
@@ -269,6 +269,24 @@ public final class GmScan {
     }
 
     private static byte[] answer(DongleSession.Result r) { return r == null ? null : r.data; }
+
+    /** Sends a request that wants an answer {@link #TRIES} times at most. */
+    static final int TRIES = 3;
+
+    /**
+     * Sends the request and returns the engine computer's reply bytes, or null for no reply. When the dongle hands back another
+     * module's frame instead (a Class 2 broadcast such as {@code 88 25 29 07 00 97}: not {@code 6C F1 10 62|7F} or
+     * {@code 48 6B 10 4x} for this request) it is logged and the same request is sent again, up to {@link #TRIES} times in
+     * all; if only such frames ever come, the read counts as silent.
+     */
+    private byte[] ask(byte[] frame, int timeoutMs) throws Halt, IOException {
+        for (int attempt = 1; attempt <= TRIES; attempt++) {
+            byte[] data = answer(tx(frame, true, timeoutMs));
+            if (data == null || SilveradoProtocol.isExpectedReply(frame, data)) return data;
+            line("other traffic on the line, not the answer (try " + attempt + " of " + TRIES + "): " + Hex.str(data));
+        }
+        return null;
+    }
 
     private DongleSession.Result tx(byte[] frame, boolean wantReply, int timeoutMs) throws Halt, IOException {
         if (cancelled && !leaving) throw new Halt(End.CANCELLED, "cancelled");

@@ -55,14 +55,44 @@ public final class SilveradoFace {
     /** The Grid's 20 readings, left to right and top to bottom. */
     public static final String[] GRID_IDS = {
             "speed", "rpm", "gear", "trans_temp", "coolant",
-            "mpg", "mpg_avg", "batt_v", "fuel_level", "iat",
+            "mpg", "oil_press", "batt_v", "fuel_level", "iat",
             "ltft_b1", "stft_b1", "spark", "knock_retard", "map",
-            "load", "throttle", "maf", "o2_b1s1", "tcc_slip"};
+            "load", "throttle", "maf", "target_afr", "ign_volts"};
 
     /** The List's rows: the left column top to bottom, then the right. */
     public static final String[] LIST_IDS = {
+            "speed", "rpm", "gear", "trans_temp", "coolant", "iat", "batt_v", "fuel_level", "mpg", "oil_press",
+            "ltft_b1", "stft_b1", "spark", "knock_retard", "map", "load", "throttle", "maf", "target_afr", "ign_volts"};
+
+    /** The previous defaults (before the GM readings were confirmed): a saved layout still equal to one is replaced by the new default. */
+    static final String[] OLD_GRID_IDS = {
+            "speed", "rpm", "gear", "trans_temp", "coolant",
+            "mpg", "mpg_avg", "batt_v", "fuel_level", "iat",
+            "ltft_b1", "stft_b1", "spark", "knock_retard", "map",
+            "load", "throttle", "maf", "o2_b1s1", "tcc_slip"};
+    static final String[] OLD_LIST_IDS = {
             "speed", "rpm", "gear", "trans_temp", "coolant", "iat", "batt_v", "fuel_level", "mpg", "fuel_used",
             "ltft_b1", "stft_b1", "spark", "knock_retard", "map", "load", "throttle", "maf", "o2_b1s1", "tcc_slip"};
+
+    /**
+     * True when the saved Silverado layout is still exactly the previous default of its look (the same readings, in the same
+     * places, as {@link #grid} / {@link #list} drew them for this screen): it is then replaced by the new default. A layout the
+     * owner changed in any way (another reading, a moved or resized tile, a different count) is left alone.
+     */
+    public static boolean isPreviousDefault(String look, Layout saved, float w, float h) {
+        if (!isSilveradoLook(look)) return false;
+        boolean list = isList(look);
+        Layout old = new Layout(w, h, HoloFace.minSize(look));
+        if (list) list(old, w, h, OLD_LIST_IDS); else grid(old, w, h, OLD_GRID_IDS);
+        if (saved.gauges.size() != old.gauges.size()) return false;
+        for (int i = 0; i < old.gauges.size(); i++) {
+            GaugeSpec a = saved.gauges.get(i), b = old.gauges.get(i);
+            if (!a.paramId.equals(b.paramId) || a.type != b.type || !a.key.equals(b.key)) return false;
+            if (Math.abs(a.x - b.x) > 1.5f || Math.abs(a.y - b.y) > 1.5f || Math.abs(a.w - b.w) > 1.5f || Math.abs(a.h - b.h) > 1.5f) return false;
+            if (a.warnOn || a.unit != null && !a.unit.isEmpty() || a.depth != 0 || a.rangeMin != null || a.rangeMax != null || a.redFrom != null) return false;
+        }
+        return true;
+    }
 
     private static final Map<String, String> TILE_NAME = new HashMap<>();
     private static final Map<String, String> ROW_NAME = new HashMap<>();
@@ -78,14 +108,18 @@ public final class SilveradoFace {
                 {"ltft_b2", "LTFT B2"}, {"stft_b2", "STFT B2"}, {"spark", "TIMING"}, {"knock_retard", "KNOCK"},
                 {"map", "MAP"}, {"load", "LOAD"}, {"throttle", "TPS"}, {"maf", "MAF"}, {"o2_b1s1", "O2 B1S1"},
                 {"o2_b1s2", "O2 B1S2"}, {"o2_b2s1", "O2 B2S1"}, {"o2_b2s2", "O2 B2S2"}, {"tcc_slip", "TCC SLIP"},
-                {"fuel_used", "GALLONS"}, {"fuel_gph", "GAL/H"}, {"run_time", "RUN TIME"}};
+                {"fuel_used", "GALLONS"}, {"fuel_gph", "GAL/H"}, {"run_time", "RUN TIME"},
+                {"oil_press", "OIL PRESS"}, {"ign_volts", "IGN VOLTS"}, {"target_afr", "TARGET AFR"}, {"run_time_gm", "RUN TIME"},
+                {"baro_gm", "BARO"}, {"inj_pw_r", "INJ PW R"}, {"maf_hz", "MAF HZ"}, {"iac_desired", "IAC"},
+                {"loop_status", "LOOP"}, {"ltft_b1_gm", "GM LTFT B1"}, {"ltft_b2_gm", "GM LTFT B2"}, {"gear_gm", "GEAR (PCM)"}};
         for (String[] t : tile) TILE_NAME.put(t[0], t[1]);
         String[][] row = {{"speed", "Speed"}, {"rpm", "Engine speed"}, {"gear", "Gear"}, {"trans_temp", "Trans temp"},
                 {"coolant", "Coolant"}, {"iat", "Intake air"}, {"batt_v", "Battery"}, {"fuel_level", "Fuel level"},
                 {"mpg", "MPG now / trip"}, {"fuel_used", "Gallons this drive"}, {"ltft_b1", "Fuel trim long B1 / B2"},
                 {"stft_b1", "Fuel trim short B1 / B2"}, {"spark", "Timing advance"}, {"knock_retard", "Knock retard"},
                 {"map", "Manifold pressure"}, {"load", "Engine load"}, {"throttle", "Throttle"},
-                {"maf", "Mass air flow"}, {"o2_b1s1", "O2 B1S1 / B2S1"}, {"tcc_slip", "TCC slip"}};
+                {"maf", "Mass air flow"}, {"o2_b1s1", "O2 B1S1 / B2S1"}, {"tcc_slip", "TCC slip"},
+                {"oil_press", "Oil pressure"}, {"ign_volts", "Ignition volts"}, {"target_afr", "Target air/fuel"}};
         for (String[] r : row) ROW_NAME.put(r[0], r[1]);
         GRID_PARTNER.put("ltft_b1", "ltft_b2");
         GRID_PARTNER.put("stft_b1", "stft_b2");
@@ -103,19 +137,23 @@ public final class SilveradoFace {
         GRID_DECIMALS.put("o2_b2s1", 2);
         GRID_DECIMALS.put("o2_b2s2", 2);
         GRID_DECIMALS.put("fuel_used", 2);
+        for (String id : new String[]{"oil_press", "baro_gm", "maf_hz", "iac_desired", "run_time_gm", "gear_gm", "loop_status"})
+            GRID_DECIMALS.put(id, 0);
+        for (String id : new String[]{"ign_volts", "target_afr", "inj_pw_r", "ltft_b1_gm", "ltft_b2_gm"}) GRID_DECIMALS.put(id, 1);
         LIST_DECIMALS.putAll(GRID_DECIMALS);
-        for (String id : new String[]{"spark", "ltft_b1", "ltft_b2", "stft_b1", "stft_b2"}) LIST_DECIMALS.put(id, 1);
+        for (String id : new String[]{"spark", "ltft_b1", "ltft_b2", "stft_b1", "stft_b2", "oil_press"}) LIST_DECIMALS.put(id, 1);
         LIST_DECIMALS.put("mpg", 1);
     }
 
     /**
      * The Terminal look's amber: a reading outside normal. Either fuel trim beyond 10 % either way, coolant over 225 F,
-     * transmission over 200 F, volts under 12.5 or over 15. {@code unit} is the unit the reading is shown in (F or C).
+     * transmission over 200 F, volts under 12.5 or over 15 (the dongle's and the computer's ignition volts alike). {@code unit} is the unit the reading is shown in (F or C).
      */
     public static boolean watch(String id, String unit, Double v) {
         if (id == null || v == null) return false;
         boolean celsius = unit != null && unit.endsWith("C");
         if (id.startsWith("ltft") || id.startsWith("stft")) return Math.abs(v) > 10;
+        if ("ign_volts".equals(id)) return v < 12.5 || v > 15;
         if ("coolant".equals(id)) return (celsius ? v * 9 / 5 + 32 : v) > 225;
         if ("trans_temp".equals(id)) return (celsius ? v * 9 / 5 + 32 : v) > 200;
         if ("batt_v".equals(id)) return v < 12.5 || v > 15;
@@ -152,7 +190,7 @@ public final class SilveradoFace {
     /** The small grey unit beside a tile's figure. */
     public static String unitText(String id, String unit) {
         switch (id) {
-            case "gear": return "";
+            case "gear": case "gear_gm": case "loop_status": return "";
             case "knock_retard": return "° ret";
             case "mpg": case "mpg_avg": return "mpg";
             default: return unit;
@@ -166,7 +204,8 @@ public final class SilveradoFace {
     public static String figure(String id, Double v, boolean list) {
         if (v == null) return NONE;
         int dec = (list ? LIST_DECIMALS : GRID_DECIMALS).getOrDefault(id, defaultDecimals(id));
-        boolean signed = id.startsWith("ltft") || id.startsWith("stft");
+        if ("loop_status".equals(id)) return v >= 0.5 ? "CLOSED" : "OPEN";     // 1105 bit 0: 1 = closed loop
+        boolean signed = id.startsWith("ltft") || id.startsWith("stft") || id.startsWith("ltft_b") && id.endsWith("_gm");
         String s = String.format(Locale.US, "%." + dec + "f", Math.abs(v));
         double rounded = Double.parseDouble(s);
         boolean negative = v < 0 && rounded != 0;
@@ -205,24 +244,28 @@ public final class SilveradoFace {
     public static float stripHeight(float h) { return Math.max(34, Math.min(48, h * 0.11f)); }
 
     /** The Grid: 20 tiles, 5 columns by 4 rows, filling the screen above the strip with a thin gap. */
-    public static void grid(Layout l, float w, float h) {
+    public static void grid(Layout l, float w, float h) { grid(l, w, h, GRID_IDS); }
+
+    static void grid(Layout l, float w, float h, String[] ids) {
         float top = MARGIN, bottom = h - stripHeight(h);
         float tw = (w - 2 * MARGIN - (COLS - 1) * GAP) / COLS, th = (bottom - top - (ROWS - 1) * GAP) / ROWS;
         for (int i = 0; i < TILES; i++) {
             int col = i % COLS, row = i / COLS;
-            l.add(new GaugeSpec("g" + (i + 1), GRID_IDS[i], GaugeType.DIGITAL,
+            l.add(new GaugeSpec("g" + (i + 1), ids[i], GaugeType.DIGITAL,
                     MARGIN + col * (tw + GAP), top + row * (th + GAP), tw, th));
         }
     }
 
     /** The List: two columns of ten rows, left column first, filling the height above the strip. */
-    public static void list(Layout l, float w, float h) {
-        int perColumn = LIST_IDS.length / 2;
+    public static void list(Layout l, float w, float h) { list(l, w, h, LIST_IDS); }
+
+    static void list(Layout l, float w, float h, String[] ids) {
+        int perColumn = ids.length / 2;
         float top = MARGIN, bottom = h - stripHeight(h);
         float cw = (w - 2 * MARGIN - 2 * GAP) / 2, rh = (bottom - top) / perColumn;
-        for (int i = 0; i < LIST_IDS.length; i++) {
+        for (int i = 0; i < ids.length; i++) {
             int col = i / perColumn, row = i % perColumn;
-            l.add(new GaugeSpec("g" + (i + 1), LIST_IDS[i], GaugeType.DIGITAL,
+            l.add(new GaugeSpec("g" + (i + 1), ids[i], GaugeType.DIGITAL,
                     MARGIN + col * (cw + 2 * GAP), top + row * rh, cw, rh));
         }
     }
