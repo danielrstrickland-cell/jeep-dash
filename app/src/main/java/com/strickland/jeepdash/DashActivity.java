@@ -1358,12 +1358,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case DashMenu.NORMAL: NormalDialog.show(this, gaugeUnits(), this::refreshNotice); break;
             case DashMenu.SCAN: if (service != null) ScanDialog.show(this, service); break;
             case DashMenu.FIND_LINK: if (service != null) TruckLinkDialog.show(this, service); break;
-            case DashMenu.SCAN_GM:
-                showMessage("Scan GM values", "This will look for the GM-only readings (transmission temperature, fuel level, "
-                        + "gear, converter slip, knock retard) on your truck and show which ones answer.\n\n"
-                        + "It is not available yet and nothing is sent to the truck. Until then those readings show \"--\". "
-                        + "Run Diagnostics \u203a Find truck link first for the standard readings.");
-                break;
+            case DashMenu.SCAN_GM: if (service != null) GmScanDialog.show(this, service); break;
             case DashMenu.TESTS: startActivity(new Intent(this, EngineTestsActivity.class)); break;
             case DashMenu.LISTEN: startActivity(new Intent(this, ListenActivity.class)); break;
             case DashMenu.PROBE: startActivity(new Intent(this, ProbeActivity.class)); break;

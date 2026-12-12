@@ -135,7 +135,7 @@ public final class DashMenu {
             diag.add(new Entry(SCAN, s.scanProgress == null ? "Scan all values (engine idling warm, in Park)"
                     : "Scan all values: " + s.scanProgress));
         if (s.vehicle == Vehicle.SILVERADO) diag.add(new Entry(FIND_LINK, "Find truck link (Silverado)"));
-        if (s.vehicle == Vehicle.SILVERADO) diag.add(new Entry(SCAN_GM, "Scan GM values (not available yet)"));
+        if (s.vehicle == Vehicle.SILVERADO) diag.add(new Entry(SCAN_GM, "Scan GM values (Silverado)"));
         if (s.linked && s.vehicle == Vehicle.JEEP) diag.add(new Entry(TESTS, "Engine tests (diagnosis only: injector off, purge, pump)"));
         diag.add(new Entry(LOGS, "Drive logs"));
         if (s.vehicle != Vehicle.SILVERADO) {                     // the Kenwood stereo link is not for the Silverado

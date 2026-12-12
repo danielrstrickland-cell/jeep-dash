@@ -326,9 +326,29 @@ Unknown (no capture of the GearWrench app on the truck is possible, so the app f
 - Whether the dongle wants the whole message with its CRC inside the `61 04 <len> ... 01` frame as the Jeep's generic line does (assumed
   in `SilveradoProtocol.wrap`; a probe hit proves it), or adds the CRC itself, and what it returns for a mode 03 with several frames
   (the runner reads one reply per request).
-- Whether this truck answers PID 42 (control module voltage) and which PIDs the supported-PID masks (00, 20, 40) list.
+- (Answered: this truck lists no PID above 20, so no PID 42; see "Confirmed" below.)
 - Whether the dongle's reply carries the `48 6b 10` header and CRC; the code takes either (`SilveradoProtocol.pidData`, `codesIn`:
   find `41 <pid>` and take the PID's standard length of data bytes after it).
+
+**Confirmed on the owner's truck (probe log; the saved setting is `03A`).** Dongle line code 03 (J1850 VPW), variant A (no baud frame):
+`60 06 00` ok, `60 05 03 01` ok, then wrapped requests, the dongle returns the engine computer's frame with header and CRC, about 75-95 ms per read:
+```
+TX 61 04 00 06 68 6a f1 01 00 17 01   RX 48 6b 10 41 00 bf bf b9 94 2b   supported 01-20
+TX 61 04 00 06 68 6a f1 01 0c 8b 01   RX 48 6b 10 41 0c 0b 19 e5         710.25 rpm
+TX 61 04 00 05 68 6a f1 03 cd 01      RX 48 6b 10 43 01 28 03 41 04 30 72 P0128 P0341 P0430
+device info: 60 c9 -> 00 00 ; 60 c0 -> 77 10 2e 80 ; 60 cb -> 01
+```
+Supported mode 01 PIDs: 01 03 04 05 06 07 08 09 0b 0c 0d 0e 0f 10 11 13 14 15 18 19 1c 1e (bit for 20 is clear: nothing from 21 up, so no PID 42
+control module voltage and no 1f run time; those tiles show "--" and are never requested). Tests: `SilveradoRealTest` feeds exactly these replies.
+
+**Scan GM values (`GmScan`, Diagnostics, Silverado, needs the saved link; `Protocols.allowedGmScan`).** GM enhanced data is mode 22
+read-by-PID: physical request `6C 10 F1 22 <hi> <lo> <crc>`, answer `6C F1 10 62 <hi> <lo> <data...> <crc>`, refusal `7F 22 ...` (31/12/11), wrapped
+like the mode 01 reads as `61 04 00 07 6c 10 f1 22 hh ll cc 01`. Sequence: the saved link's setup frames, the mode 01 PID 00 request, a header check
+(1940 and 1155 with `6C 10 F1`; if neither gets any reply at all, not even a 7F, the same two with the functional `68 6A F1`; the header that got a reply is used),
+then every PID of 1100-11FF, 1200-12FF, 1900-19FF, 1000-10FF, 1300-13FF, 2800-28FF in that order (1536 reads, 300 ms timeout each), and `60 06 00`. Stops on cancel,
+Bluetooth loss or 3 unacknowledged frames. A 7F is counted as "refused", not "answered". Log `gm-scan-<yyyyMMdd-HHmm>.txt`: a `RESULT:` first line, every TX/RX with a time, then `pid,bytes,hex`.
+It sends only what `allowedGmScan` lists: `60 06 00`, `60 05 03 01`/`04`, the baud frame, mode 01 PID 00, and wrapped mode 22 reads (header `6c 10 f1` or `68 6a f1`, two PID
+bytes, valid CRC); never modes 04, 14, 2e, 3b, ae, 27, 31, 34, 36, 10, 20, a0, `60 01`, `60 c8`, `60 ca`, `60 fe` or other line codes. `Protocols.allowed` (live data) still has no mode 22.
 
 **Find truck link (`SilveradoProbe`, run from Diagnostics, Silverado only; Protocols.allowedProbe).** Needs the key on. Sends, with a
 timestamped TX/RX log (file `silverado-probe-<date>.txt` in Downloads/JeepDash, a RESULT summary line first):

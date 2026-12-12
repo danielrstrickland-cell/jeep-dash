@@ -140,6 +140,33 @@ public final class Protocols {
         return inner != null && PROBE.contains(Hex.str(inner));
     }
 
+    private static final java.util.Set<String> GM_SCAN = new java.util.HashSet<>();
+    static {
+        GM_SCAN.add(SilveradoProtocol.LEAVE_FRAME);
+        GM_SCAN.add(SilveradoProtocol.BAUD_FRAME);
+        GM_SCAN.add(SilveradoProtocol.lineFrame(0x03));
+        GM_SCAN.add(SilveradoProtocol.lineFrame(0x04));
+        GM_SCAN.add(Hex.str(SilveradoProtocol.wrap(SilveradoProtocol.currentData(0x00))));
+    }
+
+    /**
+     * What "Scan GM values" ({@link GmScan}) may send, exactly: the saved-link setup frames ({@code 60 06 00},
+     * {@code 60 05 03 01} or {@code 04}, the baud frame), the mode 01 PID 00 request, and wrapped mode 22 reads
+     * ({@code 61 04 00 07 <hdr> 22 hh ll crc 01}) with header {@code 6c 10 f1} or {@code 68 6a f1}, exactly two PID bytes
+     * and a valid CRC. Everything else is refused: modes 04, 14, 2e, 3b, ae (writes), 27 (security), 31, 34, 36
+     * (routines, download), 10, 20, a0, {@code 60 01}, {@code 60 c8}, {@code 60 ca}, {@code 60 fe}, the DoIP and other line codes.
+     */
+    public static boolean allowedGmScan(byte[] inner) {
+        if (inner == null) return false;
+        if (GM_SCAN.contains(Hex.str(inner))) return true;
+        if (inner.length != 12 || inner[0] != 0x61 || inner[1] != 0x04 || inner[2] != 0x00 || inner[3] != 0x07
+                || inner[11] != 0x01 || inner[7] != 0x22) return false;
+        byte[] m = java.util.Arrays.copyOfRange(inner, 4, 11);
+        boolean physical = (m[0] & 0xff) == 0x6c && (m[1] & 0xff) == 0x10 && (m[2] & 0xff) == 0xf1;
+        boolean functional = (m[0] & 0xff) == 0x68 && (m[1] & 0xff) == 0x6a && (m[2] & 0xff) == 0xf1;
+        return (physical || functional) && (m[6] & 0xff) == SilveradoProtocol.crc(m, 6);
+    }
+
     /**
      * The last id of the F4 live-data table. In the engine computer's fast mode a byte from f0 to ff picks
      * another table instead of reading one (fe also drops it back to slow speed), so no read may carry one.

@@ -89,6 +89,8 @@ public final class TestMain {
             QualityTest.class,
             SilveradoTest.class,
             SilveradoProbeTest.class,
+            SilveradoRealTest.class,
+            GmScanTest.class,
     };
 
     public static void main(String[] args) {

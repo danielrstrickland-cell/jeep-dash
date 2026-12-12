@@ -246,6 +246,21 @@ public final class SilveradoProtocol {
         return message(ENHANCED_MODE, pid >> 8, pid & 0xff);
     }
 
+    /** Physical request header for GM mode 22 reads: priority/type 6C, engine computer 10, tester F1. */
+    public static final int[] PHYSICAL_HEADER = {0x6c, 0x10, 0xf1};
+
+    /** A GM enhanced read with the given three-byte header (physical 6C 10 F1 or functional 68 6A F1) and its CRC. */
+    public static byte[] enhancedRead(int[] header, int pid) {
+        if (pid < 0 || pid > 0xffff) throw new IllegalArgumentException("not a two-byte PID: " + pid);
+        byte[] m = new byte[7];
+        for (int i = 0; i < 3; i++) m[i] = (byte) header[i];
+        m[3] = (byte) ENHANCED_MODE;
+        m[4] = (byte) (pid >> 8);
+        m[5] = (byte) pid;
+        m[6] = (byte) crc(m, 6);
+        return m;
+    }
+
     /** The dongle's frame around a message (assumed shape, see the class comment). */
     public static byte[] wrap(byte[] message) {
         byte[] f = new byte[4 + message.length + 1];

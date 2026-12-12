@@ -29,6 +29,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 
 import com.strickland.jeepdash.core.Catalog;
+import com.strickland.jeepdash.core.GmScan;
 import com.strickland.jeepdash.core.SilveradoProbe;
 import com.strickland.jeepdash.core.SilveradoProtocol;
 import com.strickland.jeepdash.core.SilveradoRunner;
@@ -845,6 +846,58 @@ public class LinkService extends Service {
         note("Find truck link: " + o.summary);
     }
 
+    // ---------------- Silverado: Scan GM values (see core GmScan) ----------------
+
+    private volatile boolean gmWanted;
+    private volatile GmScan gmScan;
+    private volatile String gmLine = "";
+    private volatile Uri gmLog;
+
+    /** Asks the link thread to run the GM scan on the next dongle connection; needs the saved link setting. */
+    public boolean startGmScan() {
+        if (!Catalog.silverado() || gmWanted || probeWanted || savedLink() == null) return false;
+        gmLine = "Connecting to the dongle";
+        gmLog = null;
+        gmWanted = true;
+        return true;
+    }
+
+    public void cancelGmScan() {
+        GmScan g = gmScan;
+        if (g != null) g.cancel();
+        gmWanted = false;
+    }
+
+    /** True from the request until the scan has finished or been cancelled. */
+    public boolean gmScanRunning() { return gmWanted; }
+
+    /** "Reading 0x1940... 345 of 1536", then the result line when it is over. */
+    public String gmScanLine() { return gmLine; }
+
+    /** The saved log of the last scan, or null. */
+    public Uri gmScanLog() { return gmLog; }
+
+    private void runGmScan(DongleSession s) {
+        SilveradoProtocol.Link saved = savedLink();
+        if (saved == null) { gmWanted = false; gmLine = SilveradoProtocol.WAITING_STATUS; return; }
+        setStatus(Status.SETTING_UP, "Scanning GM values");
+        String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(new java.util.Date());
+        GmScan g = new GmScan(s::send, saved, LinkService::now, stamp);
+        g.setProgress((line, done, total) -> gmLine = line);
+        gmScan = g;
+        GmScan.Outcome o;
+        try {
+            o = g.run();
+        } finally {
+            gmScan = null;
+            gmWanted = false;
+            probeJustRan = true;
+        }
+        gmLog = DriveLogStore.saveText(this, "gm-scan-" + stamp + ".txt", o.report());
+        gmLine = o.summary;
+        note("Scan GM values: " + o.summary);
+    }
+
     /** Everything said to the dongle lately and what came back, for sharing when something misbehaves. */
     public String linkLog() {
         return "Jeep Dash link log\nAndroid " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + "), "
@@ -1220,7 +1273,7 @@ public class LinkService extends Service {
                 failures = 0;
                 prefs.edit().putString("address", dev.getAddress()).putInt("mode", link.mode).apply();
                 if (runConnection(link, gen)) everLive = true;
-                if (Catalog.silverado() && (probeWanted || probeJustRan)) {      // the probe took the connection: just go round again
+                if (Catalog.silverado() && (probeWanted || gmWanted || probeJustRan)) {      // the probe took the connection: just go round again
                     probeJustRan = false;
                     continue;
                 }
@@ -1498,6 +1551,12 @@ public class LinkService extends Service {
             s.close();
             return true;
         }
+        if (Catalog.silverado() && gmWanted) {
+            runGmScan(s);
+            if (session == s) session = null;
+            s.close();
+            return true;
+        }
         if (Catalog.silverado()) {
             SilveradoProtocol.Link saved = savedLink();
             if (saved == null) { if (session == s) session = null; s.close(); return false; }
@@ -1518,7 +1577,7 @@ public class LinkService extends Service {
         try {
             while (alive(gen)) {
                 if (GATE.isPaused()) break;         // Jeep Tune wants the dongle: leave() below, then the socket closes
-                if (probeWanted && Catalog.silverado()) break;      // Find truck link wants the dongle
+                if ((probeWanted || gmWanted) && Catalog.silverado()) break;      // Find truck link or Scan GM values wants the dongle
                 if (activeDirty) {
                     activeDirty = false;
                     r.setActive(active);
