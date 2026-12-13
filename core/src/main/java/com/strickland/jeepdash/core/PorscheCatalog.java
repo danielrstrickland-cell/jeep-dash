@@ -94,6 +94,12 @@ public final class PorscheCatalog {
         }
     }
 
+    /** Height above sea level from outside air pressure, standard atmosphere, feet; NaN for a reading that cannot be real. */
+    static double altitudeFt(double mbar) {
+        if (Double.isNaN(mbar) || mbar < 300 || mbar > 1100) return Double.NaN;
+        return 145366.45 * (1 - Math.pow(mbar / STANDARD_MBAR, 0.190284));
+    }
+
     private static double baro() { return Double.isNaN(baroMbar) ? STANDARD_MBAR : baroMbar; }
 
     /** Manifold pressure minus outside air pressure, psi: below zero is vacuum, above is boost. */
@@ -199,6 +205,9 @@ public final class PorscheCatalog {
         add("boost_set", "Boost target", "psi", 0, 30, 1, 0x3b, b -> b.v(3, KwpBlocks.MBAR) * PSI_PER_MBAR);
         // the pressure sensor ahead of the throttle, absolute like the target (not on the vendor screen)
         add("boost_act", "Boost sensor", "psi", 0, 30, 1, 0x3b, b -> b.v(6, KwpBlocks.MBAR) * PSI_PER_MBAR);
+        // outside air pressure, already read for the boost sums (group 16, slot 4): shown as its own gauges
+        add("baro", "Outside air pressure", "psi", 10, 16, 1, 0x16, b -> b.v(4, KwpBlocks.MBAR) * PSI_PER_MBAR);
+        add("altitude", "Altitude (from air pressure)", "ft", -500, 10000, 1, 0x16, b -> altitudeFt(b.v(4, KwpBlocks.MBAR)));
         // 13.6 to 13.8 V with the engine running in the capture (not on the vendor screen)
         add("batt_v", "Battery", "V", 10, 16, 1, 0x0a, b -> b.v(1, KwpBlocks.VOLT));
 
