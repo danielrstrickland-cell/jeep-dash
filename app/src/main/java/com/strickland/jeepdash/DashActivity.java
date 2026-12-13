@@ -1032,14 +1032,14 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     }
 
     /** The visualizer is its own screen with its own app icon; this brings it up from the dash. */
-    // ---- two fingers swiped up anywhere on the dash open the Sound hub (Jeep only) ----
+    // ---- two fingers swiped up anywhere on the dash open the Sound hub (Jeep and Cayenne) ----
 
     private float swipeStartY = -1, swipeStartSpread;
     private boolean swipeFired;
 
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent e) {
-        if (Catalog.vehicle() == Vehicle.JEEP) watchSoundSwipe(e);
+        if (Catalog.vehicle() != Vehicle.SILVERADO) watchSoundSwipe(e);
         return super.dispatchTouchEvent(e);
     }
 

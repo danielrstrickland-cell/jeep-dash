@@ -118,8 +118,8 @@ public final class DashMenu {
         if (s.linked)
             music.add(new Entry(VOLUME, "Volume follows speed (experimental): " + SpeedVolume.Strength.of(s.volume).name().toLowerCase(Locale.US)));
         music.add(new Entry(VISUALIZER, "Music visualizer"));
-        if (s.vehicle == Vehicle.JEEP) music.add(new Entry(SOUND, "Sound (EQ, Calibrate, adaptive; or two-finger swipe up)"));
-        if (s.vehicle == Vehicle.JEEP) music.add(new Entry(PLAYER, "Lossless player (your files, with room correction)"));
+        if (s.vehicle != Vehicle.SILVERADO) music.add(new Entry(SOUND, "Sound (EQ, Calibrate, adaptive; or two-finger swipe up)"));
+        if (s.vehicle != Vehicle.SILVERADO) music.add(new Entry(PLAYER, "Lossless player (your files, with room correction)"));
         add(out, "Music", music);
 
         List<Entry> fuel = new ArrayList<>();

@@ -1140,7 +1140,7 @@ public class LinkService extends Service {
 
     /** True while the sound side should outlive the dash: the Tablet DSP is switched on, or the player is playing. */
     private boolean soundWanted() {
-        if (!jeep()) return false;
+        if (Catalog.silverado()) return false;
         LosslessPlayer p = player;
         return SoundPrefs.of(this).getBoolean(SoundPrefs.ENABLED, false) || (p != null && p.playing());
     }

@@ -136,11 +136,14 @@ public class DashMenuTest {
         T.eq("Vehicle: Porsche Cayenne", find(m, DashMenu.VEHICLE).label, "vehicle");
     }
 
-    public static void theLosslessPlayerIsInTheMusicMenuOnTheJeepOnly() {
+    public static void theLosslessPlayerIsInTheMusicMenuOnBothCarsButNotTheSilverado() {
         T.eq("Music", groupOf(DashMenu.build(jeepXp()), DashMenu.PLAYER), "the player sits with the music entries");
         DashMenu.State p = jeepXp();
         p.vehicle = Vehicle.PORSCHE;
-        T.ok(find(DashMenu.build(p), DashMenu.PLAYER) == null, "and is not on the Porsche");
+        T.ok(find(DashMenu.build(p), DashMenu.PLAYER) != null, "and on the Cayenne");
+        T.ok(find(DashMenu.build(p), DashMenu.SOUND) != null, "with the Sound hub");
+        p.vehicle = Vehicle.SILVERADO;
+        T.ok(find(DashMenu.build(p), DashMenu.PLAYER) == null, "but not on the Silverado");
     }
 
     public static void editHidesWhereTheLookCannotEdit() {
