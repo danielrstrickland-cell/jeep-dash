@@ -21,7 +21,7 @@ public final class DashMenu {
             MUSIC_BUTTON = "music_button", VOLUME = "volume", VISUALIZER = "visualizer", SOUND = "sound", PLAYER = "player",
             FUEL = "fuel",
             CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan", SCAN_GM = "scan_gm", FULL_TEST = "full_test", FIND_LINK = "find_link", TESTS = "tests",
-            AUTO_START = "auto_start", UPDATE = "update", LISTEN = "listen", PROBE = "probe", TUNE_LOG = "tune_log",
+            AUTO_START = "auto_start", DRIVE_REPORT = "drive_report", UPDATE = "update", LISTEN = "listen", PROBE = "probe", TUNE_LOG = "tune_log",
             TRUCK = "truck", ADD_TRUCK = "add_truck", QUALITY = "quality", FPS = "fps", PROFILE = "profile", GFX_TOGGLES = "gfx_toggles", GFX_SCALE = "gfx_scale", RES = "res", MODEL_DETAIL = "model_detail", EFFECTS = "effects", CALM = "calm",
             HEAT = "heat", CRASH = "crash";
 
@@ -138,6 +138,7 @@ public final class DashMenu {
             diag.add(new Entry(SCAN, s.scanProgress == null ? "Scan all values (engine idling warm, in Park)"
                     : "Scan all values: " + s.scanProgress));
         if (s.linked && s.vehicle == Vehicle.JEEP) diag.add(new Entry(TESTS, "Engine tests (diagnosis only: injector off, purge, pump)"));
+        if (s.vehicle == Vehicle.PORSCHE) diag.add(new Entry(DRIVE_REPORT, "Drive report (warm-up, boost, banks, trends)"));
         diag.add(new Entry(LOGS, "Drive logs"));
         if (s.vehicle != Vehicle.SILVERADO) {                     // the Kenwood stereo link is not for the Silverado
             diag.add(new Entry(LISTEN, "Listen mode (Kenwood stereo Bluetooth)"));

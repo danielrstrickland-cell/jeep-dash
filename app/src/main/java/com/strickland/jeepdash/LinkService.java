@@ -178,6 +178,19 @@ public class LinkService extends Service {
     private final Motion carMotion = new Motion();
     // the Cayenne's health watches and timers, and its oil-change countdown (see CayenneWatch, ServiceCountdown)
     private final com.strickland.jeepdash.core.CayenneWatch cayenne = new com.strickland.jeepdash.core.CayenneWatch();
+    private com.strickland.jeepdash.core.DriveReport.Recorder driveRec = new com.strickland.jeepdash.core.DriveReport.Recorder();
+    static final String DRIVE_REPORTS_PREF = "drive_reports_p";
+
+    /** Ends the drive being recorded (key off, or a new drive starting) and keeps its summary when it was worth keeping. */
+    private void saveDriveReport() {
+        com.strickland.jeepdash.core.DriveReport.Recorder rec = driveRec;
+        driveRec = new com.strickland.jeepdash.core.DriveReport.Recorder();
+        if (!Catalog.porsche()) return;
+        com.strickland.jeepdash.core.DriveReport r = rec.finish();
+        if (r == null) return;
+        android.content.SharedPreferences p = getSharedPreferences(DashApp.PREFS, MODE_PRIVATE);
+        p.edit().putString(DRIVE_REPORTS_PREF, com.strickland.jeepdash.core.DriveReport.add(p.getString(DRIVE_REPORTS_PREF, ""), r)).apply();
+    }
     private com.strickland.jeepdash.core.ServiceCountdown oil;
     private long oilTickAt = -1;
     private static final String OIL_PREF = "oil_countdown_p";
@@ -493,6 +506,10 @@ public class LinkService extends Service {
         if (!Catalog.porsche()) return;
         long now = now();
         cayenne.tick(values, now);
+        driveRec.tick(System.currentTimeMillis(), now, values.get("coolant", now), values.get("oil_temp", now), values.get("rpm", now),
+                values.get("speed", now), values.get("boost_c", now), values.get("boost_set", now), values.get("trim_1", now),
+                values.get("trim_2", now), values.get(com.strickland.jeepdash.core.CayenneWatch.BANK_GAP, now),
+                values.get(com.strickland.jeepdash.core.CayenneWatch.CAM_GAP, now));
         com.strickland.jeepdash.core.ServiceCountdown c = oilCountdown();
         Double mph = values.get("speed", now);
         if (mph != null && oilTickAt >= 0 && c.add(mph, (now - oilTickAt) / 1000.0)) saveOilCountdown();
@@ -1791,9 +1808,11 @@ public class LinkService extends Service {
         if (dataLately && !driving) {
             driving = true;
             driveStartedMs = t;
+            saveDriveReport();
             cayenne.newDrive();
         } else if (driving && !dataLately && t - lastDataMs > LOG_CLOSE_MS) {
             driving = false;
+            saveDriveReport();
         }
         learnNormal(t);
         if (dataLately && log == null && t >= logRetryAfterMs) openLog(t);

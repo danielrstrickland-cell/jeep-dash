@@ -73,6 +73,9 @@ public final class CayenneWatch {
         out.add("oil_temp");
         out.add("boost_c");
         out.add("boost_set");
+        out.add("coolant");               // the drive report's warm-up times and cold-start figures
+        out.add("trim_1");
+        out.add("trim_2");
         if (stoppedWarm) {
             out.add("cam_r");
             out.add("cam_l");
