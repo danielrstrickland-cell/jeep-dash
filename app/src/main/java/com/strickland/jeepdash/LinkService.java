@@ -1562,6 +1562,50 @@ public class LinkService extends Service {
 
     /** Tries the way that worked last time first; every fourth failed round tries all three ways. */
     private volatile String lastConnectError = "";
+    private long attemptStart;
+    private long t0Of(int mode) { return attemptStart; }
+
+    /**
+     * Full Bluetooth picture for the link log, written before connecting (the first round and every fifth failure):
+     * device, permissions, adapter, every paired device, the dongle's bond, type and services, and which Bluetooth
+     * profiles the phone or head unit holds open (a connected profile can keep the dongle busy).
+     */
+    @SuppressLint("MissingPermission")
+    private void debugSnapshot(BluetoothDevice dev, int failures) {
+        if (failures % 5 != 0) return;
+        try {
+            note("DEBUG round " + failures + ": " + Catalog.vehicle().id + ", Android " + Build.VERSION.RELEASE + " (API "
+                    + Build.VERSION.SDK_INT + "), " + Build.MANUFACTURER + " " + Build.MODEL + ", " + Build.DEVICE);
+            if (Build.VERSION.SDK_INT >= 31)
+                note("DEBUG permissions: CONNECT=" + (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)
+                        + " SCAN=" + (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED));
+            BluetoothManager bm = getSystemService(BluetoothManager.class);
+            BluetoothAdapter ad = bm == null ? null : bm.getAdapter();
+            if (ad == null) { note("DEBUG no Bluetooth adapter"); return; }
+            note("DEBUG adapter on=" + ad.isEnabled() + " state=" + ad.getState() + " discovering=" + ad.isDiscovering()
+                    + " headset=" + ad.getProfileConnectionState(android.bluetooth.BluetoothProfile.HEADSET)
+                    + " a2dp=" + ad.getProfileConnectionState(android.bluetooth.BluetoothProfile.A2DP)
+                    + " (0 off, 1 connecting, 2 connected)");
+            Set<BluetoothDevice> bonded = ad.getBondedDevices();
+            note("DEBUG paired devices: " + (bonded == null ? 0 : bonded.size()));
+            if (bonded != null) for (BluetoothDevice d : bonded) note("DEBUG   paired " + d.getName() + " " + shortMac(d)
+                    + " class=" + (d.getBluetoothClass() == null ? "?" : Integer.toHexString(d.getBluetoothClass().getDeviceClass())));
+            note("DEBUG dongle " + dev.getName() + " " + shortMac(dev) + " bond=" + dev.getBondState() + " type=" + dev.getType());
+            android.os.ParcelUuid[] u = dev.getUuids();
+            StringBuilder sb = new StringBuilder();
+            if (u != null) for (android.os.ParcelUuid x : u) sb.append(x.getUuid().toString().substring(0, 8)).append(' ');
+            note("DEBUG dongle services: " + (u == null ? "unknown" : sb.toString().trim())
+                    + (u != null && !sb.toString().contains("00001101") ? "  <-- no serial service listed" : ""));
+            dev.fetchUuidsWithSdp();
+        } catch (RuntimeException e) {
+            note("DEBUG snapshot failed: " + e);
+        }
+    }
+
+    private static String shortMac(BluetoothDevice d) {
+        String a = d.getAddress();
+        return a == null || a.length() < 5 ? "?" : "..:" + a.substring(a.length() - 5);
+    }
 
     private AndroidByteLink connect(BluetoothDevice dev, int lastGoodMode, int failures, int gen) {
         boolean tryAll = lastGoodMode < 0 || lastGoodMode >= AndroidByteLink.MODES || failures % 2 == 1;
@@ -1573,14 +1617,16 @@ public class LinkService extends Service {
             // nothing to cancel
         }
         lastConnectError = "";
+        debugSnapshot(dev, failures);
         for (int i = 0; i < AndroidByteLink.MODES && alive(gen) && !GATE.isPaused(); i++) {
             int mode = tryAll ? i : lastGoodMode;
             try {
+                long t0 = attemptStart = now();
                 AndroidByteLink link = AndroidByteLink.connect(dev, mode);
-                note("connected (way " + mode + ")");
+                note("connected (way " + mode + ") in " + (now() - t0) + " ms");
                 return link;
             } catch (IOException e) {
-                note("connect (way " + mode + ") failed: " + e.getMessage());
+                note("connect (way " + mode + ") failed after " + (now() - t0Of(mode)) + " ms: " + e.getClass().getSimpleName() + ": " + e.getMessage());
                 lastConnectError = String.valueOf(e.getMessage());
             }
             if (!tryAll) break;
