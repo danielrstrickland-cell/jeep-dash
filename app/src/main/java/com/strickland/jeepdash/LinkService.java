@@ -535,7 +535,7 @@ public class LinkService extends Service {
     // ---------------- scan all values (Jeep) ----------------
 
     /** True when the value scan can run: the Jeep, with the dongle linked. */
-    public boolean scanAvailable() { return runner instanceof PollRunner; }
+    public boolean scanAvailable() { return runner instanceof PollRunner || runner instanceof KwpRunner; }
 
     /** Starts a value scan between two live-data reads; false when it cannot run now. */
     public boolean startScan() {
@@ -543,7 +543,7 @@ public class LinkService extends Service {
         scanUri = null;
         scanName = null;
         scanCsv = null;
-        scan = new ValueScan();
+        scan = runner instanceof KwpRunner ? ValueScan.cayenne() : new ValueScan();
         scanOpen = true;
         return true;
     }
@@ -575,15 +575,19 @@ public class LinkService extends Service {
         ValueScan s = scan;
         if (!scanOpen || s == null) return false;
         int id = s.next();
-        if (id < 0 || !(r instanceof PollRunner)) {
+        if (id < 0 || !(r instanceof PollRunner || r instanceof KwpRunner)) {
             endScan(s);
             return true;
         }
-        if (s.done() == 0) note("-- value scan: every live-data id from 01 (00 is skipped), " + ValueScan.PASSES + " passes");
-        PollRunner.ScanAnswer a = ((PollRunner) r).scanReadRetrying(id);
-        s.record(id, a.data, a.retried);
-        setStatus(Status.LIVE, "Scanning all values: pass " + s.pass() + " of " + ValueScan.PASSES + ", "
-                + (100 * s.done() / s.total()) + "%");
+        if (s.done() == 0) note("-- value scan: every live-data id from 01 (00 is skipped), " + s.total() + " reads");
+        if (r instanceof KwpRunner) {
+            byte[] a = ((KwpRunner) r).scanRead(id);
+            s.record(id, a, false);
+        } else {
+            PollRunner.ScanAnswer a = ((PollRunner) r).scanReadRetrying(id);
+            s.record(id, a.data, a.retried);
+        }
+        setStatus(Status.LIVE, "Scanning all values: " + s.progress());
         return true;
     }
 
@@ -591,8 +595,8 @@ public class LinkService extends Service {
     private void endScan(ValueScan s) {
         if (!scanOpen) return;
         s.cancel();                                 // does nothing to a finished scan
-        String csv = s.csv(ValueScan.knownAs(Catalog.all()));
-        String name = "value-scan-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".csv";
+        String csv = s.csv(Catalog.porsche() ? ValueScan.knownAsCayenne() : ValueScan.knownAs(Catalog.all()));
+        String name = (Catalog.porsche() ? "cayenne-value-scan-" : "value-scan-") + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".csv";
         Uri uri = DriveLogStore.saveText(this, name, csv, "text/comma-separated-values");
         note("-- value scan ended: " + s.progress() + (uri == null ? "; could not save the file" : "; saved as " + name));
         scanCsv = csv;
@@ -1866,7 +1870,7 @@ public class LinkService extends Service {
         if (c != null && !"".equals(c.reason)) {
             // next to the drive logs, so it is in the Drive logs list to share; the app's own folder as before too
             String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
-            String capName = com.strickland.jeepdash.core.LogNames.capture(driveWallMs, System.currentTimeMillis(), c.reason,
+            String capName = carTag() + com.strickland.jeepdash.core.LogNames.capture(driveWallMs, System.currentTimeMillis(), c.reason,
                     java.util.TimeZone.getDefault());
             android.net.Uri u = DriveLogStore.saveText(this, capName, c.toCsv(), "text/comma-separated-values");
             if (u != null) {
@@ -1925,6 +1929,9 @@ public class LinkService extends Service {
         }
     }
 
+    /** The Cayenne's logs start with its name so they sort apart from the Jeep's. */
+    private static String carTag() { return Catalog.porsche() ? "Cayenne " : ""; }
+
     private void closeLog() {
         DriveLogWriter l = log;
         log = null;
@@ -1933,7 +1940,7 @@ public class LinkService extends Service {
         // a readable name: when it started and how long it ran
         android.net.Uri u = DriveLogStore.openUri();
         long ranMs = Math.max(0, lastDataMs - logStartMs);
-        if (u != null && !DriveLogStore.rename(this, u, com.strickland.jeepdash.core.LogNames.drive(logStartWallMs, ranMs,
+        if (u != null && !DriveLogStore.rename(this, u, carTag() + com.strickland.jeepdash.core.LogNames.drive(logStartWallMs, ranMs,
                 java.util.TimeZone.getDefault()))) note("could not give the drive log a readable name");
         DriveLogStore.closed();
         driveWallMs = 0;

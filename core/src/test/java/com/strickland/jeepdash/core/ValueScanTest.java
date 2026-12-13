@@ -122,4 +122,16 @@ public class ValueScanTest {
         T.eq("0x01,,01 05 (retry),,", lines[2], "answered on the second ask");
         T.eq("0x02,,no answer (retry),,", lines[3], "silent both times");
     }
+
+    public static void theCayenneScanReadsGroups01ToFfTwiceAndNamesTheOnesTheDashKnows() {
+        ValueScan s = ValueScan.cayenne();
+        T.eq(255 * 2, s.total(), "255 groups, two passes");
+        T.eq(1, s.next(), "starts at group 01");
+        s.record(1, new byte[]{1, 2, 3});
+        T.eq(2, s.next(), "then 02");
+        String csv = s.csv(ValueScan.knownAsCayenne());
+        T.eq(256 + 1 + 1, csv.split("\n", -1).length, "header, rows 00 to ff, trailing newline");
+        T.ok(csv.startsWith("id,known_as,pass_1,pass_2\n"), "two pass columns");
+        T.ok(csv.contains("rpm"), "a group the dash reads is named");
+    }
 }

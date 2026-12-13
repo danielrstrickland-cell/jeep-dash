@@ -28,21 +28,36 @@ public final class ValueScan {
     static final int SILENT_IN_A_ROW = 24;
     private static final String NO_ANSWER = "no answer", SKIPPED = "skipped", RETRIED = " (retry)";
 
-    private final String[][] answers = new String[IDS][PASSES];      // null = not read yet
+    private final int lastId, passes;
+    private final String[][] answers;      // null = not read yet
     private int done, silent;
     private boolean cancelled, stoppedSilent;
 
+    /** The Jeep's scan: ids 01 to ef, three passes. */
+    public ValueScan() { this(Protocols.LAST_F4_ID, PASSES); }
+
+    private ValueScan(int lastId, int passes) {
+        this.lastId = lastId;
+        this.passes = passes;
+        this.answers = new String[lastId + 1][passes];
+    }
+
+    /** The Cayenne's scan: measured-value groups 01 to ff (service 21, a read), two passes. */
+    public static ValueScan cayenne() { return new ValueScan(0xff, 2); }
+
+    private int asked() { return lastId + 1 - FIRST_ID; }
+
     /** Every read the scan makes. */
-    public int total() { return ASKED * PASSES; }
+    public int total() { return asked() * passes; }
 
     /** Reads made so far. */
     public synchronized int done() { return done; }
 
     /** The pass under way, 1 to 3 (3 once finished). */
-    public synchronized int pass() { return Math.min(PASSES, done / ASKED + 1); }
+    public synchronized int pass() { return Math.min(passes, done / asked() + 1); }
 
     /** The id to read next, or -1 when the scan is over (finished, cancelled or stopped). */
-    public synchronized int next() { return finished() ? -1 : FIRST_ID + done % ASKED; }
+    public synchronized int next() { return finished() ? -1 : FIRST_ID + done % asked(); }
 
     /** The answer to the id last given by {@link #next}: the raw bytes, or null when nothing came back. */
     public synchronized void record(int id, byte[] answer) { record(id, answer, false); }
@@ -52,8 +67,8 @@ public final class ValueScan {
      * the id asked once more. The CSV marks it, so an id that upsets the engine computer stands out.
      */
     public synchronized void record(int id, byte[] answer, boolean retried) {
-        if (finished() || id != FIRST_ID + done % ASKED) return;
-        answers[id][done / ASKED] = (answer == null ? NO_ANSWER : Hex.str(answer)) + (retried ? RETRIED : "");
+        if (finished() || id != FIRST_ID + done % asked()) return;
+        answers[id][done / asked()] = (answer == null ? NO_ANSWER : Hex.str(answer)) + (retried ? RETRIED : "");
         done++;
         silent = answer == null ? silent + 1 : 0;
         if (silent >= SILENT_IN_A_ROW) stoppedSilent = true;
@@ -74,8 +89,8 @@ public final class ValueScan {
         if (stoppedSilent)
             return "Stopped: the engine computer stopped answering (" + done + " of " + total() + " reads made)";
         if (done >= total()) return "Done: " + total() + " reads";
-        return String.format(Locale.US, "Pass %d of %d: id %02x of %02x (%d%%)", pass(), PASSES, FIRST_ID + done % ASKED,
-                Protocols.LAST_F4_ID, Math.round(100.0 * done / total()));
+        return String.format(Locale.US, "Pass %d of %d: id %02x of %02x (%d%%)", pass(), passes, FIRST_ID + done % asked(),
+                lastId, Math.round(100.0 * done / total()));
     }
 
     /**
@@ -86,12 +101,12 @@ public final class ValueScan {
      */
     public synchronized String csv(Map<Integer, String> knownAs) {
         StringBuilder sb = new StringBuilder("id,known_as");
-        for (int p = 1; p <= PASSES; p++) sb.append(",pass_").append(p);
+        for (int p = 1; p <= passes; p++) sb.append(",pass_").append(p);
         sb.append('\n');
-        for (int id = 0; id < IDS; id++) {
+        for (int id = 0; id <= lastId; id++) {
             String k = knownAs.get(id);
             sb.append(String.format(Locale.US, "0x%02x,", id)).append(k == null ? "" : k);
-            for (int p = 0; p < PASSES; p++)
+            for (int p = 0; p < passes; p++)
                 sb.append(',').append(id < FIRST_ID ? SKIPPED : answers[id][p] == null ? "" : answers[id][p]);
             sb.append('\n');
         }
@@ -108,6 +123,16 @@ public final class ValueScan {
                 name(out, p.sciIds[0], p.id + " (high byte)");
                 name(out, p.sciIds[1], p.id + " (low byte)");
             }
+        }
+        return out;
+    }
+
+    /** The Cayenne's groups by number, each with the values the dash already reads from it. */
+    public static Map<Integer, String> knownAsCayenne() {
+        Map<Integer, String> out = new TreeMap<>();
+        for (Param p : PorscheCatalog.all()) {
+            PorscheCatalog.Value v = PorscheCatalog.value(p.id);
+            if (v != null) name(out, v.group, p.id);
         }
         return out;
     }

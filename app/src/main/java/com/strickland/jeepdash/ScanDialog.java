@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.widget.Button;
 
+import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.ValueScan;
 
 /**
@@ -36,7 +37,17 @@ final class ScanDialog {
     private void confirm() {
         if (!service.scanAvailable()) {
             new AlertDialog.Builder(activity).setTitle("Scan all values")
-                    .setMessage("The dongle is not connected to the Jeep yet.").setPositiveButton("OK", null).show();
+                    .setMessage("The dongle is not connected to the car yet.").setPositiveButton("OK", null).show();
+            return;
+        }
+        if (Catalog.porsche()) {
+            new AlertDialog.Builder(activity).setTitle("Scan all values")
+                    .setMessage("Run this with the engine idling warm, in Park.\n\nThe dash asks the engine computer for each of its 255 measured-value groups (01 to ff), one at a time, twice over (about two minutes). It sends only the same read it uses for the gauges and changes nothing. The gauges are blank while it runs. The result is saved as a CSV in Downloads/JeepDash to share, so the groups the dash does not read yet can be mapped.")
+                    .setPositiveButton("Start", (d, w) -> {
+                        if (service.startScan()) progress();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
             return;
         }
         new AlertDialog.Builder(activity)

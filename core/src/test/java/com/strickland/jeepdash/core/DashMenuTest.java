@@ -178,7 +178,7 @@ public class DashMenuTest {
         T.eq(null, find(DashMenu.build(s), DashMenu.TESTS), "engine tests need the link too");
         s.linked = true;
         s.vehicle = Vehicle.PORSCHE;
-        T.eq(null, find(DashMenu.build(s), DashMenu.SCAN), "not on the Porsche");
+        T.ok(find(DashMenu.build(s), DashMenu.SCAN) != null, "the Cayenne has its own group scan");
         T.eq(null, find(DashMenu.build(s), DashMenu.TESTS), "engine tests are Jeep-only");
     }
 

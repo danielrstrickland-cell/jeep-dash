@@ -197,6 +197,17 @@ public final class KwpRunner implements Poller {
         misses = 0;
     }
 
+    /**
+     * One raw read of a measured-value group for the Cayenne's value scan: the engine computer's whole answer
+     * (a value block or its refusal, both worth keeping), or null when nothing came back. Read only: the same
+     * request live data sends, on the line live data holds open.
+     */
+    public synchronized byte[] scanRead(int group) throws IOException {
+        if (!up) wake();
+        if (!up) return null;
+        return exchange(KwpBlocks.request(group), true, readMs).data;
+    }
+
     /** Orderly stop: turns the dongle's keep-alive off. Best effort. */
     public synchronized void leave() {
         up = false;

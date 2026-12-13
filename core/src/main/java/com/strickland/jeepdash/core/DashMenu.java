@@ -134,7 +134,7 @@ public final class DashMenu {
         if (s.linked) diag.add(new Entry(TUNE_LOG, "Tune log"));
         diag.add(new Entry(NORMAL, s.normalProgress == null ? "Normal readings"
                 : "Normal readings (" + s.normalProgress.replaceFirst("^Learning normal: ", "learning: ") + ")"));
-        if (s.linked && s.vehicle == Vehicle.JEEP)
+        if (s.linked && s.vehicle != Vehicle.SILVERADO)
             diag.add(new Entry(SCAN, s.scanProgress == null ? "Scan all values (engine idling warm, in Park)"
                     : "Scan all values: " + s.scanProgress));
         if (s.linked && s.vehicle == Vehicle.JEEP) diag.add(new Entry(TESTS, "Engine tests (diagnosis only: injector off, purge, pump)"));
