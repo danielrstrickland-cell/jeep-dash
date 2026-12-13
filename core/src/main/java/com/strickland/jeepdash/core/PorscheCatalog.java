@@ -44,6 +44,9 @@ public final class PorscheCatalog {
     }
 
     private static final double PSI_PER_MBAR = 0.0145038, MPH_PER_KMH = 0.621371;
+    /** The voltage at the OBD socket, read from the dongle itself ({@code 60 20}): works with the key off, so it shows cranking dip and charging. */
+    public static final String DONGLE_VOLTS = "dongle_v";
+
     private static final Map<String, Value> BY_ID = new LinkedHashMap<>();
     /** Worked out by the screen itself (road-speed changes, its GPS and motion sensor); never asked of the car. */
     private static final Map<String, Param> SCREEN = new LinkedHashMap<>();
@@ -244,6 +247,7 @@ public final class PorscheCatalog {
         screen("quarter", "Quarter mile", "s", 0, 25);
         screen("quarter_mph", "Quarter-mile trap speed", "mph", 0, 160);
         screen("hp_est", "Power (estimate from air flow)", "hp", 0, 600);
+        screen(DONGLE_VOLTS, "Socket volts (dongle, works key off)", "V", 6, 16);
         screen("oil_due", "Oil change due", "mi", -2000, 10000);
         // not a reading: the music, as a segmented equalizer strip drawn in the face's own style (see VizStrip)
         screen("music_eq", "Music EQ", "music", 0, 1);

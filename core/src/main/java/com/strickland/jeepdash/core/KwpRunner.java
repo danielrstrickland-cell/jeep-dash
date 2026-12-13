@@ -26,6 +26,16 @@ public final class KwpRunner implements Poller {
     /** What one group read costs, measured in the capture (a bit on the slow side). */
     static final long READ_MS = 220;
 
+    static final long VOLTS_EVERY_MS = 1000;
+    private boolean wantVolts;
+    private long nextVoltsMs;
+
+    /** Two bytes big-endian, 1 mV per bit (the last two of the answer); null when there are fewer. */
+    static Double volts(byte[] d) {
+        if (d == null || d.length < 2) return null;
+        return (((d[d.length - 2] & 0xff) << 8) | (d[d.length - 1] & 0xff)) / 1000.0;
+    }
+
     private final DongleSession session;
     private final LiveValues values;
     private final LongSupplier clock;
@@ -80,6 +90,11 @@ public final class KwpRunner implements Poller {
             for (int g : v.also) weight.merge(g, v.alsoWeight, Math::max);
         }
         active = list;
+        wantVolts = new LinkedHashSet<>(paramIds).contains(PorscheCatalog.DONGLE_VOLTS);
+        if (wantVolts) {
+            nextVoltsMs = Long.MIN_VALUE;
+            values.setStaleMs(PorscheCatalog.DONGLE_VOLTS, 3 * VOLTS_EVERY_MS);
+        }
         cycle = spread(weight);
         next = 0;
         values.clearStaleMs();
@@ -115,8 +130,14 @@ public final class KwpRunner implements Poller {
 
     /** Runs the next step; IDLE means there is nothing to do right now. */
     public synchronized Kind step() throws IOException {
-        if (cycle.length == 0) return Kind.IDLE;
         long now = clock.getAsLong();
+        if (wantVolts && now >= nextVoltsMs) {       // the dongle's own voltage read: no engine computer needed
+            nextVoltsMs = now + VOLTS_EVERY_MS;
+            Double volts = volts(exchange(Hex.bytes(SilveradoProtocol.BATTERY_FRAME), true, ackMs).data);
+            if (volts != null && volts >= 6 && volts <= 20) values.put(PorscheCatalog.DONGLE_VOLTS, volts, clock.getAsLong());
+            return Kind.READ;
+        }
+        if (cycle.length == 0) return Kind.IDLE;
         if (!up) {
             if (now < nextWakeMs) return Kind.IDLE;
             wake();

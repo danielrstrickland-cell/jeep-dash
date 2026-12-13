@@ -232,9 +232,9 @@ public class KwpTest {
     }
 
     public static void everyPorscheValueHasAGaugeRange() {
-        T.eq(55, PorscheCatalog.all().size(), "the nine recorded values, the boost sensor, battery volts, peak boost,"
+        T.eq(56, PorscheCatalog.all().size(), "the nine recorded values, the boost sensor, battery volts, peak boost,"
                 + " boost and peak boost three more ways each,"
-                + " the sixteen from the warm-idle capture, the six worked out by the screen itself and the four fuel gauges, the music EQ strip and the ten watch and service figures");
+                + " the sixteen from the warm-idle capture, the six worked out by the screen itself and the four fuel gauges, the music EQ strip, the ten watch and service figures and the dongle's socket volts");
         for (Param p : PorscheCatalog.all()) T.ok(!p.unit.isEmpty(), p.id + " has a unit to show in the gauge picker");
         for (Param p : PorscheCatalog.all()) {
             T.ok(p.max > p.min, p.id + " has a scale");
@@ -420,5 +420,11 @@ public class KwpTest {
         T.near(1550 * 0.0145038, r.get("boost_peak"), 1e-6, "manifold peak");
         T.near((1550 * 0.0145038 + (980 - 1000) * 0.0145038) / 2, r.get("boost_peak_c"), 1e-6, "combined peak: the average");
         T.near(0, r.get("boost_peak_s"), 1e-9, "the sensor still read outside air: its own peak stays at zero");
+    }
+
+    public static void theDongleVoltsReplyIsTwoBytesInMillivolts() {
+        T.eq(12.419, KwpRunner.volts(new byte[]{0x30, (byte) 0x83}), "30 83 = 12.419 V");
+        T.eq(12.419, KwpRunner.volts(new byte[]{0x00, 0x30, (byte) 0x83}), "extra bytes in front are ignored");
+        T.eq(null, KwpRunner.volts(new byte[]{0x30}), "one byte is no reading");
     }
 }
