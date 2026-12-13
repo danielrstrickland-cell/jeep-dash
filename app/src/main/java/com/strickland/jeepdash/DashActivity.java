@@ -1858,8 +1858,9 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     private void shareLinkLog() {
         if (service == null) return;
         String text = "Build " + buildNumber() + "\n" + service.linkLog();
-        String name = "link-log-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".txt";
+        String name = "jeepdash-link-log-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".txt";
         Uri uri = DriveLogStore.saveText(this, name, text);
+        if (uri != null) DriveShare.kick(this);         // with a Drive folder set up the log goes there by itself
         try {
             if (uri != null) {
                 DriveLogStore.shareText(this, uri, "Jeep Dash link log");

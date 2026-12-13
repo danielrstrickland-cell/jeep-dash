@@ -613,8 +613,9 @@ public class LinkService extends Service {
         if (!scanOpen) return;
         s.cancel();                                 // does nothing to a finished scan
         String csv = s.csv(Catalog.porsche() ? ValueScan.knownAsCayenne() : ValueScan.knownAs(Catalog.all()));
-        String name = (Catalog.porsche() ? "cayenne-value-scan-" : "value-scan-") + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".csv";
+        String name = (Catalog.porsche() ? "jeepdash-cayenne-value-scan-" : "value-scan-") + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".csv";
         Uri uri = DriveLogStore.saveText(this, name, csv, "text/comma-separated-values");
+        if (uri != null && Catalog.porsche()) DriveShare.kick(this);      // the Cayenne's scan goes to the Drive folder by itself
         note("-- value scan ended: " + s.progress() + (uri == null ? "; could not save the file" : "; saved as " + name));
         scanCsv = csv;
         scanName = name;

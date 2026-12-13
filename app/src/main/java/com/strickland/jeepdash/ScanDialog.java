@@ -42,7 +42,7 @@ final class ScanDialog {
         }
         if (Catalog.porsche()) {
             new AlertDialog.Builder(activity).setTitle("Scan all values")
-                    .setMessage("Run this with the engine idling warm, in Park.\n\nThe dash asks the engine computer for each of its 255 measured-value groups (01 to ff), one at a time, twice over (about two minutes). It sends only the same read it uses for the gauges and changes nothing. The gauges are blank while it runs. The result is saved as a CSV in Downloads/JeepDash to share, so the groups the dash does not read yet can be mapped.")
+                    .setMessage("Run this with the engine idling warm, in Park.\n\nThe dash asks the engine computer for each of its 255 measured-value groups (01 to ff), one at a time, twice over (about two minutes). It sends only the same read it uses for the gauges and changes nothing. The gauges are blank while it runs. The result is saved as a CSV in Downloads/JeepDash (and sent to your Drive folder if auto-share is set up), so the groups the dash does not read yet can be mapped.")
                     .setPositiveButton("Start", (d, w) -> {
                         if (service.startScan()) progress();
                     })
