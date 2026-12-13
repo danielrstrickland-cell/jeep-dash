@@ -1321,7 +1321,10 @@ public class LinkService extends Service {
                     failures++;
                     // An address remembered from an unpaired dongle may be a dongle that is gone: look again.
                     if (failures >= 3 && !paired(dev)) prefs.edit().remove("address").apply();
-                    setStatus(everLive ? Status.RECONNECTING : Status.BUSY, BUSY_DETAIL);
+                    setStatus(everLive ? Status.RECONNECTING : Status.BUSY, (Catalog.porsche()
+                            ? "Can't reach the dongle. Check it's plugged in with the key on. If the head unit's own Bluetooth screen shows it as connected, tap it there to disconnect (the dongle takes one connection at a time)."
+                            : BUSY_DETAIL)
+                            + (lastConnectError.isEmpty() ? "" : " (Bluetooth said: " + lastConnectError + ")"));
                     pause(RETRY_MS);
                     continue;
                 }
@@ -1558,8 +1561,18 @@ public class LinkService extends Service {
     }
 
     /** Tries the way that worked last time first; every fourth failed round tries all three ways. */
+    private volatile String lastConnectError = "";
+
     private AndroidByteLink connect(BluetoothDevice dev, int lastGoodMode, int failures, int gen) {
-        boolean tryAll = lastGoodMode < 0 || lastGoodMode >= AndroidByteLink.MODES || failures % 4 == 3;
+        boolean tryAll = lastGoodMode < 0 || lastGoodMode >= AndroidByteLink.MODES || failures % 2 == 1;
+        try {       // a search left running (or the head unit's own) slows or blocks the serial connect
+            BluetoothManager bm = getSystemService(BluetoothManager.class);
+            BluetoothAdapter ad = bm == null ? null : bm.getAdapter();
+            if (ad != null && ad.isDiscovering()) ad.cancelDiscovery();
+        } catch (RuntimeException ignored) {
+            // nothing to cancel
+        }
+        lastConnectError = "";
         for (int i = 0; i < AndroidByteLink.MODES && alive(gen) && !GATE.isPaused(); i++) {
             int mode = tryAll ? i : lastGoodMode;
             try {
@@ -1568,8 +1581,10 @@ public class LinkService extends Service {
                 return link;
             } catch (IOException e) {
                 note("connect (way " + mode + ") failed: " + e.getMessage());
+                lastConnectError = String.valueOf(e.getMessage());
             }
             if (!tryAll) break;
+            pause(700);         // a dongle that was just let go (or a head unit's hold on it) needs a moment
         }
         return null;
     }

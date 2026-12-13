@@ -16,8 +16,8 @@ import java.util.UUID;
 final class AndroidByteLink implements ByteLink {
 
     static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805f9b34fb");
-    /** 0 = standard serial (secure), 1 = standard serial (insecure), 2 = serial channel 4. */
-    static final int MODES = 3;
+    /** 0 = standard serial (secure), 1 = standard serial (insecure), 2 = serial channel 4, 3 = channel 1, 4 = channel 2. */
+    static final int MODES = 5;
 
     private final BluetoothSocket socket;
     private final InputStream in;
@@ -41,8 +41,9 @@ final class AndroidByteLink implements ByteLink {
             } else if (mode == 1) {
                 s = dev.createInsecureRfcommSocketToServiceRecord(SPP);
             } else {
+                int channel = mode == 2 ? 4 : mode == 3 ? 1 : 2;
                 Method m = dev.getClass().getMethod("createRfcommSocket", int.class);
-                s = (BluetoothSocket) m.invoke(dev, 4);
+                s = (BluetoothSocket) m.invoke(dev, channel);
             }
             s.connect();
             return new AndroidByteLink(s, mode);
