@@ -15,7 +15,7 @@ public final class DashMenu {
 
     public static final String RECORD_ALL = "record_all", SERVICE = "service";
     public static final String VEHICLE = "vehicle", FAST = "fast", STALL_WATCH = "stall_watch", SPEED_CORRECTION = "speed_correction",
-            BLUETOOTH = "bluetooth", LINK_LOG = "link_log",
+            BLUETOOTH = "bluetooth", LINK_LOG = "link_log", LINK_REPORT = "link_report",
             EDIT = "edit", ADD = "add", SNAP = "snap", RESET = "reset",
             SWITCH_LOOK = "switch_look", XP_SCHEME = "xp_scheme", XP_MODE = "xp_mode", JEEP_BACKLIGHT = "jeep_backlight",
             MUSIC_BUTTON = "music_button", VOLUME = "volume", VISUALIZER = "visualizer", SOUND = "sound", PLAYER = "player",
@@ -79,6 +79,7 @@ public final class DashMenu {
         car.add(new Entry(SPEED_CORRECTION, correctionLabel(s.speedCorrectionPct)));
         if (s.vehicle == Vehicle.PORSCHE && s.serviceLine != null) car.add(new Entry(SERVICE, s.serviceLine + ": tap when changed, or to set the interval"));
         car.add(new Entry(BLUETOOTH, "Android Bluetooth settings (to pair the dongle)"));
+        if (s.vehicle == Vehicle.PORSCHE) car.add(new Entry(LINK_REPORT, "Link report (photo pages: connection, values, notes)"));
         car.add(new Entry(LINK_LOG, "Share link log (for troubleshooting)"));
         add(out, "Car and connection", car);
 

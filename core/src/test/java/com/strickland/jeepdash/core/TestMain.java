@@ -72,6 +72,7 @@ public final class TestMain {
             GravityTest.class,
             DashMenuTest.class,
             DriveReportTest.class,
+            LinkReportTest.class,
             VizLooksTest.class,
             ListenLogTest.class,
             PauseGateTest.class,

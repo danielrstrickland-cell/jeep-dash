@@ -22,6 +22,7 @@ final class ScanDialog {
     private final LinkService service;
     private final Handler main = new Handler(Looper.getMainLooper());
     private AlertDialog dialog;
+    private boolean opened;
 
     private ScanDialog(Activity activity, LinkService service) {
         this.activity = activity;
@@ -96,6 +97,10 @@ final class ScanDialog {
             dialog.setMessage(s.progress() + "\n\n" + where);
             neutral.setText("Share");
             neutral.setEnabled(service.scanCsv() != null);
+            if (Catalog.porsche() && service.scanCsv() != null && !opened) {      // the head unit may have no share sheet: show the photo report
+                opened = true;
+                LinkReportActivity.open(activity);
+            }
             return;                                 // ended: nothing more to follow
         }
         main.postDelayed(this::refresh, REFRESH_MS);

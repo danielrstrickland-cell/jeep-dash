@@ -1367,6 +1367,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case DashMenu.FIND_LINK: if (service != null) TruckLinkDialog.show(this, service); break;
             case DashMenu.SCAN_GM: if (service != null) GmScanDialog.show(this, service); break;
             case DashMenu.TESTS: startActivity(new Intent(this, EngineTestsActivity.class)); break;
+            case DashMenu.LINK_REPORT: LinkReportActivity.open(this); break;
             case DashMenu.DRIVE_REPORT: startActivity(new Intent(this, DriveReportActivity.class)); break;
             case DashMenu.LISTEN: startActivity(new Intent(this, ListenActivity.class)); break;
             case DashMenu.PROBE: startActivity(new Intent(this, ProbeActivity.class)); break;
@@ -1861,6 +1862,10 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         String name = "jeepdash-link-log-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".txt";
         Uri uri = DriveLogStore.saveText(this, name, text);
         if (uri != null) DriveShare.kick(this);         // with a Drive folder set up the log goes there by itself
+        if (Catalog.porsche()) {                        // the head unit may have no way to share: show the photo report instead
+            LinkReportActivity.open(this);
+            return;
+        }
         try {
             if (uri != null) {
                 DriveLogStore.shareText(this, uri, "Jeep Dash link log");
