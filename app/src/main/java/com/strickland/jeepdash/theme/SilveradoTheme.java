@@ -17,7 +17,7 @@ import java.util.Map;
  * The Silverado's two plain looks (see {@link SilveradoFace} and mockups/silverado-dash-v2.png): the Grid, big-number
  * tiles with the name in small teal caps top left, the figure large and white and the unit small and grey; and the
  * List, a name and a value per row. Flat rectangles and text only: nothing here costs the graphics chip anything.
- * A thin strip along the bottom holds the link state, REC, codes, MARK and the menu. The Terminal look (green
+ * A thin strip along the bottom holds the link state, REC, codes and the menu. The Terminal look (green
  * monospace on black, mockups/silverado-terminal.png) is the same two layouts in another dress.
  * Every Paint here is this class's own: Art.paint() hands out ONE shared Paint that Art.fit/width/centre reset, which
  * left the labels and buttons black when a paint from it was still waiting to be used.
@@ -235,7 +235,6 @@ public final class SilveradoTheme implements Theme {
         boolean live = s.status == LinkService.Status.LIVE;
         x = button(c, "menu", x, top, bh, term ? "MENU" : "≡", false, false) - 8;
         if (term) x = button(c, "switch", x, top, bh, "LOOK", false, false) - 8;
-        x = button(c, "mark", x, top, bh, "MARK", true, !live) - 8;
         if (s.music) x = button(c, "music", x, top, bh, term ? "MUSIC" : "♪", s.musicOpen, false) - 8;
         x = button(c, "codes", x, top, bh, "CODES", false, false) - 8;
 

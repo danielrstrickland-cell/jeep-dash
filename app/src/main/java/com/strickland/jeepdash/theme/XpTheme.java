@@ -514,7 +514,7 @@ public final class XpTheme implements Theme {
             button(c, "snap", x + bw + 6, by, bw, bh, s.snap ? "Snap to grid: on" : "Snap to grid: off", pal.task, pal.taskEdge, false);
             button(c, "done", x + 2 * (bw + 6), by, bw, bh, "Done", pal.doneFill, pal.doneEdge, true);
         } else {
-            boolean mark = s.status == LinkService.Status.LIVE;
+            boolean mark = s.status == LinkService.Status.LIVE && com.strickland.jeepdash.core.Catalog.vehicle() == com.strickland.jeepdash.core.Vehicle.JEEP;      // the Jeep's only
             int n = (s.canEdit ? 4 : 3) + (mark ? 1 : 0);
             float bw = Math.min(170, (room - 6 * (n - 1)) / n);
             button(c, "tab:gauges", x, by, bw, bh, "Gauges", "gauges".equals(s.tab) ? pal.taskOn : pal.task, pal.taskEdge, false);
