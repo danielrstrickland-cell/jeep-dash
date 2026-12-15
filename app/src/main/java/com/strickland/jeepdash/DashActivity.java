@@ -145,7 +145,12 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         root = new FrameLayout(this);
         root.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
-        mapGauges = new MapGauges(this, root, view, () -> service, () -> look);
+        // the map gauge gives way while the Holo 3D scene draws at its full rate (read-only: HoloLoop.running and SceneHost.moving)
+        mapGauges = new MapGauges(this, root, view, () -> service, () -> look, () -> {
+            HoloLoop hl = loop;
+            SceneHost sc = scene;
+            return hl != null && sc != null && hl.running() && sc.moving();
+        });
         if (prefs.getBoolean(SCENE_LIVE, false))
             prefs.edit().putLong(SCENE_OFF, buildNumber()).remove(SCENE_LIVE).commit();
         applyLook();

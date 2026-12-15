@@ -128,7 +128,7 @@ public class MapTest {
                 if (((String) l.get("id")).startsWith(MapStyle.HIGHLIGHT_PREFIX)) {
                     hi++;
                     T.eq(on ? "visible" : "none", ((Map<String, Object>) l.get("layout")).get("visibility"), "visibility of " + l.get("id"));
-                    T.ok(((Map<String, Object>) l.get("paint")).containsKey("line-dasharray"), "dashed");
+                    if ("line".equals(l.get("type"))) T.ok(((Map<String, Object>) l.get("paint")).containsKey("line-dasharray"), "dashed");
                 }
             }
             T.ok(hi >= 3, "trail and dirt layers: " + hi);

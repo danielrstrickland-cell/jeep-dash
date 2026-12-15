@@ -13,6 +13,31 @@ if (!keystoreFile.exists()) {
     keystoreFile.bytes = file('jeepdash.keystore.b64').text.replaceAll('\\s', '').decodeBase64()
 }
 
+// The Butler voice engine: sherpa-onnx (Apache-2.0) as an Android library. Not committed (50 MB): fetched once from the project's GitHub
+// release and checked against a fixed SHA-256 before it is used. Pinned to 1.13.8 because it is the last release whose Android
+// Piper VITS path still turns text into phonemes itself with espeak-ng-data (2.0.0 and later need phonemes passed in).
+def sherpaVersion = '1.13.8'
+def sherpaSha256 = '633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96'
+def sherpaDir = layout.buildDirectory.dir('sherpa').get().asFile
+def sherpaAar = new File(sherpaDir, "sherpa-onnx-${sherpaVersion}.aar")
+def sha256Of = { File f ->
+    def md = java.security.MessageDigest.getInstance('SHA-256')
+    f.withInputStream { ins -> byte[] buf = new byte[65536]; int n; while ((n = ins.read(buf)) > 0) md.update(buf, 0, n) }
+    md.digest().encodeHex().toString()
+}
+if (!sherpaAar.exists() || sha256Of(sherpaAar) != sherpaSha256) {
+    sherpaDir.mkdirs()
+    def part = new File(sherpaDir, sherpaAar.name + '.part')
+    def url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${sherpaVersion}/sherpa-onnx-${sherpaVersion}.aar"
+    logger.lifecycle("Downloading ${url}")
+    def conn = new URL(url).openConnection()
+    conn.connectTimeout = 30000
+    conn.readTimeout = 120000
+    part.withOutputStream { out -> conn.inputStream.withStream { ins -> out << ins } }
+    if (sha256Of(part) != sherpaSha256) { part.delete(); throw new GradleException("sherpa-onnx AAR checksum mismatch") }
+    if (sherpaAar.exists()) sherpaAar.delete()
+    part.renameTo(sherpaAar)
+}
 android {
     namespace 'com.strickland.jeepdash'
     compileSdk 35
@@ -85,4 +110,14 @@ dependencies {
     // network client (the User-Agent and the 4-connection limit OpenFreeMap asks for) is set in MapKit.
     implementation 'org.maplibre.gl:android-sdk:13.8.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    // Offline routing: BRouter's routing core (MIT, vendored under third_party/brouter) behind routing/BRouterEngine.
+    implementation project(':routing')
+    // The Butler voice (see sherpaVersion above): the library is Kotlin, so its runtime comes along; commons-compress unpacks the
+    // downloaded voice model (.tar.bz2) on the tablet.
+    implementation files(sherpaAar)
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.9.24'
+    implementation 'org.apache.commons:commons-compress:1.26.2'
 }
+
+// The routing tests (a real route over BRouter's own test data, both profiles) run before every app build.
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn ':routing:runRoutingTests' }

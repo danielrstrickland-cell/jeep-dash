@@ -2,6 +2,7 @@ package com.strickland.jeepdash;
 
 import android.content.Context;
 
+import com.strickland.jeepdash.core.DownloadJob;
 import com.strickland.jeepdash.core.MapGeoJson;
 import com.strickland.jeepdash.core.MapLimits;
 import com.strickland.jeepdash.core.PadUs;
@@ -16,8 +17,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -27,7 +26,7 @@ import java.nio.charset.StandardCharsets;
  * into one GeoJSON for the map. Fetching runs on the caller's background thread.
  */
 final class PublicLand {
-    interface Progress { void on(String text); }
+    interface Progress { void on(String text, long bytes); }
 
     private PublicLand() { }
 
@@ -40,34 +39,44 @@ final class PublicLand {
         file(c, areaId).delete();
     }
 
-    /** Fetches and stores the polygons for a box. Returns null when done, or a plain sentence saying why not. */
-    static String fetch(Context c, String areaId, double south, double west, double north, double east, Progress progress) {
+    /**
+     * Fetches and stores the polygons for a box, in the download service (waits for the allowed network, stops when cancelled). Returns null
+     * when done, or the reason in plain words ("server said 403 (refused)"). The file size is passed to progress as it grows.
+     */
+    static String fetch(Context c, String areaId, double south, double west, double north, double east, boolean wifiOnly,
+                        java.util.function.BooleanSupplier cancelled, Progress progress) throws DownloadJob.Stopped {
         String lastError = "no answer";
-        String ua = MapLimits.userAgent(MapKit.versionName(c));
         for (String service : PadUs.SERVICES) {
             File tmp = new File(file(c, areaId).getPath() + ".tmp");
+            long written = 0;
             try (FileOutputStream out = new FileOutputStream(tmp)) {
                 int offset = 0, total = 0;
                 boolean first = true;
                 while (offset >= 0) {
-                    JSONObject page = getJson(PadUs.queryUrl(service, south, west, north, east, offset), ua);
-                    if (page.has("error")) throw new IOException("service said: " + page.optJSONObject("error"));
+                    JSONObject page = new JSONObject(MapNet.getText(c, PadUs.queryUrl(service, south, west, north, east, offset), wifiOnly, cancelled, null));
+                    if (page.has("error")) throw new IOException("service said " + page.optJSONObject("error"));
                     JSONArray feats = page.optJSONArray("features");
                     if (feats == null) throw new IOException("no features list in the answer");
                     for (int i = 0; i < feats.length(); i++) {
                         JSONObject f = feats.getJSONObject(i);
                         if (f.isNull("geometry")) continue;
-                        out.write(((first ? "" : ",") + f.toString()).getBytes(StandardCharsets.UTF_8));
+                        byte[] b = ((first ? "" : ",") + f.toString()).getBytes(StandardCharsets.UTF_8);
+                        out.write(b);
+                        written += b.length;
                         first = false;
                     }
                     total += feats.length();
                     boolean exceeded = page.optBoolean("exceededTransferLimit", false)
                             || (page.optJSONObject("properties") != null && page.optJSONObject("properties").optBoolean("exceededTransferLimit", false));
-                    if (progress != null) progress.on("Public land: " + total + " areas so far");
+                    if (progress != null) progress.on(total + " areas so far", written);
                     offset = PadUs.nextOffset(offset, feats.length(), exceeded);
                 }
+            } catch (DownloadJob.Stopped s) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+                throw s;
             } catch (IOException | JSONException | RuntimeException e) {
-                lastError = e.getMessage() == null ? e.toString() : e.getMessage();
+                lastError = e instanceof JSONException ? "the answer was not readable" : MapNet.reason(e);
                 //noinspection ResultOfMethodCallIgnored
                 tmp.delete();
                 continue;
@@ -77,28 +86,7 @@ final class PublicLand {
             if (!tmp.renameTo(dest)) return "could not store the public land";
             return null;
         }
-        return "the public land service did not answer (" + lastError + ")";
-    }
-
-    private static JSONObject getJson(String url, String ua) throws IOException, JSONException {
-        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
-        h.setConnectTimeout(20000);
-        h.setReadTimeout(60000);
-        h.setRequestProperty("User-Agent", ua);
-        h.setRequestProperty("Accept", "application/json, application/geo+json");
-        try {
-            int code = h.getResponseCode();
-            if (code != 200) throw new IOException("HTTP " + code);
-            try (InputStream in = new BufferedInputStream(h.getInputStream())) {
-                ByteArrayOutputStream o = new ByteArrayOutputStream();
-                byte[] b = new byte[16384];
-                int n;
-                while ((n = in.read(b)) > 0) o.write(b, 0, n);
-                return new JSONObject(new String(o.toByteArray(), StandardCharsets.UTF_8));
-            }
-        } finally {
-            h.disconnect();
-        }
+        return lastError;
     }
 
     /** Every stored area's polygons as one FeatureCollection (the empty collection when none are stored). */

@@ -15,7 +15,16 @@ public final class MapGeoJson {
      * values of the chosen metric (one per point, NaN for none). A segment's value is the mean of its two ends; a
      * segment with a missing end is gray. A jump of more than {@link DrivePositions#GAP_M} metres is not drawn.
      */
-    public static String segments(DrivePositions.Track t, double[] values, SegmentColors.Metric m) {
+    public static String segments(DrivePositions.Track t, double[] values, SegmentColors.Metric m) { return segments(t, values, m, 0); }
+
+    /** The same, with each run thinned to tolM metres (Douglas-Peucker on the CPU; 0 keeps every point). Run ends always stay, so colors meet. */
+    public static String segments(DrivePositions.Track t, double[] values, SegmentColors.Metric m, double tolM) {
+        double[] la = null, lo = null;
+        if (tolM > 0) {
+            la = new double[t.size()];
+            lo = new double[t.size()];
+            for (int i = 0; i < la.length; i++) { la[i] = t.lat(i); lo[i] = t.lon(i); }
+        }
         StringBuilder sb = new StringBuilder("{\"type\":\"FeatureCollection\",\"features\":[");
         int n = t.size();
         boolean first = true;
@@ -34,8 +43,12 @@ public final class MapGeoJson {
                 if (!first) sb.append(',');
                 first = false;
                 sb.append("{\"type\":\"Feature\",\"properties\":{\"c\":\"").append(runColor).append("\"},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[");
+                boolean[] keep = la == null ? null : LineSimplify.keep(la, lo, runStart, i - 1, tolM);
+                boolean any = false;
                 for (int k = runStart; k < i; k++) {
-                    if (k > runStart) sb.append(',');
+                    if (keep != null && !keep[k - runStart]) continue;
+                    if (any) sb.append(',');
+                    any = true;
                     pt(sb, t.lat(k), t.lon(k));
                 }
                 sb.append("]}}");
@@ -58,6 +71,37 @@ public final class MapGeoJson {
             pt(sb, lat[i], lon[i]);
         }
         return sb.append("]}}]}").toString();
+    }
+
+    /** One LineString through the points, thinned to tolM metres first (Douglas-Peucker on the CPU). */
+    public static String line(double[] lat, double[] lon, int count, double tolM) {
+        if (count < 2) return EMPTY;
+        if (tolM <= 0) return line(lat, lon, count);
+        int[] k = LineSimplify.indices(lat, lon, count, tolM);
+        double[] a = new double[k.length], b = new double[k.length];
+        for (int i = 0; i < k.length; i++) { a[i] = lat[k[i]]; b[i] = lon[k[i]]; }
+        return line(a, b, k.length);
+    }
+
+    /**
+     * The route still to drive: one LineString from point fromIndex to the end (thinned to tolM metres) and a Point at the destination.
+     * The part already driven is left out, so the purple line ends at the Jeep.
+     */
+    public static String route(NavRoute r, int fromIndex, double tolM) {
+        if (r == null) return EMPTY;
+        int from = Math.max(0, Math.min(r.size() - 2, fromIndex));
+        boolean[] keep = LineSimplify.keep(r.lat, r.lon, from, r.size() - 1, tolM);
+        StringBuilder sb = new StringBuilder("{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[");
+        boolean any = false;
+        for (int i = from; i < r.size(); i++) {
+            if (!keep[i - from]) continue;
+            if (any) sb.append(',');
+            any = true;
+            pt(sb, r.lat[i], r.lon[i]);
+        }
+        sb.append("]}},{\"type\":\"Feature\",\"properties\":{\"n\":").append(jstr(r.destName)).append("},\"geometry\":{\"type\":\"Point\",\"coordinates\":");
+        pt(sb, r.destLat, r.destLon);
+        return sb.append("}}]}").toString();
     }
 
     /** The Jeep's point with its heading ("b", degrees) for the arrow's rotation. */

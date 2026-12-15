@@ -113,6 +113,9 @@ public final class TestMain {
             ManualContentsTest.class,
             MapTest.class,
             MapR2Test.class,
+            NavTest.class,
+            MapDlTest.class,
+            ButlerTest.class,
             SettingsTest.class,
             HomeGlassTest.class,
     };

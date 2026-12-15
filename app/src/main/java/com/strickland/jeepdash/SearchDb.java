@@ -60,7 +60,12 @@ final class SearchDb {
     interface Progress { void on(int done, int total); }
 
     /** Rebuilds the index from the stored tiles. Returns null on success or a sentence saying what went wrong. */
-    String rebuild(Progress progress) {
+    static final String STOPPED = "stopped";
+
+    String rebuild(Progress progress) { return rebuild(progress, () -> false); }
+
+    /** As above, ending early with {@link #STOPPED} (nothing changed) when cancelled turns true. */
+    String rebuild(Progress progress, java.util.function.BooleanSupplier cancelled) {
         File src = tileDb();
         if (src == null) return "Search could not find the map's offline database on this tablet.";
         SQLiteDatabase tiles = null;
@@ -84,6 +89,7 @@ final class SearchDb {
                 db.execSQL("DELETE FROM fts");
                 int n = 0;
                 for (long id : ids) {
+                    if (cancelled.getAsBoolean()) return STOPPED;
                     n++;
                     try (Cursor c = tiles.rawQuery("SELECT data, x, y FROM tiles WHERE id = ?", new String[]{String.valueOf(id)})) {
                         if (!c.moveToFirst() || c.isNull(0)) continue;

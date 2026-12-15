@@ -385,12 +385,14 @@ public final class DownloadService extends Service {
     /** Android 15 stops a data-sync service after about 6 hours a day: keep the place, say so in a normal notification, stop. */
     public void onTimeout(int startId, int fgsType) {
         state = State.TIMED_OUT;
-        message = DownloadPolicy.TIMEOUT_NOTE;
+        DownloadJob cur = job;
+        String note = cur == null || "Manual".equals(cur.title()) || cur.title().startsWith("Manual") ? DownloadPolicy.TIMEOUT_NOTE : DownloadPolicy.timeoutNote(cur.title());
+        message = note;
         halt();
         saveJob();
         releaseLocks();
         endForeground(true);
-        postAlert(DownloadPolicy.TIMEOUT_NOTE);
+        postAlert(note);
         changed();
         stopSelf();
     }
@@ -487,7 +489,8 @@ public final class DownloadService extends Service {
             beginBatch(true);
             DownloadJob.Step st;
             try { st = j.runStep(control); } finally { beginBatch(false); }
-            progress(DownloadPolicy.line(j.title(), st.done, st.total, st.detail), st.done, st.total);
+            String custom = j.statusLine(st);
+            progress(custom != null ? custom : DownloadPolicy.line(j.title(), st.done, st.total, st.detail), st.done, st.total);
             if (st.finished) return;
         }
     }
@@ -676,6 +679,14 @@ public final class DownloadService extends Service {
                 : PendingIntent.getService(this, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
+    /** The screen a tap on the notification opens: the Map tab for a map job, otherwise the Maintenance manual box (which restarts on resume). */
+    private Intent openIntent(boolean resume) {
+        String id = currentId;
+        if (id != null && id.startsWith("map:")) return new Intent(this, JeepCenterActivity.class).putExtra(HomeNav.EXTRA_TAB, "MAP");
+        Intent i = new Intent(this, MaintenanceActivity.class).putExtra("tab", 3);
+        return resume ? i.putExtra(EXTRA_RESUME, true) : i;
+    }
+
     private Notification notification() {
         State s = state;
         boolean act = s == State.QUEUED || s == State.RUNNING || s == State.WAITING_WIFI || s == State.BACKOFF;
@@ -690,7 +701,7 @@ public final class DownloadService extends Service {
         }
         int waiting;
         synchronized (DownloadService.class) { waiting = queue(this).waiting().size(); }
-        PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MaintenanceActivity.class).putExtra("tab", 3), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent open = PendingIntent.getActivity(this, 0, openIntent(false), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(title)
@@ -726,8 +737,7 @@ public final class DownloadService extends Service {
     private void postAlert(String text) {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm == null) return;
-        PendingIntent open = PendingIntent.getActivity(this, 1, new Intent(this, MaintenanceActivity.class).putExtra("tab", 3).putExtra(EXTRA_RESUME, true),
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        PendingIntent open = PendingIntent.getActivity(this, 1, openIntent(true), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new Notification.Builder(this, CHANNEL_ALERT)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setContentTitle(text)

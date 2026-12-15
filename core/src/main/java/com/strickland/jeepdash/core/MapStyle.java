@@ -20,9 +20,13 @@ public final class MapStyle {
     public enum Theme { DARK, HOLO, XP, RETRO, TOPO, SATELLITE }
 
     public static final String SRC_VECTOR = "ofm", SRC_DEM = "dem", SRC_DRIVE = "drive", SRC_BACK = "wayback", SRC_ME = "me", SRC_AREA = "area",
-            SRC_SAT = "sat", SRC_PUBLIC = "public", SRC_SPOTS = "spots", SRC_PIN = "pin";
+            SRC_SAT = "sat", SRC_PUBLIC = "public", SRC_SPOTS = "spots", SRC_PIN = "pin", SRC_ROUTE = "route", SRC_WMA = "wma", SRC_CONTOURS = "contours";
+    /** Layer id prefixes the Overlays chips switch: FWC wildlife area data and contour lines. */
+    public static final String WMA_PREFIX = "wma-", CONTOUR_PREFIX = "ct-";
     public static final String HATCH_IMAGE = "hatch-green", PUBLIC_PREFIX = "pub-";
     public static final String ARROW_IMAGE = "jeep-arrow";
+    /** The route line's purple. */
+    public static final String ROUTE_COLOR = "#a855f7";
     public static final String HIGHLIGHT_PREFIX = "hi-";
     /** Source-layer names this style reads (also what the tests hold it to). */
     public static final String[] SOURCE_LAYERS = {"transportation", "transportation_name", "building", "housenumber", "poi", "place", "water",
@@ -170,7 +174,24 @@ public final class MapStyle {
     public static String build(Theme theme, boolean highlightTrails) { return build(theme, highlightTrails, true); }
 
     /** The same with the public land overlay (PAD-US) switched on or off to start with. */
-    public static String build(Theme theme, boolean highlightTrails, boolean publicLand) {
+    public static String build(Theme theme, boolean highlightTrails, boolean publicLand) { return build(theme, highlightTrails, publicLand, true, true, true); }
+
+    /** The style the vector offline download reads: every layer but the terrain shading, so no terrain tiles are in it (they have their own download). */
+    public static String buildVectorDownload() { return build(Theme.DARK, true, true, true, true, false); }
+
+    /** The style the terrain offline download reads: only the elevation source and one hillshade layer, so only terrain tiles are fetched. */
+    public static String buildTerrainDownload() {
+        return "{\"version\":8,\"name\":\"Jeep Dash terrain download\",\"sources\":{" + demSource() + "},\"layers\":["
+                + "{\"id\":\"hillshade\",\"type\":\"hillshade\",\"source\":\"" + SRC_DEM + "\"}]}";
+    }
+
+    private static String demSource() {
+        return q(SRC_DEM) + ":{\"type\":\"raster-dem\",\"tiles\":[" + q(MapLimits.DEM_URL) + "],\"encoding\":\"terrarium\",\"tileSize\":256,\"minzoom\":0,\"maxzoom\":"
+                + MapLimits.DEM_MAX_ZOOM + ",\"attribution\":" + q(MapLimits.DEM_ATTRIBUTION) + "}";
+    }
+
+    /** The full style with the FWC wildlife area data and contour overlays switched on or off to start with; dem false leaves out the terrain shading. */
+    public static String build(Theme theme, boolean highlightTrails, boolean publicLand, boolean wma, boolean contours, boolean dem) {
         P p = palette(theme);
         B b = new B();
         String V = SRC_VECTOR;
@@ -198,10 +219,10 @@ public final class MapStyle {
                 "\"line-color\":" + q(p.parkLine) + ",\"line-width\":" + zoomSize(6, 0.6, 12, 1.2, 18, 2.4) + ",\"line-opacity\":0.7,\"line-dasharray\":[4,2]", 0, 0);
 
         // terrain shading (raster-dem), under the water and roads
-        b.add("hillshade", "hillshade", SRC_DEM, null, null, null,
+        if (dem) b.add("hillshade", "hillshade", SRC_DEM, null, null, null,
                 "\"hillshade-exaggeration\":" + num(p.shadeExag) + ",\"hillshade-shadow-color\":" + q(p.shade) + ",\"hillshade-highlight-color\":" + q(p.shadeHi)
                         + ",\"hillshade-accent-color\":" + q(p.shadeAccent) + ",\"hillshade-illumination-direction\":335", 2, 0);
-        if (p.topo) {       // a second light from the other side etches the ridges and gullies (the contour-like look)
+        if (dem && p.topo) {       // a second light from the other side etches the ridges and gullies (the contour-like look)
             b.add("hillshade-ridges", "hillshade", SRC_DEM, null, null, null,
                     "\"hillshade-exaggeration\":0.55,\"hillshade-shadow-color\":" + q(p.shadeAccent) + ",\"hillshade-highlight-color\":\"#ffffff\""
                             + ",\"hillshade-accent-color\":" + q(p.shade) + ",\"hillshade-illumination-direction\":135", 8, 0);
@@ -228,6 +249,17 @@ public final class MapStyle {
         b.add("pub-fill", "fill", SRC_PUBLIC, null, null, pubVis, "\"fill-pattern\":" + q(HATCH_IMAGE) + ",\"fill-opacity\":" + (p.sat ? "0.85" : "0.9"), 0, 0);
         b.add("pub-line", "line", SRC_PUBLIC, null, null, pubVis + ",\"line-join\":\"round\"",
                 "\"line-color\":" + q(p.sat ? "#7be0a0" : "#2fa05a") + ",\"line-width\":" + zoomSize(8, 0.8, 14, 1.6, 20, 3) + ",\"line-opacity\":0.9", 0, 0);
+
+        // FWC wildlife management area boundaries (stored per downloaded area), under the roads; switched by the WMA info chip
+        String wmaVis = wma ? "\"visibility\":\"visible\"" : "\"visibility\":\"none\"";
+        b.add("wma-fill", "fill", SRC_WMA, null, all("[\"==\",\"$type\",\"Polygon\"]", eq("_ds", "wma")), wmaVis,
+                "\"fill-color\":" + q(p.sat ? "#ffb347" : "#e08a1e") + ",\"fill-opacity\":0.10", 0, 0);
+        b.add("wma-line", "line", SRC_WMA, null, all("[\"==\",\"$type\",\"Polygon\"]", eq("_ds", "wma")), wmaVis + ",\"line-join\":\"round\"",
+                "\"line-color\":" + q(p.sat ? "#ffc56e" : "#c9740f") + ",\"line-width\":" + zoomSize(8, 1, 14, 2.2, 20, 3.4) + ",\"line-opacity\":0.95,\"line-dasharray\":[5,2.5]", 0, 0);
+        // contour lines made on the tablet from the downloaded terrain: thin, major every 5th interval, labelled in feet
+        String ctVis = contours ? "\"visibility\":\"visible\"" : "\"visibility\":\"none\"";
+        b.add("ct-line", "line", SRC_CONTOURS, null, null, ctVis + ",\"line-join\":\"round\"",
+                "\"line-color\":" + q(p.sat ? "#ffe2a8" : "#8a5a2b") + ",\"line-width\":[\"case\",[\"get\",\"major\"],1.3,0.6],\"line-opacity\":0.8", 11, 0);
 
         b.add("boundary-country", "line", V, "boundary", all("[\"<=\",\"admin_level\",2]", "[\"!=\",\"maritime\",1]"), "\"line-join\":\"round\"",
                 "\"line-color\":" + q(p.boundary) + ",\"line-width\":" + zoomSize(2, 0.6, 8, 1.4, 14, 2.2) + ",\"line-dasharray\":[3,1.5]", 0, 0);
@@ -281,6 +313,11 @@ public final class MapStyle {
         b.add("hi-mtb", "line", V, "transportation", all("[\"==\",\"$type\",\"LineString\"]", in("class", "path", "track"), "[\"has\",\"mtb_scale\"]"), lineLay,
                 trailPaint + width(3.2) + ",\"line-dasharray\":[0.9,1.1]", 9, 0);
 
+        // the surface where the map says what it is (gravel, dirt, sand, ...), along tracks and trails, once zoomed in
+        b.add("hi-surface", "symbol", V, "transportation", all("[\"==\",\"$type\",\"LineString\"]", in("class", "track", "path"), "[\"has\",\"surface\"]"),
+                vis + ",\"symbol-placement\":\"line\",\"symbol-spacing\":320,\"text-field\":[\"get\",\"surface\"],\"text-font\":" + ITALIC + ",\"text-size\":11,\"text-optional\":true",
+                "\"text-color\":" + q(p.trail) + ",\"text-halo-color\":" + q(p.halo) + ",\"text-halo-width\":1.4", 14, 0);
+
         // the moving layers
         b.add("area-fill", "fill", SRC_AREA, null, null, null, "\"fill-color\":\"#3aa0ff\",\"fill-opacity\":[\"case\",[\"get\",\"on\"],0.28,0.14]", 0, 0);
         b.add("area-line", "line", SRC_AREA, null, null, "\"line-join\":\"round\"", "\"line-color\":\"#4da3ff\",\"line-width\":2.6,\"line-dasharray\":[3,2]", 0, 0);
@@ -288,6 +325,13 @@ public final class MapStyle {
                 "\"line-color\":\"rgba(0,0,0,0.6)\",\"line-width\":" + zoomSize(8, 3.5, 14, 8, 20, 18), 0, 0);
         b.add("drive", "line", SRC_DRIVE, null, null, "\"line-cap\":\"round\",\"line-join\":\"round\"",
                 "\"line-color\":[\"get\",\"c\"],\"line-width\":" + zoomSize(8, 1.8, 14, 5, 20, 12), 0, 0);
+        // the route (purple, as in the approved mockup) under the way back dots; "done" marks the part already driven
+        b.add("route-casing", "line", SRC_ROUTE, null, "[\"==\",\"$type\",\"LineString\"]", "\"line-cap\":\"round\",\"line-join\":\"round\"",
+                "\"line-color\":\"#ffffff\",\"line-width\":" + zoomSize(8, 5, 14, 10, 20, 22), 0, 0);
+        b.add("route", "line", SRC_ROUTE, null, "[\"==\",\"$type\",\"LineString\"]", "\"line-cap\":\"round\",\"line-join\":\"round\"",
+                "\"line-color\":\"" + ROUTE_COLOR + "\",\"line-width\":" + zoomSize(8, 3.2, 14, 7, 20, 17), 0, 0);
+        b.add("route-end", "circle", SRC_ROUTE, null, "[\"==\",\"$type\",\"Point\"]", null, "\"circle-radius\":" + zoomSize(8, 6, 16, 9, 20, 13)
+                + ",\"circle-color\":\"" + ROUTE_COLOR + "\",\"circle-stroke-color\":\"#ffffff\",\"circle-stroke-width\":3", 0, 0);
         b.add("wayback-casing", "line", SRC_BACK, null, null, "\"line-cap\":\"round\",\"line-join\":\"round\"",
                 "\"line-color\":" + q(p.backCasing) + ",\"line-width\":" + zoomSize(8, 3, 14, 6, 20, 14), 0, 0);
         b.add("wayback", "line", SRC_BACK, null, null, "\"line-cap\":\"round\",\"line-join\":\"round\"",
@@ -344,6 +388,18 @@ public final class MapStyle {
                 pubVis + ",\"text-field\":[\"get\",\"Unit_Nm\"],\"text-font\":" + ITALIC + ",\"text-size\":" + zoomSize(9, 10, 14, 12, 18, 15) + ",\"text-max-width\":8",
                 "\"text-color\":" + q(p.sat ? "#b8f5cc" : p.labelPark) + ",\"text-halo-color\":" + q(p.halo) + ",\"text-halo-width\":1.4", 9, 0);
 
+        b.add("wma-name", "symbol", SRC_WMA, null, all("[\"==\",\"$type\",\"Polygon\"]", eq("_ds", "wma")),
+                wmaVis + ",\"text-field\":[\"coalesce\",[\"get\",\"NAME_WMA\"],[\"get\",\"NAME\"]],\"text-font\":" + BOLD + ",\"text-size\":" + zoomSize(8, 10, 13, 13, 18, 16) + ",\"text-max-width\":9",
+                "\"text-color\":" + q(p.sat ? "#ffd9a0" : "#9a5408") + ",\"text-halo-color\":" + q(p.halo) + ",\"text-halo-width\":1.6", 8, 0);
+        b.add("wma-entrance", "circle", SRC_WMA, null, all("[\"==\",\"$type\",\"Point\"]", eq("_ds", "ent")), wmaVis,
+                "\"circle-radius\":" + zoomSize(9, 4, 14, 6, 20, 9) + ",\"circle-color\":\"#e08a1e\",\"circle-stroke-color\":\"#ffffff\",\"circle-stroke-width\":1.6", 9, 0);
+        b.add("wma-entrance-name", "symbol", SRC_WMA, null, all("[\"==\",\"$type\",\"Point\"]", eq("_ds", "ent")),
+                wmaVis + ",\"text-field\":[\"get\",\"NAME_ENT\"],\"text-font\":" + REG + ",\"text-size\":11,\"text-anchor\":\"top\",\"text-offset\":[0,0.9],\"text-max-width\":8,\"text-optional\":true",
+                "\"text-color\":" + q(p.sat ? "#ffd9a0" : "#9a5408") + ",\"text-halo-color\":" + q(p.halo) + ",\"text-halo-width\":1.5", 12, 0);
+        b.add("ct-label", "symbol", SRC_CONTOURS, null, "[\"get\",\"major\"]",
+                ctVis + ",\"symbol-placement\":\"line\",\"symbol-spacing\":420,\"text-field\":[\"concat\",[\"to-string\",[\"get\",\"ft\"]],\" ft\"],\"text-font\":" + REG + ",\"text-size\":10,\"text-optional\":true",
+                "\"text-color\":" + q(p.sat ? "#ffe2a8" : "#6b4420") + ",\"text-halo-color\":" + q(p.halo) + ",\"text-halo-width\":1.3", 13, 0);
+
         // saved spots (pins with their name) and the search result pin
         b.add("spot-circle", "circle", SRC_SPOTS, null, null, null, "\"circle-radius\":" + zoomSize(8, 6, 14, 8, 20, 11)
                 + ",\"circle-color\":[\"get\",\"c\"],\"circle-stroke-color\":\"#ffffff\",\"circle-stroke-width\":2.2", 0, 0);
@@ -370,9 +426,8 @@ public final class MapStyle {
         sb.append(q(SRC_VECTOR)).append(":{\"type\":\"vector\",\"url\":").append(q(MapLimits.TILEJSON_URL)).append(",\"maxzoom\":").append(MapLimits.VECTOR_MAX_ZOOM)
                 .append(",\"attribution\":").append(q(MapLimits.ATTRIBUTION)).append("}");
         if (p.sat) sb.append(',').append(satSource());
-        else sb.append(',').append(q(SRC_DEM)).append(":{\"type\":\"raster-dem\",\"tiles\":[").append(q(MapLimits.DEM_URL)).append("],\"encoding\":\"terrarium\",\"tileSize\":256,\"minzoom\":0,\"maxzoom\":")
-                .append(MapLimits.DEM_MAX_ZOOM).append(",\"attribution\":").append(q(MapLimits.DEM_ATTRIBUTION)).append("}");
-        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN})
+        else if (dem) sb.append(',').append(demSource());
+        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN, SRC_ROUTE, SRC_WMA, SRC_CONTOURS})
             sb.append(',').append(q(g)).append(":{\"type\":\"geojson\",\"data\":").append(MapGeoJson.EMPTY).append('}');
         sb.append("},\"layers\":[").append(b.layers).append("]}");
         return sb.toString();

@@ -4,6 +4,8 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
+import com.strickland.jeepdash.core.GeoPoly;
+import com.strickland.jeepdash.core.MapDl;
 import com.strickland.jeepdash.core.MapLimits;
 import com.strickland.jeepdash.core.MapParts;
 import com.strickland.jeepdash.core.MapTiles;
@@ -35,9 +37,11 @@ final class OfflineAreas {
         final String areaId, name, kind;
         final int part, parts;
         final double estMb;
-        long bytes, done, required;
-        boolean complete, active, error;
-        String message = "";
+        long bytes, done, required, tileDone, tileBytes;
+        boolean complete, active, error, limit, precise, known;
+        String message = "", lastError = "";
+        int errors;
+        long lastProgressMs = android.os.SystemClock.elapsedRealtime();
 
         Row(OfflineRegion r, JSONObject m) {
             region = r;
@@ -51,6 +55,9 @@ final class OfflineAreas {
 
         boolean sat() { return "sat".equals(kind); }
 
+        /** A terrain-only part (new areas download terrain apart from the map so each shows its own progress). */
+        boolean dem() { return "dem".equals(kind); }
+
         double percent() { return required <= 0 ? 0 : Math.min(100, done * 100.0 / required); }
     }
 
@@ -61,12 +68,14 @@ final class OfflineAreas {
         final List<Row> parts = new ArrayList<>();
         /** The satellite imagery parts, when the area has them. */
         final List<Row> sat = new ArrayList<>();
+        /** The terrain parts, when the area was downloaded with terrain apart from the map. */
+        final List<Row> dem = new ArrayList<>();
         Area(String id, String name) { this.id = id; this.name = name; }
 
-        List<Row> allRows() { List<Row> l = new ArrayList<>(parts); l.addAll(sat); return l; }
+        List<Row> allRows() { List<Row> l = new ArrayList<>(parts); l.addAll(sat); l.addAll(dem); return l; }
         boolean hasSat() { return !sat.isEmpty(); }
         int completeSat() { int n = 0; for (Row r : sat) if (r.complete) n++; return n; }
-        long bytes() { long b = 0; for (Row r : parts) b += r.bytes; for (Row r : sat) b += r.bytes; return b; }
+        long bytes() { long b = 0; for (Row r : allRows()) b += r.bytes; return b; }
         int completeParts() { int n = 0; for (Row r : parts) if (r.complete) n++; return n; }
         int expectedParts() { return parts.isEmpty() ? 1 : parts.get(0).parts; }
         boolean anyActive() { for (Row r : allRows()) if (r.active) return true; return false; }
@@ -81,6 +90,14 @@ final class OfflineAreas {
     private final List<Row> rows = new ArrayList<>();
     private Listener listener;
     private boolean wifiOnly = true;
+    private final java.util.Set<String> creating = new java.util.HashSet<>();
+    private static OfflineAreas shared;
+
+    /** The one instance the Map tab and the download job both use (main thread). */
+    static synchronized OfflineAreas shared(Context c) {
+        if (shared == null) shared = new OfflineAreas(c);
+        return shared;
+    }
 
     OfflineAreas(Context c) {
         ctx = c.getApplicationContext();
@@ -102,18 +119,22 @@ final class OfflineAreas {
         for (Row r : rows) {
             Area a = m.get(r.areaId);
             if (a == null) { a = new Area(r.areaId, r.name); m.put(r.areaId, a); }
-            (r.sat() ? a.sat : a.parts).add(r);
+            (r.sat() ? a.sat : r.dem() ? a.dem : a.parts).add(r);
         }
         for (Area a : m.values()) {
             java.util.Collections.sort(a.parts, (x, y) -> Integer.compare(x.part, y.part));
             java.util.Collections.sort(a.sat, (x, y) -> Integer.compare(x.part, y.part));
+            java.util.Collections.sort(a.dem, (x, y) -> Integer.compare(x.part, y.part));
         }
         return new ArrayList<>(m.values());
     }
 
     // ---------------- list ----------------
 
-    void refresh() {
+    void refresh() { refresh(null); }
+
+    /** Lists the saved regions again; done runs (main thread) when the list is in, with or without an error. */
+    void refresh(final Runnable done) {
         manager.listOfflineRegions(new OfflineManager.ListOfflineRegionsCallback() {
             @Override public void onList(OfflineRegion[] regions) {
                 List<Row> fresh = new ArrayList<>();
@@ -129,9 +150,10 @@ final class OfflineAreas {
                 rows.clear();
                 rows.addAll(fresh);
                 changed();
+                if (done != null) done.run();
             }
 
-            @Override public void onError(String error) { say("Could not list the saved areas: " + error); }
+            @Override public void onError(String error) { say("Could not list the saved areas: " + error); if (done != null) done.run(); }
         });
     }
 
@@ -156,7 +178,12 @@ final class OfflineAreas {
     }
 
     private void apply(Row row, OfflineRegionStatus s) {
+        if (s.getCompletedResourceCount() != row.done) row.lastProgressMs = android.os.SystemClock.elapsedRealtime();
         row.bytes = s.getCompletedResourceSize();
+        row.tileDone = s.getCompletedTileCount();
+        row.tileBytes = s.getCompletedTileSize();
+        row.precise = s.isRequiredResourceCountPrecise();
+        row.known = true;
         row.done = s.getCompletedResourceCount();
         row.required = s.getRequiredResourceCount();
         row.complete = s.isComplete();
@@ -173,30 +200,96 @@ final class OfflineAreas {
         return null;
     }
 
-    /** Creates the region for one part and starts it; with satellite on, the imagery region for the same part starts beside it. */
-    void startPart(final String areaId, final String name, final int part, final int parts, final MapParts.Part p, final boolean withSat) {
-        String why = blocker();
-        if (why != null) { say(why); return; }
-        try {
-            create(MapKit.downloadStyleUrl(ctx), areaId, name, part, parts, p, "vec", MapLimits.VECTOR_MAX_ZOOM, Math.round(p.estMb()));
-            if (withSat)
-                create(MapKit.satDownloadStyleUrl(ctx), areaId, name, part, parts, p, "sat", MapLimits.SAT_MAX_ZOOM,
-                        Math.round(MapTiles.tiles(p.poly, 0, MapLimits.SAT_MAX_ZOOM) * MapLimits.SAT_TILE_KB / 1024.0));
-        } catch (java.io.IOException | JSONException | RuntimeException e) {
-            say("Could not start the download: " + e.getMessage());
+    /** The rows of one area (a copy; main thread). */
+    List<Row> rowsOf(String areaId) {
+        List<Row> out = new ArrayList<>();
+        for (Row r : rows) if (r.areaId.equals(areaId)) out.add(r);
+        return out;
+    }
+
+    Row row(String areaId, String kind, int part) {
+        for (Row r : rows) if (r.areaId.equals(areaId) && r.kind.equals(kind) && r.part == part) return r;
+        return null;
+    }
+
+    /**
+     * Main thread. Makes one part of an area run: creates the regions that are missing (map, terrain, and satellite when asked), and sets
+     * the unfinished ones downloading, or paused when the network is not allowed. Safe to call every second. The kinds in skip are left alone
+     * (a layer that failed).
+     */
+    void drive(String areaId, String name, int part, int parts, GeoPoly poly, double estMb, double vecMb, boolean withSat, boolean netOk, java.util.Set<String> skip) {
+        String[] kinds = withSat ? new String[]{"vec", "dem", "sat"} : new String[]{"vec", "dem"};
+        for (String kind : kinds) {
+            if (skip.contains(kind)) continue;
+            Row r = row(areaId, kind, part);
+            if (r == null) {
+                String key = areaId + "|" + kind + "|" + part;
+                if (!netOk || creating.contains(key)) continue;
+                creating.add(key);
+                try {
+                    createKind(areaId, name, part, parts, poly, estMb, vecMb, kind, key);
+                } catch (java.io.IOException | JSONException | RuntimeException e) {
+                    creating.remove(key);
+                    say("Could not start the download: " + e.getMessage());
+                    Diag.warn(MapDl.LOG_TAG, areaId + " | " + kind + " | could not create the region: " + e);
+                }
+                continue;
+            }
+            if (r.complete) continue;
+            if (!r.known) { status(r); continue; }          // not asked yet: a finished region must not be started again
+            if (netOk && !r.active) {
+                watch(r);
+                r.region.setDownloadState(OfflineRegion.STATE_ACTIVE);
+                r.active = true;
+                r.lastProgressMs = android.os.SystemClock.elapsedRealtime();
+            } else if (!netOk && r.active) {
+                r.region.setDownloadState(OfflineRegion.STATE_INACTIVE);
+                r.active = false;
+            }
         }
     }
 
-    private void create(String styleUrl, String areaId, String name, int part, int parts, MapParts.Part p, String kind, int maxZoom, long estMb)
+    /** Main thread: stops every unfinished region of an area (Pause, Stop, or a layer gave up). */
+    void pauseArea(String areaId) {
+        for (Row r : rows) if (r.areaId.equals(areaId) && !r.complete && r.active) {
+            r.region.setDownloadState(OfflineRegion.STATE_INACTIVE);
+            r.active = false;
+        }
+    }
+
+    /** Main thread: set one kind of an area paused (a failed layer's rows stop pulling). */
+    void pauseKind(String areaId, String kind) {
+        for (Row r : rows) if (r.areaId.equals(areaId) && r.kind.equals(kind) && !r.complete && r.active) {
+            r.region.setDownloadState(OfflineRegion.STATE_INACTIVE);
+            r.active = false;
+        }
+    }
+
+    private void createKind(String areaId, String name, int part, int parts, GeoPoly poly, double estMb, double vecMb, String kind, final String key) throws java.io.IOException, JSONException {
+        switch (kind) {
+            case "sat":
+                create(MapKit.satDownloadStyleUrl(ctx), areaId, name, part, parts, poly, "sat", MapLimits.SAT_MAX_ZOOM,
+                        Math.round(MapTiles.tiles(poly, 0, MapLimits.SAT_MAX_ZOOM) * MapLimits.SAT_TILE_KB / 1024.0), key);
+                break;
+            case "dem":
+                create(MapKit.demDownloadStyleUrl(ctx), areaId, name, part, parts, poly, "dem", MapLimits.DEM_MAX_ZOOM, Math.round(estMb - vecMb), key);
+                break;
+            default:
+                create(MapKit.vecDownloadStyleUrl(ctx), areaId, name, part, parts, poly, "vec", MapLimits.VECTOR_MAX_ZOOM, Math.round(vecMb), key);
+        }
+    }
+
+    private void create(String styleUrl, String areaId, String name, int part, int parts, GeoPoly poly, String kind, int maxZoom, long estMb, final String key)
             throws java.io.IOException, JSONException {
         JSONObject m = new JSONObject();
         m.put("id", areaId).put("name", name).put("part", part).put("parts", parts).put("kind", kind)
-                .put("est", estMb).put("sq", Math.round(p.poly.areaSqMi())).put("t", System.currentTimeMillis());
+                .put("est", estMb).put("sq", Math.round(poly.areaSqMi())).put("t", System.currentTimeMillis());
         OfflineGeometryRegionDefinition def = new OfflineGeometryRegionDefinition(styleUrl,
-                org.maplibre.geojson.Polygon.fromJson(p.poly.geoJsonGeometry()), MapLimits.VECTOR_MIN_ZOOM, maxZoom,
+                org.maplibre.geojson.Polygon.fromJson(poly.geoJsonGeometry()), MapLimits.VECTOR_MIN_ZOOM, maxZoom,
                 ctx.getResources().getDisplayMetrics().density);
         manager.createOfflineRegion(def, m.toString().getBytes(StandardCharsets.UTF_8), new OfflineManager.CreateOfflineRegionCallback() {
             @Override public void onCreate(OfflineRegion region) {
+                creating.remove(key);
                 Row row = new Row(region, meta(region));
                 rows.add(row);
                 watch(row);
@@ -205,8 +298,53 @@ final class OfflineAreas {
                 changed();
             }
 
-            @Override public void onError(String error) { say("Could not start the download: " + error); }
+            @Override public void onError(String error) {
+                creating.remove(key);
+                say("Could not start the download: " + error);
+                Diag.warn(MapDl.LOG_TAG, areaId() + " | region create failed | " + error);
+            }
+
+            private String areaId() { return key.substring(0, key.indexOf('|')); }
         });
+    }
+
+    /**
+     * "Offline check": asks MapLibre how many tiles it really has stored for each region of the area. Result text on the main thread.
+     */
+    void check(final Area a, final java.util.function.Consumer<String> result) {
+        final List<Row> mine = a.allRows();
+        if (mine.isEmpty()) { result.accept("No map regions are stored for this area."); return; }
+        final StringBuilder sb = new StringBuilder();
+        final int[] left = {mine.size()};
+        final boolean[] allOk = {true};
+        final long[] tiles = {0}, bytes = {0};
+        for (final Row r : mine) {
+            r.region.getStatus(new OfflineRegion.OfflineRegionStatusCallback() {
+                @Override public void onStatus(OfflineRegionStatus s) {
+                    apply(r, s);
+                    String what = r.sat() ? "Satellite" : r.dem() ? "Terrain" : "Map";
+                    sb.append(what).append(" part ").append(r.part).append(" of ").append(r.parts).append(": ").append(String.format(java.util.Locale.US, "%,d", s.getCompletedTileCount()))
+                            .append(" tiles stored (").append(sizeText(s.getCompletedTileSize())).append("), ")
+                            .append(String.format(java.util.Locale.US, "%,d of %,d", s.getCompletedResourceCount(), s.getRequiredResourceCount()))
+                            .append(" resources").append(s.isRequiredResourceCountPrecise() ? "" : " (count still growing)").append(s.isComplete() ? ", complete" : ", NOT complete").append('\n');
+                    if (!s.isComplete()) allOk[0] = false;
+                    tiles[0] += s.getCompletedTileCount();
+                    bytes[0] += s.getCompletedResourceSize();
+                    finish();
+                }
+
+                @Override public void onError(String error) { sb.append("A region could not be read: ").append(error).append('\n'); allOk[0] = false; finish(); }
+
+                private void finish() {
+                    if (--left[0] > 0) return;
+                    sb.append('\n').append(String.format(java.util.Locale.US, "%,d tiles, %s in all. ", tiles[0], sizeText(bytes[0])))
+                            .append(allOk[0] ? "Everything MapLibre needs for this area is stored: it works with no connection." : "Some of it is still missing: start the download again to finish it.");
+                    String text = sb.toString();
+                    Diag.info(MapDl.LOG_TAG, a.name + " | offline check | " + text.replace('\n', ';'));
+                    result.accept(text);
+                }
+            });
+        }
     }
 
     private void watch(final Row row) {
@@ -224,11 +362,18 @@ final class OfflineAreas {
 
             @Override public void onError(OfflineRegionError error) {
                 row.error = true;
+                row.errors++;
+                row.lastError = MapDl.mapLibre(error.getReason(), error.getMessage());
                 row.message = error.getReason() + ": " + error.getMessage();
                 changed();
             }
 
-            @Override public void mapboxTileCountLimitExceeded(long limit) { say("Tile limit reached (" + limit + ")."); }
+            @Override public void mapboxTileCountLimitExceeded(long limit) {
+                row.limit = true;
+                row.error = true;
+                row.lastError = MapDl.TILE_LIMIT;
+                say("Tile limit reached (" + limit + ").");
+            }
         });
     }
 
@@ -272,6 +417,22 @@ final class OfflineAreas {
             @Override public void onInvalidate() { resume(r); }
             @Override public void onError(String error) { say("Could not update: " + error); }
         });
+    }
+
+    /** Marks every region of the area as out of date (map data re-checked against the server); done runs when all have answered. */
+    void invalidateAll(final Area a, final Runnable done) {
+        final List<Row> mine = a.allRows();
+        if (mine.isEmpty()) { done.run(); return; }
+        final int[] left = {mine.size()};
+        for (final Row r : mine) {
+            r.region.setDownloadState(OfflineRegion.STATE_INACTIVE);
+            r.active = false;
+            r.region.invalidate(new OfflineRegion.OfflineRegionInvalidateCallback() {
+                @Override public void onInvalidate() { r.complete = false; r.known = true; step(); }
+                @Override public void onError(String error) { say("Could not update: " + error); step(); }
+                private void step() { if (--left[0] == 0) done.run(); }
+            });
+        }
     }
 
     void delete(final Area a) {
