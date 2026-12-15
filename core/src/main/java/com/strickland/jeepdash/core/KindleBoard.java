@@ -159,6 +159,8 @@ public final class KindleBoard {
         if (newestFirst == null || newestFirst.isEmpty()) return;
         d.lastDrive = newestFirst.get(0);
         JeepDriveReport r = d.lastDrive;
+        if (!Double.isNaN(r.maxCoolantF)) d.lastDriveMaxCoolantF = r.maxCoolantF;
+        if (!Double.isNaN(r.idleStft)) d.lastDriveIdleStft = r.idleStft;
         if (!Double.isNaN(r.minutes)) d.parkedSinceMs = r.startMs + Math.round(r.minutes * 60_000.0);
     }
 

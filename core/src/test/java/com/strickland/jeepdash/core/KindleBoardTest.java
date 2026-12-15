@@ -284,4 +284,33 @@ public final class KindleBoardTest {
         try { GrayPng.encode(new byte[3], 2, 2); } catch (IllegalArgumentException e) { threw = true; }
         T.ok(threw, "size must match");
     }
+
+    public static void driveReportSavesMaxCoolantAndIdleStft() {
+        JeepDriveReport.Recorder rec = new JeepDriveReport.Recorder();
+        LiveValues v = new LiveValues();
+        long t = 0;
+        for (int i = 0; i < 400; i++) {
+            t += 1000;
+            boolean idle = i >= 200;
+            double coolant = Math.min(214, 150 + i * 0.5);
+            Release3Test.feed(v, t, "rpm", idle ? 700 : 1800, "speed", idle ? 0 : 35, "coolant", coolant, "stft", 6 + (i % 2), "ltft", -4);
+            rec.tick(1_700_000_000_000L + t, t, v);
+        }
+        JeepDriveReport r = rec.finish();
+        T.near(214, r.maxCoolantF, 1e-9, "hottest coolant");
+        T.near(6.5, r.idleStft, 0.1, "idle stft mean");
+        JeepDriveReport back = JeepDriveReport.parse(r.line());
+        T.near(214, back.maxCoolantF, 0.01, "stored coolant");
+        T.near(r.idleStft, back.idleStft, 0.01, "stored stft");
+        T.near(r.idleLtft, back.idleLtft, 0.01, "rest kept");
+        KindleBoard.Data d = new KindleBoard.Data();
+        KindleBoard.fillDrive(d, java.util.Collections.singletonList(back));
+        T.near(214, d.lastDriveMaxCoolantF, 1e-9, "board coolant");
+        T.near(r.idleStft, d.lastDriveIdleStft, 0.01, "board stft");
+        JeepDriveReport old = JeepDriveReport.parse("j,1700000000000,150.00,-,48.00,-9.00,12.00,13.25,0,3.00,12.00,10.40,1.20");
+        T.ok(old != null && Double.isNaN(old.maxCoolantF) && Double.isNaN(old.idleStft), "older stored line reads with no coolant/stft");
+        KindleBoard.Data d2 = new KindleBoard.Data();
+        KindleBoard.fillDrive(d2, java.util.Collections.singletonList(old));
+        T.ok(d2.lastDriveMaxCoolantF == null && d2.lastDriveIdleStft == null, "old drive leaves the dash");
+    }
 }
