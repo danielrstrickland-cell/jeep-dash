@@ -205,9 +205,15 @@ public class HomeActivity extends Activity implements ServiceConnection {
         head.addView(cp);
         head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
+        // Long status lines must not push the link pill and Settings off the right edge: cap and ellipsize them.
+        int screenW = getResources().getDisplayMetrics().widthPixels;
         offlinePill = HomeGlassUi.text(this, "", 13, ink.dim, HomeGlassUi.REG);
+        offlinePill.setSingleLine(true);
+        offlinePill.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        offlinePill.setMaxWidth(Math.min(px(420), Math.round(screenW * 0.28f)));
         View op = pill(offlinePill);
         op.setOnClickListener(v -> offlineTapped());
+        op.setOnLongClickListener(v -> { android.widget.Toast.makeText(this, offlinePill.getText(), android.widget.Toast.LENGTH_LONG).show(); return true; });
         head.addView(op);
 
         LinearLayout link = new LinearLayout(this);
@@ -216,6 +222,9 @@ public class HomeActivity extends Activity implements ServiceConnection {
         linkDot = HomeGlassUi.dot(this, ink.faint, 8);
         link.addView(linkDot);
         linkText = HomeGlassUi.text(this, "", 15, ink.text, HomeGlassUi.REG);
+        linkText.setSingleLine(true);
+        linkText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        linkText.setMaxWidth(Math.min(px(320), Math.round(screenW * 0.2f)));
         linkText.setPadding(px(8), 0, 0, 0);
         link.addView(linkText);
         View lp = pill(link);
