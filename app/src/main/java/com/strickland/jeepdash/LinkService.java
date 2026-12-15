@@ -279,6 +279,7 @@ public class LinkService extends Service {
 
     /** Ends the drive being recorded (key off, or a new drive starting) and keeps its summary when it was worth keeping. */
     private void saveDriveReport() {
+        if (driveTools != null) driveTools.driveEnded();
         com.strickland.jeepdash.core.DriveReport.Recorder rec = driveRec;
         driveRec = new com.strickland.jeepdash.core.DriveReport.Recorder();
         com.strickland.jeepdash.core.JeepDriveReport.Recorder jrec = jeepRec;
@@ -383,6 +384,7 @@ public class LinkService extends Service {
         // the learning alerts: engine speed, then road speed and coolant near idle, the idle values at warm idle
         if (normal != null) ids = NormalReadings.withInputs(ids, Catalog.vehicle(), learnNearIdle, learnStoppedWarm);
         if (Catalog.porsche()) ids = com.strickland.jeepdash.core.CayenneWatch.withInputs(ids, learnStoppedWarm);
+        if (jeep()) ids = tools().withInputs(ids);                // road and engine speed while a power run or brake test is armed
         ids = SpeedVolume.withSpeed(ids, volumeStrength);         // speed is read while volume follows it
         ids = SoundEngine.withInputs(ids, this, !jeep());        // and what the Sound hub's DSP follows
         // the Silverado: only the standard readings are ever asked of the truck; GM extras wait to be confirmed
@@ -396,6 +398,15 @@ public class LinkService extends Service {
     public Motion carMotion() { return carMotion; }
 
     private TabletHealth tablet;
+
+    // release 4: power run, brake test, trail log (reads only; see DriveTools)
+    private DriveTools driveTools;
+
+    /** The power run, brake test and trail log (created on first use). */
+    synchronized DriveTools tools() {
+        if (driveTools == null) driveTools = new DriveTools(this, this::refreshActive);
+        return driveTools;
+    }
 
     /** The tablet's heat and battery watch (Jeep only; null on the Porsche and the Silverado). */
     TabletHealth tablet() { return tablet; }
@@ -440,6 +451,8 @@ public class LinkService extends Service {
         watchRelease3(t);
         com.strickland.jeepdash.core.JeepPanels.publish(values, t, gears, jeepDrives, CodeHistoryStore.countSince(this, System.currentTimeMillis() - 30L * 86400000L), keyOn,
                 trim, parked, crank);
+        DriveTools dt = tools();
+        com.strickland.jeepdash.core.JeepPanels.publishRelease4(values, t, dt.power.last(), dt.brake.last(), dt.trail());
     }
 
     /** The Jeep warning standing now, for the dash's notice line ("" when none). */
@@ -737,6 +750,50 @@ public class LinkService extends Service {
         NormalStore.keep(t);
     }
 
+    // ---------------- check computer matches backup (Jeep, engine off, reads only; see FlashCheck) ----------------
+
+    private volatile boolean flashWanted, flashRunning;
+    private volatile com.strickland.jeepdash.core.FlashCheck.Result flashResult;
+    private volatile Uri flashUri;
+
+    /** True when the backup check can run: the Jeep, with the dongle linked. */
+    public boolean flashCheckAvailable() { return jeep() && runner instanceof PollRunner; }
+
+    /** Asks the link thread to run the check between two live-data reads; false when it cannot run now. */
+    public boolean startFlashCheck() {
+        if (!flashCheckAvailable() || flashWanted || flashRunning) return false;
+        flashResult = null;
+        flashUri = null;
+        flashWanted = true;
+        return true;
+    }
+
+    public boolean flashCheckRunning() { return flashWanted || flashRunning; }
+
+    public com.strickland.jeepdash.core.FlashCheck.Result flashCheckResult() { return flashResult; }
+
+    public Uri flashCheckUri() { return flashUri; }
+
+    /** Link thread: the backup check, in place of a live-data read; false when none is wanted. */
+    private boolean flashStep(Poller r) throws IOException {
+        if (!flashWanted || !(r instanceof PollRunner)) return false;
+        flashWanted = false;
+        flashRunning = true;
+        setStatus(Status.LIVE, "Checking the computer against the backup");
+        try {
+            com.strickland.jeepdash.core.FlashCheck.Result res = ((PollRunner) r).checkFlash();
+            flashResult = res;
+            note("-- backup check: " + res.summary());
+            String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
+            flashUri = DriveLogStore.saveText(this, com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(), "backup-check-" + stamp + ".txt"), res.report());
+            if (flashUri != null) DriveShare.kick(this);
+        } finally {
+            flashRunning = false;
+            activeDirty = true;                     // live data sets its read list up again
+        }
+        return true;
+    }
+
     // ---------------- scan all values (Jeep) ----------------
 
     /** True when the value scan can run: the Jeep, with the dongle linked. */
@@ -800,8 +857,8 @@ public class LinkService extends Service {
     private void endScan(ValueScan s) {
         if (!scanOpen) return;
         s.cancel();                                 // does nothing to a finished scan
-        String csv = s.csv(Catalog.porsche() ? ValueScan.knownAsCayenne() : ValueScan.knownAs(Catalog.all()));
-        String name = (Catalog.porsche() ? "jeepdash-cayenne-value-scan-" : "value-scan-") + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".csv";
+        String csv = s.csv(Catalog.porsche() ? ValueScan.knownAsCayenne() : ValueScan.knownAs(Catalog.all()), Catalog.vehicle());
+        String name = com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(), "value-scan-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".csv");
         Uri uri = DriveLogStore.saveText(this, name, csv, "text/comma-separated-values");
         if (uri != null && Catalog.porsche()) DriveShare.kick(this);      // the Cayenne's scan goes to the Drive folder by itself
         note("-- value scan ended: " + s.progress() + (uri == null ? "; could not save the file" : "; saved as " + name));
@@ -921,13 +978,14 @@ public class LinkService extends Service {
         StringBuilder sb = new StringBuilder();
         String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
         sb.append("# ").append(run.summary()).append('\n');
-        sb.append("test,phase,ms,rpm,coolant_f,mph,map_kpa,stft\n");
+        sb.append("# vehicle=").append(Catalog.vehicle().logTag()).append('\n');
+        sb.append("test,vehicle,phase,ms,rpm,coolant_f,mph,map_kpa,stft\n");
         for (com.strickland.jeepdash.core.ActuatorRun.Sample x : run.samples()) {
-            sb.append(run.test.id).append(',').append(x.phase).append(',').append(x.ms).append(',')
+            sb.append(run.test.id).append(',').append(Catalog.vehicle().logTag()).append(',').append(x.phase).append(',').append(x.ms).append(',')
                     .append(n(x.rpm)).append(',').append(n(x.coolantF)).append(',').append(n(x.mph)).append(',')
                     .append(n(x.mapKpa)).append(',').append(n(x.stft)).append('\n');
         }
-        DriveLogStore.saveText(this, "engine-test-" + stamp + "-" + run.test.id + ".csv", sb.toString(), "text/comma-separated-values");
+        DriveLogStore.saveText(this, com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(), "engine-test-" + stamp + "-" + run.test.id + ".csv"), sb.toString(), "text/comma-separated-values");
         note("-- engine test: " + run.summary());
     }
 
@@ -1055,7 +1113,8 @@ public class LinkService extends Service {
         }
         if (o.end == SilveradoProbe.End.HIT)
             getSharedPreferences("link", MODE_PRIVATE).edit().putString(SilveradoProtocol.LINK_PREF, o.link.toPref()).apply();
-        probeLog = DriveLogStore.saveText(this, "silverado-probe-" + stamp + ".txt", o.report());
+        probeLog = DriveLogStore.saveText(this, com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(), "silverado-probe-" + stamp + ".txt"),
+                com.strickland.jeepdash.core.LogNames.commentLine(Catalog.vehicle()) + o.report());
         probeLine = o.summary;
         note("Find truck link: " + o.summary);
     }
@@ -1107,7 +1166,8 @@ public class LinkService extends Service {
             gmWanted = false;
             probeJustRan = true;
         }
-        gmLog = DriveLogStore.saveText(this, "gm-scan-" + stamp + ".txt", o.report());
+        gmLog = DriveLogStore.saveText(this, com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(), "gm-scan-" + stamp + ".txt"),
+                com.strickland.jeepdash.core.LogNames.commentLine(Catalog.vehicle()) + o.report());
         gmLine = o.summary;
         note("Scan GM values: " + o.summary);
     }
@@ -1159,7 +1219,8 @@ public class LinkService extends Service {
         }
         if (o.linkFound && o.link != null)
             getSharedPreferences("link", MODE_PRIVATE).edit().putString(SilveradoProtocol.LINK_PREF, o.link.toPref()).apply();
-        fullLog = DriveLogStore.saveText(this, "truck-test-" + stamp + ".txt", o.report());
+        fullLog = DriveLogStore.saveText(this, com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(), "truck-test-" + stamp + ".txt"),
+                com.strickland.jeepdash.core.LogNames.commentLine(Catalog.vehicle()) + o.report());
         fullLine = o.result;
         note("Full truck test: " + o.summary());
     }
@@ -1924,6 +1985,10 @@ public class LinkService extends Service {
                     live = true;
                     continue;
                 }
+                if (flashStep(r)) {
+                    live = true;
+                    continue;
+                }
                 boolean busy = r.poll();
                 live = true;
                 setStatus(Status.LIVE, r.vehicleAnswering() ? "" : KEY_OFF_DETAIL);
@@ -1968,6 +2033,7 @@ public class LinkService extends Service {
             });
         }
         workOutMotion();
+        if (driveTools != null) driveTools.tick(values, now());
         countFuel();
         workOutTiming();
         watchCayenne();
@@ -2082,7 +2148,7 @@ public class LinkService extends Service {
         if (c != null && !"".equals(c.reason)) {
             // next to the drive logs, so it is in the Drive logs list to share; the app's own folder as before too
             String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
-            String capName = carTag() + com.strickland.jeepdash.core.LogNames.capture(driveWallMs, System.currentTimeMillis(), c.reason,
+            String capName = com.strickland.jeepdash.core.LogNames.capture(Catalog.vehicle(), driveWallMs, System.currentTimeMillis(), c.reason,
                     java.util.TimeZone.getDefault());
             android.net.Uri u = DriveLogStore.saveText(this, capName, c.toCsv(), "text/comma-separated-values");
             if (u != null) {
@@ -2096,12 +2162,12 @@ public class LinkService extends Service {
             if (dir == null) dir = new java.io.File(getFilesDir(), "misfire");
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no folder " + dir);
             String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
-            java.io.File f = new java.io.File(dir, "misfire-" + stamp + "-" + c.reason + ".csv");
+            java.io.File f = new java.io.File(dir, com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(), "misfire-" + stamp + "-" + c.reason + ".csv"));
             try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(f), java.nio.charset.StandardCharsets.UTF_8)) {
                 c.writeCsv(w);
             }
             note("misfire capture saved: " + f.getName() + " (" + c.rows.size() + " rows)");
-            java.io.File[] all = dir.listFiles((d, n) -> n.startsWith("misfire-") && n.endsWith(".csv"));
+            java.io.File[] all = dir.listFiles((d, n) -> n.contains("misfire-") && n.endsWith(".csv"));
             if (all != null && all.length > KEEP_MISFIRE_FILES) {
                 java.util.Arrays.sort(all);                 // names start with the time, so oldest first
                 for (int i = 0; i < all.length - KEEP_MISFIRE_FILES; i++) all[i].delete();
@@ -2141,9 +2207,6 @@ public class LinkService extends Service {
         }
     }
 
-    /** The Cayenne's logs start with its name so they sort apart from the Jeep's. */
-    private static String carTag() { return Catalog.porsche() ? "Cayenne " : ""; }
-
     private void closeLog() {
         DriveLogWriter l = log;
         log = null;
@@ -2152,7 +2215,7 @@ public class LinkService extends Service {
         // a readable name: when it started and how long it ran
         android.net.Uri u = DriveLogStore.openUri();
         long ranMs = Math.max(0, lastDataMs - logStartMs);
-        if (u != null && !DriveLogStore.rename(this, u, carTag() + com.strickland.jeepdash.core.LogNames.drive(logStartWallMs, ranMs,
+        if (u != null && !DriveLogStore.rename(this, u, com.strickland.jeepdash.core.LogNames.drive(Catalog.vehicle(), logStartWallMs, ranMs,
                 java.util.TimeZone.getDefault()))) note("could not give the drive log a readable name");
         DriveLogStore.closed();
         driveWallMs = 0;

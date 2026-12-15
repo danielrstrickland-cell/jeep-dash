@@ -29,6 +29,7 @@ public final class PowerRun {
     /** More than this average grade (percent) makes the run "not flat". */
     public static final double FLAT_PCT = 1.5;
 
+    /** ABORTED is kept for callers that name it; a failed try now returns to WAITING with {@link #why()}. */
     public enum State { OFF, WAITING, RUNNING, DONE, ABORTED }
 
     /** One reading of the run. */
@@ -145,7 +146,8 @@ public final class PowerRun {
     /** What the screen shows while it waits or runs. */
     public synchronized String status() {
         switch (state) {
-            case WAITING: return String.format(Locale.US, "Power run armed: roll up to %.0f mph on a flat road, then floor it to %.0f", startMph, endMph);
+            case WAITING: return String.format(Locale.US, "Power run armed: roll up to %.0f mph on a flat road, then floor it to %.0f", startMph, endMph)
+                    + (why.isEmpty() ? "" : " (last try stopped: " + why + ")");
             case RUNNING: return "Power run: go, go, go";
             case ABORTED: return "Power run stopped: " + why;
             default: return "";
@@ -182,8 +184,9 @@ public final class PowerRun {
         return null;
     }
 
+    /** A try that fails (a lift, a gap, too slow a pull) goes back to waiting: the run stays armed and says why. */
     private Result abort(String reason) {
-        state = State.ABORTED;
+        state = State.WAITING;
         why = reason;
         pts.clear();
         return null;
@@ -206,7 +209,7 @@ public final class PowerRun {
         }
         if (n < 3) {
             why = "too few speed readings between " + startMph + " and " + endMph + " mph";
-            state = State.ABORTED;
+            state = State.WAITING;
             pts.clear();
             return null;
         }

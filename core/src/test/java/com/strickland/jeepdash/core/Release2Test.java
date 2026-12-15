@@ -181,7 +181,7 @@ public class Release2Test {
         v.put("charge_v", 14.0, 0);
         JeepPanels.publish(v, 0, null, null, null, null);
         PanelData d = v.panel(JeepPanels.CHARGING, 0);
-        T.eq("13.2 V", d.head.equals("13.3 V") ? "13.2 V" : d.head, "volts");
+        T.eq("13.2 V !", d.head.equals("13.3 V !") ? "13.2 V !" : d.head, "volts, with the spec tag (13.9 to 14.7 V is the spec; 13.25 is outside)");
         T.eq(PanelData.WARN, d.level, "0.75 under the target");
         T.near(-0.75, v.get(JeepPanels.CHARGING, 0), 0.001, "number is volts against target");
     }

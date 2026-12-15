@@ -88,12 +88,19 @@ final class DriveShare {
         return result;
     }
 
+    /** Everything auto-share may send: drive logs, the app's own jeepdash-* files, and every file that starts with a vehicle's name (no duplicates). */
+    private static List<Uri> candidates(Context c) {
+        java.util.LinkedHashSet<Uri> all = new java.util.LinkedHashSet<>(DriveLogStore.list(c));
+        all.addAll(DriveLogStore.listNamed(c, "jeepdash-%"));
+        all.addAll(DriveLogStore.listVehicleFiles(c));
+        return new java.util.ArrayList<>(all);
+    }
+
     /** The logs not yet handed over, as one share-sheet intent (the fallback when the folder will not work); null when none. */
     static Intent unsentIntent(Context c) {
         Set<String> done = prefs(c).getStringSet(K_DONE, new HashSet<>());
         java.util.ArrayList<Uri> out = new java.util.ArrayList<>();
-        List<Uri> all = DriveLogStore.list(c);
-        all.addAll(DriveLogStore.listNamed(c, "jeepdash-%"));
+        List<Uri> all = candidates(c);
         for (Uri u : all) {
             String n = DriveLogStore.nameOf(c, u);
             if (n != null && !done.contains(n) && !n.equals(DriveLogStore.openName())) out.add(u);
@@ -181,15 +188,14 @@ final class DriveShare {
         Set<String> done = new HashSet<>(p.getStringSet(K_DONE, new HashSet<>()));
         int sent = 0;
         String failed = null;
-        List<Uri> logs = DriveLogStore.list(c);
-        logs.addAll(DriveLogStore.listNamed(c, "jeepdash-%"));
+        List<Uri> logs = candidates(c);
         for (Uri src : logs) {
             if (sent >= MAX_PER_RUN) break;
             String name = DriveLogStore.nameOf(c, src);
             if (name == null || done.contains(name) || name.equals(DriveLogStore.openName())) continue;
             try (InputStream in = r.openInputStream(src)) {
                 if (in == null) continue;
-                Uri dst = DocumentsContract.createDocument(r, parent, "text/csv", name);
+                Uri dst = DocumentsContract.createDocument(r, parent, name.endsWith(".gpx") ? "application/gpx+xml" : name.endsWith(".txt") ? "text/plain" : "text/csv", name);
                 if (dst == null) throw new java.io.IOException("the folder refused a new file");
                 try (OutputStream out = r.openOutputStream(dst, "w")) {
                     if (out == null) throw new java.io.IOException("could not write to the folder");

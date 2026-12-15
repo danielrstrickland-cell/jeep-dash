@@ -99,7 +99,8 @@ public final class BrakeTest {
 
     public synchronized String status() {
         switch (state) {
-            case WAITING: return seenFast ? "Brake test armed: brake hard to a stop" : String.format(Locale.US, "Brake test armed: get over %.0f mph on a clear, straight road", MIN_MPH);
+            case WAITING: return (seenFast ? "Brake test armed: brake hard to a stop" : String.format(Locale.US, "Brake test armed: get over %.0f mph on a clear, straight road", MIN_MPH))
+                    + (why.isEmpty() ? "" : " (last try stopped: " + why + ")");
             case BRAKING: return "Brake test: keep braking to a stop";
             case ABORTED: return "Brake test stopped: " + why;
             default: return "";
@@ -157,7 +158,8 @@ public final class BrakeTest {
         return dt <= 0 ? 0 : (mphs.get(i) - mphs.get(j)) * MPH_TO_MPS / G / dt;
     }
 
-    private void abort(String reason) { state = State.ABORTED; why = reason; clear(); }
+    /** A try that fails (brake released, readings gone, too slow) goes back to waiting: the test stays armed and says why. */
+    private void abort(String reason) { state = State.WAITING; why = reason; clear(); }
 
     private Result finish() {
         int b = (int) brakeIdx, e = times.size() - 1;

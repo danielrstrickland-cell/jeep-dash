@@ -166,11 +166,12 @@ public final class JeepPanels {
             return;
         }
         PanelData d = new PanelData(PanelData.Kind.TEXT);
-        d.head = String.format(Locale.US, "%.1f V", batt);
+        String tag = Specs.tag("batt_v", v, now);
+        d.head = String.format(Locale.US, "%.1f V%s", batt, tag == null ? "" : " " + tag);
         switch (s) {
-            case OFF: d.head = String.format(Locale.US, "%.1f V", batt); d.line("engine off: battery only"); break;
+            case OFF: d.line("engine off: battery only"); break;
             case NO_TARGET: d.line("charging, no target read"); break;
-            case OK: d.level = PanelData.GOOD; d.line(String.format(Locale.US, "charging OK, target %.1f V", target)); break;
+            case OK: d.level = PanelData.GOOD; d.line(String.format(Locale.US, "charging OK, target %.1f V", target)); d.line("spec " + Specs.describe("batt_v") + " (service manual)"); break;
             case LOW: d.level = PanelData.WARN; d.line(String.format(Locale.US, "LOW: %.1f V under the target %.1f V", target - batt, target)); break;
             default: d.level = PanelData.BAD; d.line("HIGH: over " + ChargingCheck.OVER_V + " V"); break;
         }

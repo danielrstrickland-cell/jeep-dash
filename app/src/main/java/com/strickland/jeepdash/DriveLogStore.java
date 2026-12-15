@@ -11,7 +11,10 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 
+import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.DriveLogWriter;
+import com.strickland.jeepdash.core.LogNames;
+import com.strickland.jeepdash.core.Vehicle;
 
 import java.io.BufferedWriter;
 import java.io.IOException;
@@ -61,10 +64,10 @@ final class DriveLogStore {
         return null;
     }
 
-    /** Starts a new CSV named drive-YYYYMMDD-HHMM.csv (renamed to a readable name when the drive ends); null on Android 9 and older (no shared Downloads API). */
+    /** Starts a new CSV named "Jeep drive-YYYYMMDD-HHMM.csv" (vehicle first; renamed to a readable name when the drive ends); null on Android 9 and older (no shared Downloads API). */
     static DriveLogWriter open(Context c, List<String> ids) throws IOException {
         if (Build.VERSION.SDK_INT < 29) return null;
-        String name = "drive-" + new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date()) + ".csv";
+        String name = LogNames.named(Catalog.vehicle(), "drive-" + new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date()) + ".csv");
         ContentValues cv = new ContentValues();
         cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         cv.put(MediaStore.MediaColumns.MIME_TYPE, "text/comma-separated-values");
@@ -110,8 +113,8 @@ final class DriveLogStore {
         if (Build.VERSION.SDK_INT < 29) return out;
         String[] cols = {MediaStore.MediaColumns._ID};
         String where = MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? AND " + "(" + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? OR "
-                + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?)";
-        String[] args = {FOLDER + "%", "drive-%", "%, %.csv"};     // old names, and the readable ones (see LogNames)
+                + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? OR " + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?)";
+        String[] args = {FOLDER + "%", "drive-%", "%, %.csv", "% drive-%"};     // old names, the readable ones (see LogNames), and a drive still being written (vehicle first)
         try (Cursor cur = c.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cols, where, args,
                 MediaStore.MediaColumns.DATE_ADDED + " DESC")) {
             if (cur == null) return out;
@@ -135,6 +138,16 @@ final class DriveLogStore {
             while (cur.moveToNext())
                 out.add(Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, String.valueOf(cur.getLong(0))));
         } catch (RuntimeException ignored) { }
+        return out;
+    }
+
+    /**
+     * Every saved file that starts with a vehicle's name ("Jeep ...", "Cayenne ...", "Silverado ..."): drive logs, captures,
+     * engine tests, scans, probes, power runs, brake tests and trail files. What auto-share sends besides the drive logs.
+     */
+    static List<Uri> listVehicleFiles(Context c) {
+        List<Uri> out = new ArrayList<>();
+        for (Vehicle v : Vehicle.values()) out.addAll(listNamed(c, LogNames.tag(v) + "%"));
         return out;
     }
 

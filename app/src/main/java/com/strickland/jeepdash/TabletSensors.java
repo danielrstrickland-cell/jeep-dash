@@ -184,6 +184,7 @@ final class TabletSensors implements SensorEventListener, LocationListener {
 
     @Override
     public void onLocationChanged(Location l) {
+        if (running && link != null) link.tools().location(l, values);          // the trail log keeps every fix, speed or not
         if (!running || !l.hasSpeed()) return;
         feedDash();
         long now = LinkService.now();

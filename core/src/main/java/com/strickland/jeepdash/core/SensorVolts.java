@@ -42,7 +42,7 @@ public final class SensorVolts {
             String tag = Specs.tag(IDS[i], v, now);
             if ("!".equals(tag)) level = Math.max(level, PanelData.WARN);
             else if (tag != null && level == PanelData.PLAIN) level = PanelData.GOOD;
-            d.line(String.format(Locale.US, "%-22s %.2f V%s", NAMES[i], x, tag == null ? "" : "  " + tag));
+            d.line(String.format(Locale.US, "%s %.2f V%s", NAMES[i], x, tag == null ? "" : " " + tag));
         }
         if (n == 0) return null;
         d.head = n + (n == 1 ? " sensor" : " sensors");

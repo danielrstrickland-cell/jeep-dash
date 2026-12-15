@@ -405,7 +405,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             if (r != null) { maintNote = r; maintNoteAt = noticeAt; }
             if (maintNote != null && noticeAt - maintNoteAt > 60_000) maintNote = null;
         }
-        String line = !jeepLine.isEmpty() ? jeepLine : !tabletLine.isEmpty() ? tabletLine : maintNote != null ? maintNote : cay != null ? cay : n == null ? "" : n;
+        String toolLine = service == null || Catalog.vehicle() != Vehicle.JEEP ? "" : service.tools().status();     // power run / brake test armed
+        String line = !toolLine.isEmpty() ? toolLine : !jeepLine.isEmpty() ? jeepLine : !tabletLine.isEmpty() ? tabletLine : maintNote != null ? maintNote : cay != null ? cay : n == null ? "" : n;
         if (!line.equals(view.chrome.notice)) {
             view.chrome.notice = line;
             view.invalidate();
@@ -494,11 +495,20 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
      * The sensors run only while the dash is on screen and shows a value that needs them. Location is asked
      * for only when a GPS gauge is there, and only once.
      */
+    /** A power run, brake test or the trail log was armed or turned off: the sensors and the read list follow. */
+    private void toolsChanged() {
+        if (service == null) return;
+        service.refreshActive();
+        syncTabletSensors();
+        syncFeed();
+        refreshNotice();
+    }
+
     private void syncTabletSensors() {
         Layout l = view.layout();
         if (service == null || l == null) return;
         Set<String> ids = l.activeParamIds();
-        boolean any = false;
+        boolean any = service.tools().needsSensors();
         for (String id : ids) {
             Param p = Catalog.byId(id);
             // fuel and timing pulled are worked out by LinkService from the car's readings
@@ -511,7 +521,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             tablet.stop();
             return;
         }
-        boolean gps = Motion.needsGps(ids);
+        boolean gps = Motion.needsGps(ids) || service.tools().needsGps();
         if (gps && !asking && !askedLocation
                 && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             askedLocation = true;
@@ -745,7 +755,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     private void syncFeed() {
         Layout l = view.layout();
         boolean want = started && l != null && (holoOn && truckSpec() != null
-                || l.activeParamIds().contains("roll") || l.activeParamIds().contains("pitch"));
+                || l.activeParamIds().contains("roll") || l.activeParamIds().contains("pitch")
+                || (service != null && service.tools().trailOn()));       // the trail log records the dash's roll and pitch
         if (want && !feedOn) {
             feedOn = true;
             feed.start(this);
@@ -885,9 +896,20 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 .show();
     }
 
+    /** A finished power run, brake test or trail log: its result card, once, with a button to send the saved file. */
+    private void showToolCard() {
+        if (service == null) return;
+        final DriveTools.Card c = service.tools().takeCard();
+        if (c == null) return;
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(c.title).setMessage(c.text).setPositiveButton("OK", null);
+        if (c.file != null) b.setNeutralButton("Share", (d, w) -> DriveLogStore.share(this, c.file, c.title));
+        b.show();
+    }
+
     /** Once a second while the dash is up: the tablet's heat and battery, from the link service's watch. */
     private void everySecond() {
         ui.postDelayed(everySecond, 1000);
+        showToolCard();
         TabletHealth th = service == null ? null : service.tablet();
         if (th == null) return;
         TabletWatch w = th.watch;
@@ -1263,6 +1285,14 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         s.recordAll = service != null && service.recordAll();
         s.stallAvailable = service != null && service.stallWatchAvailable();
         s.stallOn = service != null && service.stallWatchOn();
+        if (service != null && s.vehicle == Vehicle.JEEP) {
+            DriveTools dt = service.tools();
+            s.powerLine = dt.powerArmed() ? "Power run: ARMED (tap for weight, or to disarm)"
+                    : String.format(java.util.Locale.US, "Power run (flat road, %.0f to %.0f mph; weight %,.0f lb; tap to set and arm)",
+                    dt.power.startMph(), dt.power.endMph(), dt.power.massLb());
+            s.brakeLine = dt.brakeArmed() ? "Brake test: ARMED (tap to disarm)" : "Brake test (30 mph to a stop, tablet accelerometer; tap to arm)";
+        }
+        s.trailOn = service != null && service.tools().trailOn();
         if (s.vehicle == Vehicle.JEEP) s.maintLine = MaintStore.get(this).oilLine();
         if (s.vehicle == Vehicle.PORSCHE && service != null) s.serviceLine = service.oilCountdown().label();
         if (s.fastAvailable) {
@@ -1388,6 +1418,21 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case DashMenu.LOGS: showLogs(); break;
             case DashMenu.NORMAL: NormalDialog.show(this, gaugeUnits(), this::refreshNotice); break;
             case DashMenu.SCAN: if (service != null) ScanDialog.show(this, service); break;
+            case DashMenu.FLASH_CHECK: if (service != null) FlashCheckDialog.show(this, service); break;
+            case DashMenu.POWER_RUN:
+                if (service != null) DriveToolsDialog.power(this, service.tools(), this::toolsChanged);
+                break;
+            case DashMenu.BRAKE_TEST:
+                if (service != null) DriveToolsDialog.brake(this, service.tools(), this::toolsChanged);
+                break;
+            case DashMenu.TRAIL:
+                if (service != null) {
+                    boolean on = !service.tools().trailOn();
+                    service.tools().setTrail(on);
+                    toolsChanged();
+                    Toast.makeText(this, on ? "Trail log recording: GPS track, altitude, grade, roll and pitch. Turn it off here to save the GPX." : "Trail log stopped", Toast.LENGTH_LONG).show();
+                }
+                break;
             case DashMenu.FULL_TEST: if (service != null) TruckTestDialog.show(this, service); break;
             case DashMenu.FIND_LINK: if (service != null) TruckLinkDialog.show(this, service); break;
             case DashMenu.SCAN_GM: if (service != null) GmScanDialog.show(this, service); break;

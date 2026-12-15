@@ -303,7 +303,7 @@ public class TuneLogActivity extends Activity implements ServiceConnection, Link
             return;
         }
         long wall = System.currentTimeMillis();
-        fileName = selected.fileName(wall, java.time.ZoneId.systemDefault());
+        fileName = selected.fileName(Catalog.vehicle(), wall, java.time.ZoneId.systemDefault());
         try {
             file = DriveLogStore.createCsv(this, fileName);
             if (file == null) {

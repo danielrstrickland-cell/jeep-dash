@@ -20,7 +20,7 @@ public final class DashMenu {
             SWITCH_LOOK = "switch_look", XP_SCHEME = "xp_scheme", XP_MODE = "xp_mode", JEEP_BACKLIGHT = "jeep_backlight",
             MUSIC_BUTTON = "music_button", VOLUME = "volume", VISUALIZER = "visualizer", SOUND = "sound", PLAYER = "player",
             FUEL = "fuel",
-            CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan", SCAN_GM = "scan_gm", FULL_TEST = "full_test", FIND_LINK = "find_link", TESTS = "tests",
+            CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan", SCAN_GM = "scan_gm", FULL_TEST = "full_test", FLASH_CHECK = "flash_check", POWER_RUN = "power_run", BRAKE_TEST = "brake_test", TRAIL = "trail", FIND_LINK = "find_link", TESTS = "tests",
             AUTO_START = "auto_start", DRIVE_REPORT = "drive_report", UPDATE = "update", LISTEN = "listen", PROBE = "probe", TUNE_LOG = "tune_log",
             TRUCK = "truck", ADD_TRUCK = "add_truck", QUALITY = "quality", FPS = "fps", PROFILE = "profile", GFX_TOGGLES = "gfx_toggles", GFX_SCALE = "gfx_scale", RES = "res", MODEL_DETAIL = "model_detail", EFFECTS = "effects", CALM = "calm",
             HEAT = "heat", CRASH = "crash";
@@ -45,6 +45,8 @@ public final class DashMenu {
         public boolean canEdit, snap;
         public String normalProgress;          // the learning alerts' progress line; null once learned
         public String scanProgress;            // a value scan under way; null when none
+        public String powerLine, brakeLine;    // the power run / brake test menu text (what is armed, the weight); null when not available
+        public boolean trailOn;                // the trail log is recording
         public boolean hasTruck;               // the Holo look's layout has its 3D truck view
         public String truckMotion = "realistic";   // how hard the truck leans (TruckSettings wording)
         public String modelDetail = "Auto";        // Auto (by Quality mode) or Lite (lighter truck file)
@@ -141,6 +143,10 @@ public final class DashMenu {
         if (s.linked && s.vehicle != Vehicle.SILVERADO)
             diag.add(new Entry(SCAN, s.scanProgress == null ? "Scan all values (engine idling warm, in Park)"
                     : "Scan all values: " + s.scanProgress));
+        if (s.linked && s.vehicle == Vehicle.JEEP) diag.add(new Entry(FLASH_CHECK, "Check computer matches backup (engine off, reads only)"));
+        if (s.vehicle == Vehicle.JEEP && s.powerLine != null) diag.add(new Entry(POWER_RUN, s.powerLine));
+        if (s.vehicle == Vehicle.JEEP && s.brakeLine != null) diag.add(new Entry(BRAKE_TEST, s.brakeLine));
+        diag.add(new Entry(TRAIL, "Trail log (GPS track, grade, roll and pitch, saved as GPX): " + onOff(s.trailOn)));
         if (s.linked && s.vehicle == Vehicle.JEEP) diag.add(new Entry(TESTS, "Engine tests (diagnosis only: injector off, purge, pump)"));
         if (s.vehicle == Vehicle.PORSCHE) diag.add(new Entry(DRIVE_REPORT, "Drive report (warm-up, boost, banks, trends)"));
         if (s.vehicle == Vehicle.JEEP) diag.add(new Entry(DRIVE_REPORT, "Drive report (warm-up, idle MAP and trim, volts, trends)"));

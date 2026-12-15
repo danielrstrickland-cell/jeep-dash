@@ -432,3 +432,11 @@ gave about 20 % "no usable answer" in step 4 and the failed mode 03 read (`TX ..
 `SilveradoProtocol.isExpectedReply` says whether a reply is the answer to a request (`48 6b 10 <mode+40|7f>`, or `6c f1 10 62|7f` for mode 22). When it is
 not, `SilveradoRunner`, `TruckTest` and `GmScan` log it and send the same request again, 3 tries in all. Such a frame is not an answer and not a miss:
 only no reply at all counts toward the 5-miss key-off.
+
+
+## Release 4 reads (docs/sci-decode-3.md)
+
+| purpose | inner request | reply | notes |
+|---|---|---|---|
+| governor pressure target / actual / error | `14 52` / `14 53` / `14 54` | `14 <id> <byte>` | raw counts (psi slope unknown); error is a signed byte; slow speed, one a second, only while a governor gauge is on screen; in `Protocols.EXTRA_READS` |
+| one byte of flash | `61 04 00 04 26 <bank> <hi> <lo> 01`, bank 0 to 3 | `hi hi lo lo value` (seen on the car), or `26 bank hi lo value`, or `bank hi lo value` | only for "Check computer matches backup", engine off; `Protocols.allowedFlashRead`, not part of `allowed()`; bank 0F (RAM) is not allowed |

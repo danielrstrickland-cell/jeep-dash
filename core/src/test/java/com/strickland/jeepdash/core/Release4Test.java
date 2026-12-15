@@ -427,12 +427,12 @@ public class Release4Test {
         for (int i = 0; i < 20; i++) p.sample(i * 100L, i * 100L, 18 + i * 0.5, 2500.0, null, null);
         T.eq(PowerRun.State.RUNNING, p.state(), "running");
         T.eq(null, p.sample(2100, 2100, 24.0, 2500.0, null, null), "lifted");
-        T.eq(PowerRun.State.ABORTED, p.state(), "stopped");
+        T.eq(PowerRun.State.WAITING, p.state(), "a failed try goes back to waiting, still armed");
         T.ok(p.status().contains("lifted"), p.status());
         p.arm();
         p.sample(0, 0, 25, null, null, null);
         p.sample(5000, 5000, 30, null, null, null);
-        T.eq(PowerRun.State.ABORTED, p.state(), "a gap in the speed readings abandons the run");
+        T.eq(PowerRun.State.WAITING, p.state(), "a gap in the speed readings abandons the try");
         PowerRun h = new PowerRun();
         h.arm();
         PowerRun.Result r = null;
@@ -499,7 +499,7 @@ public class Release4Test {
         long t = 2000;
         for (int i = 0; i < 10; i++, t += 100) { v -= 1.5; rel.sample(t, t, v, 0.5); }
         for (int i = 0; i < 10; i++, t += 100) { v += 1.0; rel.sample(t, t, v, 0.0); }
-        T.eq(BrakeTest.State.ABORTED, rel.state(), "released the brake");
+        T.eq(BrakeTest.State.WAITING, rel.state(), "released the brake: waiting again");
         T.ok(rel.status().contains("released"), rel.status());
     }
 
@@ -589,5 +589,32 @@ public class Release4Test {
         String[] ids = {GovPressure.PANEL, GovPressure.TARGET, GovPressure.ACTUAL, GovPressure.ERROR, SensorVolts.PANEL, PowerRun.LAST,
                 BrakeTest.LAST, TrailLog.GRADE, TrailLog.ALTITUDE, SensorVolts.TPS, SensorVolts.COOLANT, SensorVolts.IAT};
         for (String id : ids) T.ok(Catalog.jeep(id) != null, id + " is in the Jeep catalog (so + GAUGE offers it)");
+    }
+
+    // ---------- the menu ----------
+
+    static List<String> menuIds(DashMenu.State st) {
+        List<String> ids = new ArrayList<>();
+        for (DashMenu.Group g : DashMenu.build(st)) for (DashMenu.Entry e : g.entries) ids.add(e.id);
+        return ids;
+    }
+
+    public static void menuEntriesAreForTheRightVehicle() {
+        DashMenu.State j = new DashMenu.State();
+        j.linked = true;
+        j.powerLine = "Power run";
+        j.brakeLine = "Brake test";
+        List<String> jeep = menuIds(j);
+        for (String id : new String[]{DashMenu.FLASH_CHECK, DashMenu.POWER_RUN, DashMenu.BRAKE_TEST, DashMenu.TRAIL}) T.ok(jeep.contains(id), "Jeep has " + id);
+        DashMenu.State s = new DashMenu.State();
+        s.vehicle = Vehicle.SILVERADO;
+        s.linked = true;
+        s.powerLine = "x";
+        s.brakeLine = "x";
+        List<String> truck = menuIds(s);
+        T.ok(!truck.contains(DashMenu.FLASH_CHECK) && !truck.contains(DashMenu.POWER_RUN) && !truck.contains(DashMenu.BRAKE_TEST), "the Silverado has no Jeep tools");
+        T.ok(truck.contains(DashMenu.TRAIL), "the trail log works in any vehicle");
+        DashMenu.State off = new DashMenu.State();
+        T.ok(!menuIds(off).contains(DashMenu.FLASH_CHECK), "no backup check without the link");
     }
 }
