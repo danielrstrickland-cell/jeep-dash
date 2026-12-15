@@ -194,7 +194,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
     }
 
     private void refreshTiles() {
-        List<HomeTiles.Tile> all = HomeTiles.forVehicle(Catalog.vehicle(), HomeNav.mapClass() != null);
+        List<HomeTiles.Tile> all = HomeTiles.forVehicle(Catalog.vehicle(), false);
         tiles.set(HomeTiles.ordered(all, prefs.getString(ORDER_PREF, null)));
     }
 

@@ -12,8 +12,10 @@ public class HomeTest {
         List<String> j = ids(HomeTiles.forVehicle(Vehicle.JEEP, false));
         for (String id : new String[]{"dash", "visualizer", "sound", "center", "codes", "tests", "reports", "maint", "manual", "lab", "logs", "settings"})
             T.ok(j.contains(id), "jeep has " + id);
-        T.ok(!j.contains("map"), "no map tile without a map screen");
-        T.ok(ids(HomeTiles.forVehicle(Vehicle.JEEP, true)).contains("map"), "map tile once a map screen exists");
+        T.ok(j.contains("map"), "the Jeep has the Map tab, so a Map tile");
+        T.ok(!ids(HomeTiles.forVehicle(Vehicle.SILVERADO, false)).contains("map"), "no map tile where there is no map");
+        T.ok(ids(HomeTiles.forVehicle(Vehicle.SILVERADO, true)).contains("map"), "a separate map screen adds the tile");
+        T.eq(CenterTabs.Tab.MAP, HomeTiles.centerTab("map"), "map tile opens the Map tab");
         T.eq("Jeep Center", HomeTiles.forVehicle(Vehicle.JEEP, false).get(j.indexOf("center")).title, "center title");
     }
 

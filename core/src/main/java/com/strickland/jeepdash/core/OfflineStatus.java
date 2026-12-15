@@ -10,7 +10,8 @@ import java.util.List;
 public final class OfflineStatus {
     private OfflineStatus() { }
 
-    public enum State { DONE, PARTIAL, MISSING, UNAVAILABLE }
+    /** MANUAL: the owner chooses what to download (map areas), so "download everything" cannot do it. */
+    public enum State { DONE, PARTIAL, MISSING, UNAVAILABLE, MANUAL }
 
     public static final String MANUAL = "manual", DIAGRAMS = "diagrams", MILKDROP = "milkdrop", MAP = "map";
 
@@ -38,10 +39,14 @@ public final class OfflineStatus {
         return new Item(MILKDROP, "Visualizer preset pack", installed ? State.DONE : State.MISSING, installed ? "installed" : "50 starter presets only");
     }
 
-    /** The map and routing data: a hook until the Map screen exists (state UNAVAILABLE), then filled by its own API. */
-    public static Item map(boolean available, boolean downloaded) {
-        if (!available) return new Item(MAP, "Map and routing", State.UNAVAILABLE, "no map screen yet");
-        return new Item(MAP, "Map and routing", downloaded ? State.DONE : State.MISSING, downloaded ? "downloaded" : "not downloaded");
+    /**
+     * The map: areas are picked by the owner in the Jeep Center's Map tab (Download area), so without a bulk-download API
+     * ({@code api}) it is MANUAL and only reminded of; with one it is DONE or MISSING like the others. Not on this car: UNAVAILABLE.
+     */
+    public static Item map(boolean onThisCar, boolean api, boolean downloaded) {
+        if (!onThisCar) return new Item(MAP, "Offline map", State.UNAVAILABLE, "no map on this car");
+        if (!api) return new Item(MAP, "Offline map", State.MANUAL, "pick areas in the Map tab (Download area)");
+        return new Item(MAP, "Offline map", downloaded ? State.DONE : State.MISSING, downloaded ? "downloaded" : "not downloaded");
     }
 
     /** True when nothing that can be downloaded is still missing or partial. */
@@ -58,14 +63,16 @@ public final class OfflineStatus {
     public static String line(List<Item> items) {
         StringBuilder have = new StringBuilder(), need = new StringBuilder();
         for (Item i : items) {
-            if (i.state == State.UNAVAILABLE) continue;
+            if (i.state == State.UNAVAILABLE || i.state == State.MANUAL) continue;
             StringBuilder b = i.state == State.DONE ? have : need;
             if (b.length() > 0) b.append(", ");
             b.append(i.name);
             if (i.state != State.MISSING) b.append(" (").append(i.detail).append(')');
         }
-        if (need.length() == 0) return have.length() == 0 ? "Nothing to download." : "Offline ready: " + have + ".";
-        return (have.length() == 0 ? "" : "Downloaded: " + have + ". ") + "Still needed: " + need + ".";
+        String manual = "";
+        for (Item i : items) if (i.state == State.MANUAL) manual += " " + i.name + ": " + i.detail + ".";
+        if (need.length() == 0) return (have.length() == 0 ? "Nothing to download." : "Offline ready: " + have + ".") + manual;
+        return (have.length() == 0 ? "" : "Downloaded: " + have + ". ") + "Still needed: " + need + "." + manual;
     }
 
     /** The next step after {@code doneKey} (null starts from the top) among the keys still needed; null when finished. */

@@ -22,7 +22,10 @@ import java.util.List;
 final class OfflineAll {
     private OfflineAll() { }
 
-    /** The hook for the map thread: when the Map screen exists it can offer its offline map and routing download here. */
+    /**
+     * Hook for a bulk map download. Today the map's areas are picked by the owner in the Jeep Center's Map tab (Download area,
+     * MapPanel/OfflineAreas), so Home only points there; if a "download the usual areas" call is added it can plug in here.
+     */
     interface MapHook {
         boolean available();
         boolean downloaded(Context c);
@@ -30,7 +33,7 @@ final class OfflineAll {
         void download(Context c, java.util.function.Consumer<String> progress) throws Exception;
     }
 
-    /** Null until the Map thread plugs its API in (nothing on main yet). */
+    /** Null: the map has no bulk download today. */
     static volatile MapHook mapHook;
 
     private static volatile boolean running, cancel;
@@ -57,7 +60,8 @@ final class OfflineAll {
             out.add(OfflineStatus.diagrams(Math.max(0, have), total));
         }
         out.add(OfflineStatus.milkdrop(MilkDrop.packInstalled(c)));
-        out.add(OfflineStatus.map(m != null && m.available(), m != null && m.downloaded(c)));
+        boolean mapHere = com.strickland.jeepdash.core.CenterTabs.forVehicle(Catalog.vehicle()).contains(com.strickland.jeepdash.core.CenterTabs.Tab.MAP);
+        out.add(OfflineStatus.map(mapHere, m != null && m.available(), m != null && m.downloaded(c)));
         return out;
     }
 

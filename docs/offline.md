@@ -14,12 +14,12 @@ and what happens with no connection. Home and Jeep Center > System have **Downlo
 | Manual topic list | `ManualStore.fetchTopics` (one charm.li page, on tap) | the topic list for the Contents view | Tap fails with a message; the saved list is used. |
 | Manual PDFs | picked from the tablet's storage | nothing | Offline always. |
 | MilkDrop preset pack and textures | `MilkDrop.downloadPack` / `downloadPackBlocking` (codeload.github.com) | one-time download | 50 starter presets ship in the app and always work; the button says "Download failed" and can be pressed again. |
-| Map and routing | the GPS map thread (not on main when this was written) | offline map and routing data | Hook: `OfflineAll.mapHook` (`available`, `downloaded`, `download`). Home's Map tile appears when a `MapActivity` class exists. Until then it is listed as "no map screen yet" and skipped. |
+| Map tiles and style | Jeep Center > Map tab (`MapKit`, `MapSurface`, `OfflineAreas`; OpenFreeMap) | the map picture where no area is saved; saving an area (Download area, Wi-Fi checked) | Saved areas draw with no connection; outside them the map is blank but the position, trail and drives still draw. Areas are picked by the owner (lasso or rectangle), so "Download everything" does not run them: Home's status line points to the Map tab (`OfflineAll.mapHook` is there if a bulk call is added). |
 | Tablet GPS (speed check, sunset for Auto brightness) | `LocationManager` | nothing: satellites, no data | Works offline. |
 | Everything else | Bluetooth dongle, Kenwood stereo link, sound engine, visualizer, logs | nothing | Works offline. |
 
 ## "Download everything for offline"
-Runs, in order and only for what is still missing: manual text, manual diagrams (Jeep), the MilkDrop pack, the map hook. Progress shows
+Runs, in order and only for what is still missing: manual text, manual diagrams (Jeep), the MilkDrop pack, the map hook (none today). Progress shows
 on Home's status line and in Jeep Center > System. With no connection it waits and carries on when one is back; a failure stops with a
 message and the next press resumes (every step keeps what it got). The status line reads "Offline ready: ..." when nothing is missing.
 Mobile data: the manual service keeps its Wi-Fi-only rule; the MilkDrop pack (tens of MB) uses whatever connection is up.

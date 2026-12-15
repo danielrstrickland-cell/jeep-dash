@@ -72,15 +72,6 @@ final class HomeNav {
 
     // ---------------- going places ----------------
 
-    /** The Map thread's screen, when it is in the app (looked up by name so Home builds either way). */
-    static Class<?> mapClass() {
-        try {
-            return Class.forName("com.strickland.jeepdash.MapActivity");
-        } catch (ClassNotFoundException | LinkageError e) {
-            return null;
-        }
-    }
-
     static void open(Activity a, String id) {
         Intent i;
         switch (id) {
@@ -88,12 +79,6 @@ final class HomeNav {
                 i = new Intent(a, !bootShown && Catalog.vehicle() != Vehicle.SILVERADO ? SplashActivity.class : DashActivity.class);
                 if (i.getComponent().getClassName().endsWith("DashActivity")) i.putExtra("sweep", true);
                 break;
-            case HomeTiles.MAP: {
-                Class<?> m = mapClass();
-                if (m == null) return;
-                i = new Intent(a, m);
-                break;
-            }
             case HomeTiles.VISUALIZER: i = new Intent(a, VisualizerActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); break;
             case HomeTiles.SOUND: i = new Intent(a, SoundActivity.class); break;
             case HomeTiles.TESTS: i = new Intent(a, EngineTestsActivity.class); break;

@@ -26,7 +26,7 @@ public final class HomeTiles {
 
     private static final Tile[] ALL = {
             new Tile(DASH, "Dash", "gauges & looks", 0),
-            new Tile(MAP, "Map", "offline GPS", 1),
+            new Tile(MAP, "Map", "offline maps & GPS", 1),
             new Tile(VISUALIZER, "Visualizer", "music & light show", 2),
             new Tile(SOUND, "Sound", "EQ, DSP & stereo", 2),
             new Tile(CENTER, "Center", "live data & system", 3),
@@ -51,7 +51,7 @@ public final class HomeTiles {
     /**
      * The tiles this car has, in the default order. Tiles that open a Jeep Center tab are there when the car has that tab;
      * the Sound hub is not the Silverado's; Engine tools are the Jeep's; Reports are the Jeep's and the Cayenne's.
-     * The Map tile is there only when the app has a map screen ({@code mapAvailable}).
+     * The Map tile is there when the car has the Jeep Center's Map tab (the Jeep), or when a separate map screen is passed in ({@code mapAvailable}).
      */
     public static List<Tile> forVehicle(Vehicle v, boolean mapAvailable) {
         List<CenterTabs.Tab> tabs = CenterTabs.forVehicle(v);
@@ -59,7 +59,7 @@ public final class HomeTiles {
         for (Tile t : ALL) {
             boolean keep;
             switch (t.id) {
-                case MAP: keep = mapAvailable; break;
+                case MAP: keep = mapAvailable || tabs.contains(CenterTabs.Tab.MAP); break;
                 case SOUND: keep = v != Vehicle.SILVERADO; break;
                 case TESTS: keep = v == Vehicle.JEEP; break;
                 case REPORTS: keep = v != Vehicle.SILVERADO; break;
@@ -121,6 +121,7 @@ public final class HomeTiles {
             case CODES: return CenterTabs.Tab.CODES;
             case LAB: return CenterTabs.Tab.LAB;
             case LOGS: return CenterTabs.Tab.LOGS;
+            case MAP: return CenterTabs.Tab.MAP;
             default: return null;
         }
     }
