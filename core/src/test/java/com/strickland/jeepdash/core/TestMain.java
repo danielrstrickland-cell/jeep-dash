@@ -118,6 +118,7 @@ public final class TestMain {
             MapDlTest.class,
             ButlerTest.class,
             SettingsTest.class,
+            HomeGlassTest.class,
     };
 
     public static void main(String[] args) {

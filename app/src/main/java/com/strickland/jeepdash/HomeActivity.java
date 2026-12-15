@@ -1,78 +1,98 @@
 package com.strickland.jeepdash;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Outline;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import com.strickland.jeepdash.HomeGlassUi.Glass;
+import com.strickland.jeepdash.HomeGlassUi.Ink;
 import com.strickland.jeepdash.core.Catalog;
-import com.strickland.jeepdash.core.HoloFace;
-import com.strickland.jeepdash.core.HomePalette;
+import com.strickland.jeepdash.core.DrivePositions;
+import com.strickland.jeepdash.core.HomeGlass;
+import com.strickland.jeepdash.core.HomeLayout;
 import com.strickland.jeepdash.core.HomeStrip;
 import com.strickland.jeepdash.core.HomeTiles;
-import com.strickland.jeepdash.core.NowPlaying;
+import com.strickland.jeepdash.core.LiveValues;
+import com.strickland.jeepdash.core.MapLimits;
+import com.strickland.jeepdash.core.MapStyle;
+import com.strickland.jeepdash.core.Param;
+import com.strickland.jeepdash.core.TripMeter;
 import com.strickland.jeepdash.core.Vehicle;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
+import java.util.Set;
 
 /**
- * "Daniel's Dongle Play": the app's front door and its launcher screen. A title and clock, a live strip (speed, rpm, coolant,
- * volts, long trim, link, alerts) fed by the link service, one big tile for every screen the app opens into (long-press a tile
- * to move it; the order is kept), a now-playing line when music is playing, and the offline download status. The colours follow
- * the dash's current look (HomePalette); the layout is the same clean grid in all of them. Tiles and rules: core/HomeTiles.
+ * "Daniel's Dongle Play": the app's front door and launcher screen. A plain background with glass widgets in three
+ * columns (engine computer, map, now playing, trip, apps by default), each with its own colour glowing inside the glass
+ * that shifts slowly between blue, galaxy purple and deep green (core HomeGlass), a floating toolbar of quick actions,
+ * Day and Night inks, and an edit mode to add, remove, move and colour widgets (core HomeLayout).
+ * Light on the tablet's GPU: values update once a second and only where text changed; colours ease twice a second.
  */
 public class HomeActivity extends Activity implements ServiceConnection {
-    private static final String ORDER_PREF = "home_order";
+    private static final String ORDER_PREF = "home_order", LAYOUT_PREF = "home_layout", MODE_PREF = "home_glass_mode", DAY_PREF = "home_day";
+    static final String DAY_AUTO = "auto", DAY_ON = "day", DAY_OFF = "night";
+    private static final long COLOR_MS = 500;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private LinkService service;
-    private boolean bound;
+    private boolean bound, editing, started;
     private MusicSession music;
-    private HomePalette pal;
     private float dp;
-
-    private TextView clock, offlineBtn, offlineLine, hint, nowTitle, nowSub;
-    private LinearLayout strip, nowBar;
-    private TileView tiles;
-    private int manualPages = -1;
-    private String offlineText = "";
-    private final Map<String, String> hints = new HashMap<>();
+    private Ink ink;
+    private HomeLayout layout;
+    private final HomeGlass glass = new HomeGlass();
+    private final NightSensor night = new NightSensor(this::onNightChanged);
+    private final List<Card> cards = new ArrayList<>();
+    private Card engineCard;
+    private MapCard mapCard;
+    private WireGrid grid;
+    private TextView clock, linkText, offlinePill;
+    private View linkDot;
+    private LinearLayout toolbar;
+    private int tickCount;
+    private String offlineText;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences(DashApp.PREFS, MODE_PRIVATE);
         dp = getResources().getDisplayMetrics().density;
-        music = new MusicSession(this, this::onMusic);
+        music = new MusicSession(this, this::refreshMusic);
+        layout = HomeLayout.parse(prefs.getString(LAYOUT_PREF, null));
         build();
         if (b == null && Intent.ACTION_MAIN.equals(getIntent().getAction())) {
             String again = HomeNav.resumeTarget(this);
@@ -80,122 +100,914 @@ public class HomeActivity extends Activity implements ServiceConnection {
         }
     }
 
-    private String look() {
-        String[] looks = HoloFace.looks(Catalog.vehicle());
-        return prefs.getString(Catalog.vehicle().key("look"), looks[0]);
+    private int px(float v) { return Math.round(v * dp); }
+
+    private boolean jeep() { return Catalog.vehicle() == Vehicle.JEEP; }
+
+    // ---------------- day and night ----------------
+
+    private boolean dayNow() {
+        String m = prefs.getString(DAY_PREF, DAY_AUTO);
+        if (DAY_ON.equals(m)) return true;
+        if (DAY_OFF.equals(m)) return false;
+        Boolean dark = night.dark();
+        if (dark != null) return !dark;
+        int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        return h >= 7 && h < 19;
     }
 
-    private int px(float v) { return Math.round(v * dp); }
+    private void onNightChanged() {
+        if (ink != null && ink.day != dayNow()) build();
+    }
 
     // ---------------- the screen ----------------
 
     private void build() {
-        pal = HomePalette.forLook(look());
-        Typeface face = pal.mono ? Typeface.MONOSPACE : Typeface.DEFAULT;
-        getWindow().setStatusBarColor(pal.bg);
-        getWindow().setNavigationBarColor(pal.bg2);
+        if (mapCard != null) { mapCard.destroy(); mapCard = null; }
+        cards.clear();
+        engineCard = null;
+        ink = new Ink(dayNow());
+        getWindow().setStatusBarColor(ink.bg);
+        getWindow().setNavigationBarColor(ink.bg);
+        if (android.os.Build.VERSION.SDK_INT >= 23)
+            getWindow().getDecorView().setSystemUiVisibility(ink.day ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{pal.bg, pal.bg2});
-        root.setBackground(bg);
-        root.setPadding(px(20), px(10), px(20), px(8));
+        root.setBackgroundColor(ink.bg);
+        root.setPadding(px(20), px(14), px(20), px(14));
         Ui.fitSystemBars(root);
 
-        // title row: Daniel's Dongle Play, the clock, and the offline download button
+        root.addView(topBar(), new LinearLayout.LayoutParams(-1, -2));
+
+        grid = new WireGrid(this);
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        gp.topMargin = px(14);
+        gp.bottomMargin = px(14);
+        root.addView(grid, gp);
+        float[] colWeight = {0.86f, 1.25f, 1.2f};
+        for (int i = 0; i < 3; i++) {
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, colWeight[i]);
+            if (i > 0) cp.leftMargin = px(i == 1 ? 34 : 16);
+            grid.addView(col, cp);
+            boolean weighted = false;
+            for (HomeLayout.Widget w : layout.cols.get(i)) {
+                if (HomeLayout.MAP.equals(w.kind) && !jeep()) continue;        // the offline map is the Jeep's
+                Card c = card(w);
+                cards.add(c);
+                float wt = weight(w.kind);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, wt > 0 ? 0 : -2, wt);
+                if (col.getChildCount() > 0) lp.topMargin = px(16);
+                col.addView(c.view, lp);
+                weighted |= wt > 0;
+            }
+            if (!weighted) col.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
+        }
+
+        toolbar = new LinearLayout(this);
+        toolbar.setOrientation(LinearLayout.HORIZONTAL);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.setPadding(px(6), px(6), px(6), px(6));
+        Glass tg = new Glass(this, ink, 20);
+        toolbar.setBackground(tg);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
+        tp.gravity = Gravity.CENTER_HORIZONTAL;
+        root.addView(toolbar, tp);
+        fillToolbar();
+
+        setContentView(root);
+        lastValues = null;
+        colorTick();
+        refresh();
+        if (started && mapCard != null) mapCard.start();
+    }
+
+    private static float weight(String kind) {
+        switch (kind) {
+            case HomeLayout.ENGINE: case HomeLayout.MUSIC: case HomeLayout.APPS: return 1f;
+            case HomeLayout.MAP: return 1.3f;
+            case HomeLayout.GRAPH: return 0.7f;
+            case HomeLayout.HEALTH: return 0.85f;
+            default: return 0f;
+        }
+    }
+
+    private View topBar() {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = new TextView(this);
-        title.setText("Daniel's Dongle Play");
-        title.setTextColor(pal.text);
-        title.setTextSize(26);
-        title.setTypeface(face, Typeface.BOLD);
-        title.setLetterSpacing(0.06f);
-        title.setSingleLine();
-        head.addView(title);
-        clock = new TextView(this);
-        clock.setTextColor(pal.dim);
-        clock.setTextSize(15);
-        clock.setTypeface(face);
-        clock.setPadding(px(10), px(6), 0, 0);
-        head.addView(clock);
+        head.addView(pill(HomeGlassUi.text(this, "Daniel's Dongle Play", 15, ink.text, HomeGlassUi.MED)));
+        clock = HomeGlassUi.text(this, "", 15, ink.dim, HomeGlassUi.REG);
+        View cp = pill(clock);
+        ((LinearLayout.LayoutParams) cp.getLayoutParams()).leftMargin = px(8);
+        head.addView(cp);
         head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        offlineBtn = new TextView(this);
-        offlineBtn.setTextColor(pal.text);
-        offlineBtn.setTextSize(13);
-        offlineBtn.setTypeface(face);
-        offlineBtn.setPadding(px(14), px(8), px(14), px(8));
-        offlineBtn.setBackground(Ui.shape(this, pal.panel, 10, pal.edge));
-        offlineBtn.setOnClickListener(v -> offlineTapped());
-        head.addView(offlineBtn);
-        root.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
-        strip = new LinearLayout(this);
-        strip.setOrientation(LinearLayout.HORIZONTAL);
-        strip.setGravity(Gravity.CENTER_VERTICAL);
-        strip.setPadding(px(18), px(10), px(18), px(10));
-        strip.setBackground(Ui.shape(this, pal.panel, 14, pal.edge));
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-        sp.topMargin = px(8);
-        sp.bottomMargin = px(8);
-        root.addView(strip, sp);
+        offlinePill = HomeGlassUi.text(this, "", 13, ink.dim, HomeGlassUi.REG);
+        View op = pill(offlinePill);
+        op.setOnClickListener(v -> offlineTapped());
+        head.addView(op);
 
-        tiles = new TileView(this);
-        root.addView(tiles, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout link = new LinearLayout(this);
+        link.setOrientation(LinearLayout.HORIZONTAL);
+        link.setGravity(Gravity.CENTER_VERTICAL);
+        linkDot = HomeGlassUi.dot(this, ink.faint, 8);
+        link.addView(linkDot);
+        linkText = HomeGlassUi.text(this, "", 15, ink.text, HomeGlassUi.REG);
+        linkText.setPadding(px(8), 0, 0, 0);
+        link.addView(linkText);
+        View lp = pill(link);
+        ((LinearLayout.LayoutParams) lp.getLayoutParams()).leftMargin = px(8);
+        lp.setOnClickListener(v -> HomeNav.open(this, HomeTiles.CENTER));
+        head.addView(lp);
 
-        offlineLine = new TextView(this);
-        offlineLine.setTextColor(pal.dim);
-        offlineLine.setTextSize(12);
-        offlineLine.setTypeface(face);
-        offlineLine.setPadding(px(4), px(2), px(4), px(4));
-        root.addView(offlineLine, new LinearLayout.LayoutParams(-1, -2));
-
-        nowBar = new LinearLayout(this);
-        nowBar.setOrientation(LinearLayout.HORIZONTAL);
-        nowBar.setGravity(Gravity.CENTER_VERTICAL);
-        nowBar.setPadding(px(12), px(8), px(12), px(8));
-        nowBar.setBackground(Ui.shape(this, pal.panel, 12, pal.edge));
-        View art = new View(this);
-        GradientDrawable ag = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{pal.tintOf(2), pal.accent});
-        ag.setCornerRadius(px(8));
-        art.setBackground(ag);
-        nowBar.addView(art, new LinearLayout.LayoutParams(px(40), px(40)));
-        LinearLayout words = new LinearLayout(this);
-        words.setOrientation(LinearLayout.VERTICAL);
-        words.setPadding(px(12), 0, 0, 0);
-        nowTitle = new TextView(this);
-        nowTitle.setTextColor(pal.text);
-        nowTitle.setTextSize(15);
-        nowTitle.setTypeface(face);
-        nowTitle.setSingleLine();
-        nowSub = new TextView(this);
-        nowSub.setTextColor(pal.dim);
-        nowSub.setTextSize(12);
-        nowSub.setTypeface(face);
-        nowSub.setSingleLine();
-        words.addView(nowTitle);
-        words.addView(nowSub);
-        nowBar.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
-        hint = new TextView(this);
-        hint.setTextColor(pal.dim);
-        hint.setTextSize(12);
-        hint.setTypeface(face);
-        hint.setText("Long-press a tile to move it");
-        nowBar.addView(hint);
-        nowBar.setOnClickListener(v -> music.windowTap());
-        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
-        np.topMargin = px(4);
-        root.addView(nowBar, np);
-        nowBar.setVisibility(View.GONE);
-
-        setContentView(root);
-        refreshTiles();
+        IconButton set = new IconButton(this, HomeTiles.SETTINGS, ink.dim);
+        set.setBackground(new Glass(this, ink, 14));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(px(44), px(44));
+        sp.leftMargin = px(8);
+        set.setOnClickListener(v -> HomeNav.open(this, HomeTiles.SETTINGS));
+        head.addView(set, sp);
+        return head;
     }
 
-    private void refreshTiles() {
-        List<HomeTiles.Tile> all = HomeTiles.forVehicle(Catalog.vehicle(), false);
-        tiles.set(HomeTiles.ordered(all, prefs.getString(ORDER_PREF, null)));
+    private View pill(View inner) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(new Glass(this, ink, 14));
+        f.setPadding(px(16), px(11), px(16), px(11));
+        f.addView(inner, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        f.setLayoutParams(new LinearLayout.LayoutParams(-2, px(44)));
+        return f;
+    }
+
+    // ---------------- the toolbar ----------------
+
+    private void fillToolbar() {
+        toolbar.removeAllViews();
+        if (editing) {
+            toolbar.addView(tool(Tool.PLUS, "Add widget", true, v -> addWidget()));
+            toolbar.addView(toolSep());
+            toolbar.addView(tool(Tool.PALETTE, "Color mode", false, v -> chooseMode()));
+            toolbar.addView(tool(Tool.RESET, "Reset layout", false, v -> resetLayout()));
+            toolbar.addView(toolSep());
+            toolbar.addView(tool(Tool.CHECK, "Done", true, v -> setEditing(false)));
+            return;
+        }
+        boolean rec = service != null && service.recordAll();
+        toolbar.addView(tool(Tool.RECORD, rec ? "Recording all" : "Record all", rec, v -> {
+            if (service == null) return;
+            service.setRecordAll(!service.recordAll());
+            fillToolbar();
+        }));
+        toolbar.addView(tool(Tool.FLAG, "Mark", false, v -> {
+            if (service == null) { Toast.makeText(this, "Not connected", Toast.LENGTH_SHORT).show(); return; }
+            boolean ok = service.mark();
+            Toast.makeText(this, ok ? "Marked: 30 s before and after are saved" : "Not marked: no live data yet", Toast.LENGTH_SHORT).show();
+        }));
+        toolbar.addView(tool(Tool.CODES, "Codes", false, v -> {
+            if (service != null) CodesDialog.show(this, service);
+            else HomeNav.open(this, HomeTiles.CODES);
+        }));
+        toolbar.addView(toolSep());
+        String m = prefs.getString(DAY_PREF, DAY_AUTO);
+        String dayLabel = DAY_ON.equals(m) ? "Day" : DAY_OFF.equals(m) ? "Night" : "Auto light";
+        toolbar.addView(tool(ink.day ? Tool.SUN : Tool.MOON, dayLabel, false, v -> {
+            String cur = prefs.getString(DAY_PREF, DAY_AUTO);
+            String next = DAY_AUTO.equals(cur) ? (ink.day ? DAY_OFF : DAY_ON) : DAY_ON.equals(cur) ? DAY_OFF : DAY_AUTO;
+            prefs.edit().putString(DAY_PREF, next).apply();
+            if (ink.day != dayNow()) build(); else fillToolbar();
+        }));
+        toolbar.addView(tool(Tool.PALETTE, "Colors", false, v -> chooseMode()));
+        toolbar.addView(tool(Tool.EDIT, "Edit", false, v -> setEditing(true)));
+    }
+
+    private View toolSep() {
+        View s = new View(this);
+        s.setBackgroundColor(ink.day ? 0x1A000000 : 0x1FFFFFFF);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, px(1)), px(26));
+        lp.leftMargin = px(6);
+        lp.rightMargin = px(6);
+        s.setLayoutParams(lp);
+        return s;
+    }
+
+    private View tool(int icon, String label, boolean on, View.OnClickListener l) {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.HORIZONTAL);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setPadding(px(16), px(12), px(18), px(12));
+        int fg = on ? ink.accentText : ink.text;
+        if (on) b.setBackground(HomeGlassUi.fill(this, ink.day ? 0xFF4B5BFF : 0xF0EEEEF6, 13));
+        Tool t = new Tool(this, icon, fg);
+        b.addView(t, new LinearLayout.LayoutParams(px(20), px(20)));
+        TextView tx = HomeGlassUi.text(this, label, 16, fg, on ? HomeGlassUi.MED : HomeGlassUi.REG);
+        tx.setPadding(px(9), 0, 0, 0);
+        b.addView(tx);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    // ---------------- cards ----------------
+
+    /** One widget on screen: its glass, its view and how it updates. */
+    private final class Card {
+        final HomeLayout.Widget w;
+        final FrameLayout view;
+        final Glass glass;
+        final LinearLayout body;
+        final TextView right;
+        Runnable update = () -> { };
+        boolean glassSpotSet;
+        View editBar;
+
+        Card(HomeLayout.Widget w) {
+            this.w = w;
+            view = new FrameLayout(HomeActivity.this);
+            glass = new Glass(HomeActivity.this, ink, 26);
+            view.setBackground(glass);
+            view.setPadding(px(14), px(12), px(14), px(14));
+            LinearLayout inner = new LinearLayout(HomeActivity.this);
+            inner.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout head = new LinearLayout(HomeActivity.this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(px(4), px(2), px(4), px(10));
+            head.addView(HomeGlassUi.dot(HomeActivity.this, ink.text, 7));
+            TextView t = HomeGlassUi.text(HomeActivity.this, title(w), 16, ink.text, HomeGlassUi.REG);
+            t.setPadding(px(9), 0, 0, 0);
+            head.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+            right = HomeGlassUi.text(HomeActivity.this, "", 13, ink.dim, HomeGlassUi.REG);
+            head.addView(right);
+            inner.addView(head);
+            body = new LinearLayout(HomeActivity.this);
+            body.setOrientation(LinearLayout.VERTICAL);
+            inner.addView(body, new LinearLayout.LayoutParams(-1, weight(w.kind) > 0 ? 0 : -2, 1f));
+            view.addView(inner, new FrameLayout.LayoutParams(-1, -1));
+            view.setOnLongClickListener(v -> { setEditing(!editing); return true; });
+            view.setOnClickListener(v -> {
+                if (editing) colorWidget(this);
+                else open(w);
+            });
+            if (editing) addEditBar();
+        }
+
+        void addEditBar() {
+            LinearLayout bar = new LinearLayout(HomeActivity.this);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setPadding(px(4), px(4), px(4), px(4));
+            bar.setBackground(HomeGlassUi.fill(HomeActivity.this, ink.day ? 0xF2FFFFFF : 0xF0202028, 16));
+            bar.setElevation(px(4));
+            bar.addView(editBtn(Tool.UP, v -> moveWidget(w, -1)));
+            bar.addView(editBtn(Tool.DOWN, v -> moveWidget(w, 1)));
+            bar.addView(editBtn(Tool.PALETTE, v -> colorWidget(this)));
+            if (!HomeLayout.APPS.equals(w.kind)) bar.addView(editBtn(Tool.MINUS, v -> removeWidget(w)));
+            view.addView(bar, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
+            editBar = bar;
+            glass.selected = true;
+        }
+
+        View editBtn(int icon, View.OnClickListener l) {
+            Tool t = new Tool(HomeActivity.this, icon, ink.text);
+            t.setPadding(px(9), px(9), px(9), px(9));
+            t.setOnClickListener(l);
+            t.setLayoutParams(new LinearLayout.LayoutParams(px(40), px(40)));
+            return t;
+        }
+    }
+
+    private String title(HomeLayout.Widget w) {
+        if (HomeLayout.VALUE.equals(w.kind)) {
+            Param p = Catalog.byId(w.param);
+            return p == null ? w.param : p.name;
+        }
+        if (HomeLayout.ENGINE.equals(w.kind)) return Catalog.vehicle() == Vehicle.JEEP ? "Engine computer" : "Engine";
+        return HomeLayout.title(w.kind);
+    }
+
+    private void open(HomeLayout.Widget w) {
+        switch (w.kind) {
+            case HomeLayout.MAP: HomeNav.open(this, HomeTiles.MAP); break;
+            case HomeLayout.MUSIC: music.windowTap(); break;
+            case HomeLayout.TRIP: if (jeep() || Catalog.porsche()) HomeNav.open(this, HomeTiles.REPORTS); break;
+            case HomeLayout.HEALTH: HomeNav.open(this, HomeTiles.CODES); break;
+            case HomeLayout.APPS: break;
+            case HomeLayout.VALUE: HomeNav.open(this, HomeTiles.DASH); break;
+            default: HomeNav.open(this, HomeTiles.CENTER);
+        }
+    }
+
+    private Card card(HomeLayout.Widget w) {
+        Card c = new Card(w);
+        switch (w.kind) {
+            case HomeLayout.ENGINE: buildEngine(c); engineCard = c; break;
+            case HomeLayout.MAP: buildMap(c); break;
+            case HomeLayout.MUSIC: buildMusic(c); break;
+            case HomeLayout.TRIP: buildTrip(c); break;
+            case HomeLayout.APPS: buildApps(c); break;
+            case HomeLayout.HEALTH: buildHealth(c); break;
+            case HomeLayout.GRAPH: buildGraph(c, c.body, true); break;
+            default: buildValue(c);
+        }
+        return c;
+    }
+
+    // ---- shared pieces ----
+
+    private LinearLayout panel(LinearLayout parent, float weight) {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL);
+        p.setBackground(HomeGlassUi.panel(this, ink, 16));
+        p.setPadding(px(14), px(8), px(14), px(8));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, weight > 0 ? 0 : -2, weight);
+        if (parent.getChildCount() > 0) lp.topMargin = px(10);
+        parent.addView(p, lp);
+        return p;
+    }
+
+    /** A labelled row with a dot and a value chip; returns {value, unit, dot holder}. */
+    private TextView[] row(LinearLayout parent, int dotColor, String label, String unit, float textSp) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, px(5), 0, px(5));
+        r.addView(HomeGlassUi.dot(this, dotColor, 7));
+        TextView l = HomeGlassUi.text(this, label, textSp, ink.dim, HomeGlassUi.REG);
+        l.setPadding(px(10), 0, px(8), 0);
+        r.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout chip = new LinearLayout(this);
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.BOTTOM | Gravity.END);
+        chip.setBackground(HomeGlassUi.fill(this, ink.chip, 10));
+        chip.setPadding(px(12), px(6), px(12), px(6));
+        chip.setMinimumWidth(px(104));
+        TextView v = HomeGlassUi.text(this, "--", textSp + 3, ink.text, HomeGlassUi.REG);
+        TextView u = HomeGlassUi.text(this, unit, 12, ink.faint, HomeGlassUi.REG);
+        u.setPadding(px(4), 0, 0, px(1));
+        chip.addView(v);
+        chip.addView(u);
+        r.addView(chip);
+        parent.addView(r);
+        return new TextView[]{v, u, l};
+    }
+
+    private static void set(TextView v, CharSequence s) {
+        if (v != null && !s.toString().contentEquals(v.getText())) v.setText(s);
+    }
+
+    private static void color(TextView v, int c) { if (v != null && v.getCurrentTextColor() != c) v.setTextColor(c); }
+
+    // ---- Engine computer ----
+
+    private void buildEngine(Card c) {
+        LinearLayout big = panel(c.body, 0);
+        big.addView(HomeGlassUi.text(this, "Speed", 13, ink.dim, HomeGlassUi.REG));
+        LinearLayout sp = new LinearLayout(this);
+        sp.setOrientation(LinearLayout.HORIZONTAL);
+        sp.setGravity(Gravity.BOTTOM);
+        TextView speed = HomeGlassUi.text(this, "--", 76, ink.text, HomeGlassUi.THIN);
+        TextView unit = HomeGlassUi.text(this, "mph", 18, ink.faint, HomeGlassUi.REG);
+        unit.setPadding(px(8), 0, 0, px(12));
+        sp.addView(speed);
+        sp.addView(unit);
+        big.addView(sp);
+
+        LinearLayout rows = panel(c.body, 0);
+        TextView[] rpm = row(rows, ink.info, "Engine", "rpm", 17);
+        TextView[] cool = row(rows, ink.good, "Coolant", "°F", 17);
+        TextView[] batt = row(rows, ink.good, "Battery", "V", 17);
+        TextView[] trim = row(rows, ink.warn, "Long trim", "%", 17);
+
+        LinearLayout g = panel(c.body, 1f);
+        Runnable graph = buildGraph(c, g, false);
+
+        LinearLayout alerts = panel(c.body, 0);
+        LinearLayout codeRow = new LinearLayout(this);
+        codeRow.setOrientation(LinearLayout.HORIZONTAL);
+        codeRow.setGravity(Gravity.CENTER_VERTICAL);
+        codeRow.setPadding(0, px(5), 0, px(5));
+        codeRow.addView(HomeGlassUi.dot(this, ink.bad, 7));
+        TextView cl = HomeGlassUi.text(this, "Trouble codes", 16, ink.dim, HomeGlassUi.REG);
+        cl.setPadding(px(10), 0, 0, 0);
+        codeRow.addView(cl, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView codes = HomeGlassUi.text(this, "--", 15, ink.text, HomeGlassUi.MED);
+        codes.setPadding(px(12), px(5), px(12), px(5));
+        codes.setOnClickListener(v -> { if (service != null) CodesDialog.show(this, service); else HomeNav.open(this, HomeTiles.CODES); });
+        codeRow.addView(codes);
+        alerts.addView(codeRow);
+        TextView[] oil = jeep() ? row(alerts, ink.faint, "Oil change", "mi", 16) : null;
+
+        c.update = () -> {
+            set(c.right, service != null && service.status() == LinkService.Status.LIVE ? "live" : "");
+            color(c.right, ink.good);
+            Double mph = val("speed"), r = val("rpm"), t = val("coolant"), v = val("batt_v", "dongle_v"), lt = val("ltft", "ltft_b1");
+            set(speed, mph == null ? "--" : String.valueOf(Math.round(mph)));
+            set(rpm[0], r == null ? "--" : String.valueOf(Math.round(r)));
+            set(cool[0], t == null ? "--" : String.valueOf(Math.round(t)));
+            color(cool[0], t != null && t >= HomeStrip.OVERHEAT_F ? ink.bad : ink.text);
+            set(batt[0], v == null ? "--" : String.format(Locale.US, "%.1f", v));
+            color(batt[0], v != null && v < 11.8 ? ink.bad : ink.text);
+            set(trim[0], lt == null ? "--" : (lt > 0 ? "+" : lt < 0 ? "−" : "") + Math.abs(Math.round(lt)));
+            color(trim[0], lt != null && Math.abs(lt) >= 10 ? ink.warn : ink.text);
+            Integer n = codeCount();
+            boolean any = n != null && n > 0;
+            set(codes, n == null ? "--" : any ? n + " · Read" : "none");
+            codes.setTextColor(any ? 0xFF111111 : ink.text);
+            codes.setBackground(any ? HomeGlassUi.fill(this, ink.bad, 9) : HomeGlassUi.fill(this, ink.chip, 9));
+            if (oil != null) {
+                Double left = MaintStore.get(this).oilLeft();
+                set(oil[0], left == null ? "--" : String.format(Locale.US, "%,d", Math.round(Math.abs(left))));
+                set(oil[1], left != null && left < 0 ? "mi over" : "mi");
+                color(oil[0], left != null && left < 500 ? ink.warn : ink.text);
+            }
+            graph.run();
+        };
+    }
+
+    private Integer codesCache;
+    private long codesAt;
+
+    private Integer codeCount() {
+        long now = System.currentTimeMillis();
+        if (now - codesAt > 5000) {
+            codesAt = now;
+            codesCache = CodeHistoryStore.countSince(this, now - 30L * 86400000L);
+        }
+        return codesCache;
+    }
+
+    // ---- graph ----
+
+    private Runnable buildGraph(Card c, LinearLayout into, boolean own) {
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        TextView a = HomeGlassUi.text(this, "Last 10 min", 12, ink.faint, HomeGlassUi.REG);
+        head.addView(a, new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(HomeGlassUi.text(this, "rpm · battery", 12, ink.faint, HomeGlassUi.REG));
+        LinearLayout box = own ? panel(into, 1f) : into;
+        box.addView(head);
+        HomeGlassUi.Graph g = new HomeGlassUi.Graph(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1f);
+        lp.topMargin = px(6);
+        g.setMinimumHeight(px(48));
+        box.addView(g, lp);
+        final long[] last = {0};
+        Runnable r = () -> {
+            long now = LinkService.now();
+            if (service == null || now - last[0] < 2000) return;
+            last[0] = now;
+            g.set(new double[][]{service.rpmSeries().recent(now), service.battSeries().recent(now)}, new int[]{ink.info, ink.good});
+        };
+        if (own) c.update = r;
+        return r;
+    }
+
+    // ---- Trip ----
+
+    private void buildTrip(Card c) {
+        LinearLayout p = panel(c.body, 0);
+        LinearLayout r1 = new LinearLayout(this), r2 = new LinearLayout(this);
+        for (LinearLayout r : new LinearLayout[]{r1, r2}) { r.setOrientation(LinearLayout.HORIZONTAL); p.addView(r); }
+        TextView[] miles = row(half(r1, false), ink.info, "Distance", "mi", 15);
+        TextView[] time = row(half(r1, true), ink.info, "Time", "min", 15);
+        TextView[] avg = row(half(r2, false), ink.info, "Avg", "mph", 15);
+        TextView[] idle = row(half(r2, true), ink.info, "Idle", "min", 15);
+        for (TextView[] t : new TextView[][]{miles, time, avg, idle}) ((View) t[0].getParent()).setMinimumWidth(px(84));
+        c.right.setText("since key on");
+        c.update = () -> {
+            if (service == null) return;
+            TripMeter m = service.trip();
+            set(miles[0], String.format(Locale.US, "%.1f", m.miles()));
+            set(time[0], String.valueOf(Math.round(m.runMinutes())));
+            Double a = m.avgMph();
+            set(avg[0], a == null ? "--" : String.valueOf(Math.round(a)));
+            set(idle[0], String.valueOf(Math.round(m.idleMinutes())));
+        };
+    }
+
+    private LinearLayout half(LinearLayout r, boolean second) {
+        LinearLayout h = new LinearLayout(this);
+        h.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        if (second) lp.leftMargin = px(16);
+        r.addView(h, lp);
+        return h;
+    }
+
+    // ---- Health ----
+
+    private void buildHealth(Card c) {
+        LinearLayout p = panel(c.body, 0);
+        TextView[] codes = row(p, ink.bad, "Trouble codes", "", 16);
+        TextView[] cool = row(p, ink.good, "Coolant", "", 16);
+        TextView[] chg = row(p, ink.good, "Charging", "", 16);
+        TextView[] fuel = row(p, ink.warn, "Fuel trim", "", 16);
+        TextView[] oil = jeep() ? row(p, ink.faint, "Oil change", "mi", 16) : null;
+        c.update = () -> {
+            Integer n = codeCount();
+            set(codes[0], n == null ? "--" : n == 0 ? "none" : n + " stored");
+            color(codes[0], n != null && n > 0 ? ink.bad : ink.text);
+            Double t = val("coolant"), r = val("rpm"), v = val("batt_v", "dongle_v"), lt = val("ltft", "ltft_b1");
+            set(cool[0], t == null ? "--" : t >= HomeStrip.OVERHEAT_F ? "hot" : t < 160 && r != null && r > 300 ? "warming" : "normal");
+            color(cool[0], t != null && t >= HomeStrip.OVERHEAT_F ? ink.bad : ink.text);
+            boolean running = r != null && r > 500;
+            set(chg[0], v == null ? "--" : !running ? String.format(Locale.US, "%.1f V", v) : v < 13.0 ? "low" : v > 15.0 ? "high" : "normal");
+            color(chg[0], running && v != null && (v < 13.0 || v > 15.0) ? ink.warn : ink.text);
+            set(fuel[0], lt == null ? "--" : lt <= -10 ? "rich" : lt >= 10 ? "lean" : "normal");
+            color(fuel[0], lt != null && Math.abs(lt) >= 10 ? ink.warn : ink.text);
+            if (oil != null) {
+                Double left = MaintStore.get(this).oilLeft();
+                set(oil[0], left == null ? "--" : String.format(Locale.US, "%,d", Math.round(Math.abs(left))));
+                set(oil[1], left != null && left < 0 ? "mi over" : "mi");
+            }
+        };
+    }
+
+    // ---- one live value ----
+
+    private void buildValue(Card c) {
+        LinearLayout p = panel(c.body, 0);
+        LinearLayout sp = new LinearLayout(this);
+        sp.setOrientation(LinearLayout.HORIZONTAL);
+        sp.setGravity(Gravity.BOTTOM);
+        TextView v = HomeGlassUi.text(this, "--", 56, ink.text, HomeGlassUi.THIN);
+        Param pr = Catalog.byId(c.w.param);
+        TextView u = HomeGlassUi.text(this, pr == null ? "" : pr.unit, 16, ink.faint, HomeGlassUi.REG);
+        u.setPadding(px(8), 0, 0, px(10));
+        sp.addView(v);
+        sp.addView(u);
+        p.addView(sp);
+        boolean fine = Arrays.asList("batt_v", "o2_front", "o2_rear", "map_v", "inj_ms").contains(c.w.param);
+        c.update = () -> {
+            Double x = val(c.w.param);
+            set(v, x == null ? "--" : fine ? String.format(Locale.US, x < 2 ? "%.2f" : "%.1f", x) : String.valueOf(Math.round(x)));
+        };
+    }
+
+    // ---- Apps ----
+
+    private final List<HomeGlassUi.AppIcon> codeIcons = new ArrayList<>();
+
+    private void buildApps(Card c) {
+        codeIcons.clear();
+        List<HomeTiles.Tile> all = HomeTiles.ordered(HomeTiles.forVehicle(Catalog.vehicle(), false), prefs.getString(ORDER_PREF, null));
+        List<HomeTiles.Tile> tiles = new ArrayList<>();
+        for (HomeTiles.Tile t : all) if (!HomeTiles.SETTINGS.equals(t.id)) tiles.add(t);
+        int cols = 4, rows = (tiles.size() + cols - 1) / cols;
+        c.right.setText(editing ? "" : "hold to edit");
+        for (int r = 0; r < rows; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            c.body.addView(row, new LinearLayout.LayoutParams(-1, 0, 1f));
+            for (int k = 0; k < cols; k++) {
+                int i = r * cols + k;
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.setGravity(Gravity.CENTER);
+                row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1f));
+                if (i >= tiles.size()) continue;
+                HomeTiles.Tile t = tiles.get(i);
+                HomeGlassUi.AppIcon ic = new HomeGlassUi.AppIcon(this, t.id, ink);
+                if (HomeTiles.CODES.equals(t.id)) codeIcons.add(ic);
+                cell.addView(ic, new LinearLayout.LayoutParams(px(58), px(58)));
+                TextView l = HomeGlassUi.text(this, t.title, 13, ink.dim, HomeGlassUi.REG);
+                l.setGravity(Gravity.CENTER);
+                l.setPadding(0, px(6), 0, 0);
+                cell.addView(l);
+                cell.setOnClickListener(v -> { if (!editing) HomeNav.open(this, t.id); });
+                cell.setOnLongClickListener(v -> { setEditing(!editing); return true; });
+            }
+        }
+        c.update = () -> {
+            Integer n = codeCount();
+            for (HomeGlassUi.AppIcon ic : codeIcons) {
+                boolean b = n != null && n > 0;
+                if (ic.badge != b) { ic.badge = b; ic.invalidate(); }
+            }
+        };
+    }
+
+    // ---- Now playing ----
+
+    private void buildMusic(Card c) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        c.body.addView(row, new LinearLayout.LayoutParams(-1, -1));
+        ImageView art = new ImageView(this);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        GradientDrawable ph = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF8F7BFF, 0xFF4A3FA8, 0xFF141428});
+        ph.setCornerRadius(px(16));
+        art.setBackground(ph);
+        art.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), px(16)); }
+        });
+        art.setClipToOutline(true);
+        row.addView(art, new LinearLayout.LayoutParams(px(132), px(132)));
+        LinearLayout words = new LinearLayout(this);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(px(18), 0, 0, 0);
+        row.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView title = HomeGlassUi.text(this, "Nothing playing", 22, ink.text, HomeGlassUi.REG);
+        TextView artist = HomeGlassUi.text(this, "Tap to open your music", 14, ink.dim, HomeGlassUi.REG);
+        artist.setPadding(0, px(4), 0, 0);
+        words.addView(title);
+        words.addView(artist);
+        Progress bar = new Progress(this);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(4));
+        bp.topMargin = px(16);
+        words.addView(bar, bp);
+        LinearLayout ctl = new LinearLayout(this);
+        ctl.setOrientation(LinearLayout.HORIZONTAL);
+        ctl.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, px(48));
+        cp.topMargin = px(12);
+        words.addView(ctl, cp);
+        Tool prev = new Tool(this, Tool.PREV, ink.text), next = new Tool(this, Tool.NEXT, ink.text);
+        Tool play = new Tool(this, Tool.PLAY, ink.accentText);
+        play.setBackground(HomeGlassUi.fill(this, ink.day ? 0xFF4B5BFF : 0xF0EEEEF6, 13));
+        play.setPadding(px(15), px(11), px(15), px(11));
+        prev.setPadding(px(12), px(12), px(12), px(12));
+        next.setPadding(px(12), px(12), px(12), px(12));
+        ctl.addView(prev, new LinearLayout.LayoutParams(px(48), px(48)));
+        ctl.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        ctl.addView(play, new LinearLayout.LayoutParams(px(58), px(46)));
+        ctl.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        ctl.addView(next, new LinearLayout.LayoutParams(px(48), px(48)));
+        prev.setOnClickListener(v -> music.transport(-1));
+        play.setOnClickListener(v -> music.transport(0));
+        next.setOnClickListener(v -> music.transport(1));
+        c.right.setText("");
+        final Bitmap[] shown = {null};
+        c.update = () -> {
+            if (!music.hasSession()) {
+                set(title, "Nothing playing");
+                set(artist, "Tap to open your music");
+                bar.set(0);
+                play.icon(Tool.PLAY);
+                if (shown[0] != null) { art.setImageDrawable(null); shown[0] = null; }
+                return;
+            }
+            String t = music.title(), a = music.artist();
+            set(title, t == null ? "Playing" : t);
+            set(artist, a == null ? "" : a);
+            long pos = music.positionMs(), dur = music.durationMs();
+            bar.set(pos >= 0 && dur > 0 ? (float) pos / dur : 0);
+            play.icon(music.playing() ? Tool.PAUSE : Tool.PLAY);
+            Bitmap b = music.art();
+            if (b != shown[0]) { art.setImageBitmap(b); shown[0] = b; }
+        };
+    }
+
+    private void refreshMusic() {
+        for (Card c : cards) if (HomeLayout.MUSIC.equals(c.w.kind)) c.update.run();
+    }
+
+    // ---- Map ----
+
+    private void buildMap(Card c) {
+        mapCard = new MapCard(this);
+        c.body.addView(mapCard.box, new LinearLayout.LayoutParams(-1, -1));
+        c.right.setText("offline");
+        View cover = new View(this);                         // the map is looked at; a tap opens the full Map
+        cover.setOnClickListener(v -> { if (editing) colorWidget(c); else HomeNav.open(this, HomeTiles.MAP); });
+        cover.setOnLongClickListener(v -> { setEditing(!editing); return true; });
+        mapCard.box.addView(cover, new FrameLayout.LayoutParams(-1, -1));
+        c.update = () -> mapCard.update(service);
+    }
+
+    /** The map in its card: a MapLibre view that follows the Jeep, at a low frame cap. */
+    private final class MapCard {
+        static final int FPS = 8;
+        static final double ZOOM = 15.5;
+        final FrameLayout box;
+        final MapSurface surface;
+        final TextView note;
+        boolean haveCentered, positionOn, asked;
+
+        MapCard(Context c) {
+            box = new FrameLayout(c);
+            float r = 16 * dp;
+            box.setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), r); }
+            });
+            box.setClipToOutline(true);
+            box.setBackgroundColor(ink.day ? 0xFFE9ECF5 : 0xFF14161C);
+            surface = new MapSurface(c, true, 26.71, -80.06, 10);
+            surface.setInteractive(false);
+            surface.setMaxFps(FPS);
+            box.addView(surface, new FrameLayout.LayoutParams(-1, -1));
+            note = HomeGlassUi.text(c, "", 15, ink.text, HomeGlassUi.REG);
+            note.setPadding(px(14), px(8), px(14), px(8));
+            note.setBackground(HomeGlassUi.fill(c, ink.day ? 0xEEFFFFFF : 0xE6161618, 12));
+            box.addView(note, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            TextView credit = HomeGlassUi.text(c, MapLimits.ATTRIBUTION, 9, ink.dim, HomeGlassUi.REG);
+            credit.setPadding(px(8), px(3), px(8), px(3));
+            box.addView(credit, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
+        }
+
+        void start() {
+            surface.start();
+            surface.setTheme(ink.day ? MapStyle.Theme.XP : MapStyle.Theme.DARK);
+        }
+
+        void stop() {
+            surface.stop();
+            if (service != null && positionOn) service.wantPosition("home", false);
+            positionOn = false;
+        }
+
+        void destroy() {
+            stop();
+            surface.destroy();
+        }
+
+        void update(LinkService s) {
+            if (s == null) return;
+            if (!positionOn && GpsFeed.usable(HomeActivity.this)) positionOn = s.wantPosition("home", true);
+            if (!GpsFeed.usable(HomeActivity.this) && !asked) {
+                asked = true;
+                if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION}, 23);
+            }
+            LiveValues v = s.values();
+            long now = LinkService.now();
+            Double lat = v.get(DrivePositions.LAT, now), lon = v.get(DrivePositions.LON, now), brg = v.get(DrivePositions.BEARING, now);
+            if (lat != null && lon != null) {
+                note.setVisibility(View.GONE);
+                surface.setMe(lat, lon, brg == null ? 0 : brg);
+                if (surface.ready()) {
+                    surface.center(lat, lon, Double.NaN, ZOOM, haveCentered);
+                    haveCentered = true;
+                }
+            } else {
+                set(note, GpsFeed.usable(HomeActivity.this) ? "Waiting for GPS" : "Location is off");
+                note.setVisibility(View.VISIBLE);
+            }
+        }
+    }
+
+    // ---------------- edit mode ----------------
+
+    private void setEditing(boolean on) {
+        if (editing == on) return;
+        editing = on;
+        build();
+    }
+
+    private void saveLayout() {
+        prefs.edit().putString(LAYOUT_PREF, layout.format()).apply();
+        build();
+    }
+
+    private void moveWidget(HomeLayout.Widget w, int by) { layout.move(w, by); saveLayout(); }
+
+    private void removeWidget(HomeLayout.Widget w) { if (layout.remove(w)) saveLayout(); }
+
+    private void resetLayout() {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Reset Home?")
+                .setMessage("Puts back the five standard widgets with the moving colors.")
+                .setPositiveButton("Reset", (d, x) -> { layout = HomeLayout.parse(HomeLayout.DEFAULT); saveLayout(); })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void addWidget() {
+        String[] kinds = HomeLayout.ADDABLE;
+        String[] names = new String[kinds.length];
+        for (int i = 0; i < kinds.length; i++) names[i] = HomeLayout.title(kinds[i]) + "  ·  " + HomeLayout.describe(kinds[i]);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Add a widget")
+                .setItems(names, (d, i) -> {
+                    String k = kinds[i];
+                    if (HomeLayout.MAP.equals(k) && !jeep()) { Toast.makeText(this, "The offline map is for the Jeep", Toast.LENGTH_SHORT).show(); return; }
+                    if (HomeLayout.VALUE.equals(k)) { pickValue(); return; }
+                    layout.add(new HomeLayout.Widget(k, null, Float.NaN));
+                    saveLayout();
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void pickValue() {
+        List<String> ids = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (String id : HomeLayout.VALUES) {
+            Param p = Catalog.byId(id);
+            if (p == null) continue;
+            ids.add(id);
+            names.add(p.name + (p.unit.isEmpty() ? "" : " (" + p.unit + ")"));
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Which value?")
+                .setItems(names.toArray(new String[0]), (d, i) -> {
+                    layout.add(new HomeLayout.Widget(HomeLayout.VALUE, ids.get(i), Float.NaN));
+                    saveLayout();
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void chooseMode() {
+        HomeGlass.Mode[] ms = HomeGlass.Mode.values();
+        String[] names = new String[ms.length];
+        for (int i = 0; i < ms.length; i++) names[i] = HomeGlass.label(ms[i]);
+        int cur = HomeGlass.mode(prefs.getString(MODE_PREF, null)).ordinal();
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("What moves the colors")
+                .setSingleChoiceItems(names, cur, (d, i) -> {
+                    prefs.edit().putString(MODE_PREF, ms[i].name()).apply();
+                    d.dismiss();
+                    colorTick();
+                })
+                .setNegativeButton("Close", null).show();
+    }
+
+    /** The per-widget colour slider: a hue for this widget alone, or back to the moving colours. */
+    private void colorWidget(Card c) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(24), px(16), px(24), px(8));
+        View swatch = new View(this);
+        Glass g = new Glass(this, ink, 18);
+        float start = Float.isNaN(c.w.hue) ? 230 : c.w.hue;
+        g.tint(HomeGlass.color(start));
+        g.glowAt(0.3f, 0.2f, 1.4f);
+        swatch.setBackground(g);
+        FrameLayout sw = new FrameLayout(this);
+        sw.setBackgroundColor(ink.bg);
+        sw.addView(swatch, new FrameLayout.LayoutParams(-1, -1));
+        box.addView(sw, new LinearLayout.LayoutParams(-1, px(96)));
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(359);
+        bar.setProgress(Math.round(start));
+        GradientDrawable rainbow = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{
+                HomeGlass.color(0), HomeGlass.color(60), HomeGlass.color(120), HomeGlass.color(180), HomeGlass.color(240), HomeGlass.color(300), HomeGlass.color(359)});
+        rainbow.setCornerRadius(px(6));
+        rainbow.setSize(1, px(12));
+        bar.setProgressDrawable(rainbow);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean user) { g.tint(HomeGlass.color(p)); }
+            @Override public void onStartTrackingTouch(SeekBar s) { }
+            @Override public void onStopTrackingTouch(SeekBar s) { }
+        });
+        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, px(48));
+        bl.topMargin = px(16);
+        box.addView(bar, bl);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(title(c.w) + " color")
+                .setView(box)
+                .setPositiveButton("Set", (d, x) -> { layout.replace(c.w, c.w.withHue(bar.getProgress())); saveLayout(); })
+                .setNeutralButton("Moving colors", (d, x) -> { layout.replace(c.w, c.w.withHue(Float.NaN)); saveLayout(); })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    // ---------------- colours ----------------
+
+    private final Runnable colorLoop = new Runnable() {
+        @Override public void run() {
+            colorTick();
+            if (++tickCount % 2 == 0) refresh();
+            main.postDelayed(this, COLOR_MS);
+        }
+    };
+
+    /** Where each widget's colour glows from, so neighbours do not all light the same corner. */
+    private static float[] glowSpot(String kind) {
+        switch (kind) {
+            case HomeLayout.ENGINE: return new float[]{0.2f, 0f, 1.2f};
+            case HomeLayout.MAP: return new float[]{0.9f, 1f, 0.8f};
+            case HomeLayout.MUSIC: return new float[]{0.3f, 1f, 1.2f};
+            case HomeLayout.TRIP: return new float[]{1f, 0f, 0.9f};
+            case HomeLayout.APPS: return new float[]{0.5f, 1.1f, 0.8f};
+            default: return new float[]{0.15f, 0.1f, 1f};
+        }
+    }
+
+    private void colorTick() {
+        int n = cards.size();
+        if (n == 0) return;
+        float[] fixed = new float[n];
+        int engineAt = -1;
+        for (int i = 0; i < n; i++) {
+            fixed[i] = cards.get(i).w.hue;
+            if (cards.get(i) == engineCard) engineAt = i;
+        }
+        Integer codes = codeCount();
+        int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        float[] h = glass.step(HomeGlass.targets(HomeGlass.mode(prefs.getString(MODE_PREF, null)), n, System.currentTimeMillis(), hour,
+                !ink.day, HomeGlass.engineState(val("rpm"), val("speed")), codes != null && codes > 0, engineAt, fixed));
+        for (int i = 0; i < n; i++) {
+            Card c = cards.get(i);
+            if (c.glass.getBounds().isEmpty() || c.glassSpotSet) {
+                c.glass.tint(HomeGlass.color(h[i]));
+            } else {
+                float[] s = glowSpot(c.w.kind);
+                c.glass.glowAt(s[0], s[1], s[2]);
+                c.glassSpotSet = true;
+                c.glass.tint(HomeGlass.color(h[i]));
+            }
+        }
+        if (grid != null && cards.size() > 1) grid.colors(HomeGlass.color(h[0]), HomeGlass.color(h[Math.min(1, n - 1)]));
     }
 
     // ---------------- life ----------------
@@ -203,33 +1015,33 @@ public class HomeActivity extends Activity implements ServiceConnection {
     @Override
     protected void onStart() {
         super.onStart();
+        started = true;
         try {
             startService(new Intent(this, LinkService.class));          // the link connects from the moment the app opens
         } catch (RuntimeException ignored) {
-            // not allowed right now; the strip shows the link state
+            // not allowed right now; the top bar shows the link state
         }
         bound = bindService(new Intent(this, LinkService.class), this, Context.BIND_AUTO_CREATE);
         if (MusicSession.buttonOn(this) || MusicSession.hasAccess(this)) music.start();
-        main.post(tick);
-        new Thread(() -> {
-            int pages = Catalog.vehicle() == Vehicle.JEEP ? OfflineStore.get(getApplicationContext()).count() : 0;
-            main.post(() -> { manualPages = pages; });
-        }, "home-manual-count").start();
+        if (DAY_AUTO.equals(prefs.getString(DAY_PREF, DAY_AUTO))) night.start(this);
+        if (mapCard != null) mapCard.start();
+        main.post(colorLoop);
     }
 
     @Override
     protected void onResume() {
-        lastKey = null;                                   // palette or tiles may have changed while away
         super.onResume();
-        HomePalette now = HomePalette.forLook(look());
-        if (now != pal) build();             // the look was changed on the dash
-        refreshTiles();
+        HomeLayout now = HomeLayout.parse(prefs.getString(LAYOUT_PREF, null));
+        if (!now.format().equals(layout.format()) || ink.day != dayNow()) { layout = now; build(); }
     }
 
     @Override
     protected void onStop() {
         main.removeCallbacksAndMessages(null);
         music.stop();
+        night.stop();
+        if (mapCard != null) mapCard.stop();
+        started = false;
         service = null;
         if (bound) {
             unbindService(this);
@@ -239,27 +1051,25 @@ public class HomeActivity extends Activity implements ServiceConnection {
     }
 
     @Override
+    protected void onDestroy() {
+        if (mapCard != null) { mapCard.destroy(); mapCard = null; }
+        super.onDestroy();
+    }
+
+    @Override
     public void onServiceConnected(ComponentName name, IBinder binder) {
         service = ((LinkService.LocalBinder) binder).service();
-        service.setActiveParams(new LinkedHashSet<>(Arrays.asList("speed", "rpm", "coolant", "batt_v", "ltft", "ltft_b1")));
+        Set<String> want = new LinkedHashSet<>(Arrays.asList("speed", "rpm", "coolant", "batt_v", "ltft", "ltft_b1"));
+        for (HomeLayout.Widget w : layout.all()) if (w.param != null) want.add(w.param);
+        service.setActiveParams(want);
+        fillToolbar();
+        refresh();
     }
 
     @Override
     public void onServiceDisconnected(ComponentName name) { service = null; }
 
-    private final Runnable tick = new Runnable() {
-        @Override public void run() {
-            refresh();
-            main.postDelayed(this, 1000);
-        }
-    };
-
-    private void onMusic() { refreshMusic(); }
-
-    @Override
-    public void onBackPressed() { super.onBackPressed(); }
-
-    // ---------------- live strip, hints, offline line ----------------
+    // ---------------- values ----------------
 
     private Double val(String... ids) {
         if (service == null) return null;
@@ -271,97 +1081,37 @@ public class HomeActivity extends Activity implements ServiceConnection {
         return null;
     }
 
-    private String lastKey;
+    private String lastValues;
 
     private void refresh() {
-        clock.setText(" · " + android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
-        Double speed = val("speed"), rpm = val("rpm"), cool = val("coolant"), volts = val("batt_v", "dongle_v"), trim = val("ltft", "ltft_b1");
-        Integer codes = CodeHistoryStore.countSince(this, System.currentTimeMillis() - 30L * 86400000L);
-        Double oil = Catalog.vehicle() == Vehicle.JEEP ? MaintStore.get(this).oilLeft() : null;
-        // Light on the tablet's graphics chip: rebuild and redraw only when something shown has changed.
-        String key = speed + "|" + rpm + "|" + cool + "|" + volts + "|" + trim + "|" + codes + "|" + oil + "|"
-                + (service == null ? null : service.status().name()) + "|" + manualPages + "|" + OfflineAll.running()
-                + "|" + CharmJobs.active();
-        if (key.equals(lastKey)) { refreshTail(); return; }
-        lastKey = key;
-
-        strip.removeAllViews();
-        for (HomeStrip.Item it : HomeStrip.values(speed, rpm, cool, volts, trim)) strip.addView(stat(it.value, it.label, it.bad ? pal.bad : pal.text), statParams());
+        set(clock, android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
         String[] link = HomeStrip.link(service == null ? null : service.status().name());
-        int linkColor = "LIVE".equals(link[0]) ? pal.good : "NO ACCESS".equals(link[0]) || "BUSY".equals(link[0]) ? pal.warn : pal.dim;
-        strip.addView(stat(link[0], link[1], linkColor), statParams());
-        strip.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        List<String> alerts = HomeStrip.alerts(codes, oil, cool);
-        if (!alerts.isEmpty()) {
-            boolean red = HomeStrip.serious(cool);
-            TextView pill = new TextView(this);
-            pill.setText(android.text.TextUtils.join(" · ", alerts));
-            pill.setTextSize(15);
-            pill.setTextColor(red ? pal.bad : pal.warn);
-            pill.setPadding(px(14), px(8), px(14), px(8));
-            pill.setBackground(Ui.shape(this, ((red ? pal.bad : pal.warn) & 0x00FFFFFF) | 0x33000000, 10, 0));
-            strip.addView(pill);
+        boolean live = "LIVE".equals(link[0]);
+        set(linkText, live ? "Engine computer live" : link[0].charAt(0) + link[0].substring(1).toLowerCase(Locale.US) + " · " + link[1]);
+        int dc = live ? ink.good : "NO ACCESS".equals(link[0]) || "BUSY".equals(link[0]) ? ink.warn : ink.faint;
+        ((GradientDrawable) linkDot.getBackground()).setColor(dc);
+        refreshOffline();
+        for (Card c : cards) {
+            try {
+                c.update.run();
+            } catch (RuntimeException e) {
+                Diag.info("HOME", "widget " + c.w.kind + " update failed: " + e);
+            }
         }
-
-        hints.put(HomeTiles.CODES, HomeStrip.codesHint(codes));
-        String oilHint = HomeStrip.oilHint(oil);
-        if (oilHint != null) hints.put(HomeTiles.MAINT, oilHint);
-        if (Catalog.vehicle() == Vehicle.JEEP && manualPages >= 0) hints.put(HomeTiles.MANUAL, HomeStrip.manualHint(manualPages, CharmJobs.active()));
-        tiles.hints(hints);
-        refreshTail();
-    }
-
-    /** The offline progress line and the music strip: cheap text updates, each only set when it changed. */
-    private void refreshTail() {
-        boolean running = OfflineAll.running();
-        setIfChanged(offlineBtn, running ? "Downloading… (tap to stop)" : "Download everything for offline");
-        setIfChanged(offlineLine, running ? OfflineAll.progress() : offlineText);
-        if (!running && offlineTick++ % 30 == 0) refreshOfflineText();
-        refreshMusic();
     }
 
     private int offlineTick;
 
-    private static void setIfChanged(TextView v, CharSequence t) {
-        if (t == null ? v.getText().length() != 0 : !t.toString().contentEquals(v.getText())) v.setText(t);
-    }
-
-    /** The "Offline ready" line reads the manual index, so it is worked out off the main thread. */
-    private void refreshOfflineText() {
-        final Context app = getApplicationContext();
-        new Thread(() -> {
-            String s = OfflineAll.statusLine(app);
-            main.post(() -> { offlineText = s; if (offlineLine != null && !OfflineAll.running()) offlineLine.setText(s); });
-        }, "home-offline-status").start();
-    }
-
-    private LinearLayout.LayoutParams statParams() {
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
-        p.rightMargin = px(30);
-        return p;
-    }
-
-    private View stat(String value, String label, int color) {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView v = Ui.text(this, value, 22, color);
-        v.setTypeface(pal.mono ? Typeface.MONOSPACE : Typeface.DEFAULT, Typeface.BOLD);
-        TextView t = Ui.text(this, label, 12, pal.dim);
-        l.addView(v);
-        l.addView(t);
-        return l;
-    }
-
-    private void refreshMusic() {
-        if (!music.hasSession()) { nowBar.setVisibility(View.GONE); return; }
-        nowBar.setVisibility(View.VISIBLE);
-        String t = music.title();
-        setIfChanged(nowTitle, (music.playing() ? "Now playing · " : "Paused · ") + (t == null ? "" : t));
-        String a = music.artist();
-        long pos = music.positionMs();
-        String time = pos < 0 ? "" : String.format(Locale.US, "%d:%02d", pos / 60000, pos / 1000 % 60);
-        setIfChanged(nowSub, (a == null ? "" : a) + (time.isEmpty() ? "" : " · " + time));
+    private void refreshOffline() {
+        if (OfflineAll.running()) { set(offlinePill, OfflineAll.progress() + "  · tap to stop"); return; }
+        if (offlineTick++ % 30 == 0) {
+            final Context app = getApplicationContext();
+            new Thread(() -> {
+                String s = OfflineAll.statusLine(app);
+                main.post(() -> offlineText = s);
+            }, "home-offline-status").start();
+        }
+        set(offlinePill, offlineText == null || offlineText.isEmpty() ? "Download for offline" : offlineText);
     }
 
     private void offlineTapped() {
@@ -370,176 +1120,153 @@ public class HomeActivity extends Activity implements ServiceConnection {
         refresh();
     }
 
-    // ---------------- the tile grid ----------------
+    // ---------------- small views ----------------
 
-    /** Draws the tiles itself: rounded gradient squares with a line icon, label and live subtitle; a long press picks one up to move it. */
-    private final class TileView extends View {
-        private List<HomeTiles.Tile> list = new ArrayList<>();
-        private Map<String, String> sub = new HashMap<>();
-        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), line = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF box = new RectF();
-        private int cols = 1, rows = 1;
-        private float icon, cellW, cellH, left, top;
-        private int down = -1, drag = -1, target = -1;
-        private float downX, downY, fx, fy;
-        private boolean held;
-        private final Runnable hold = () -> {
-            if (down >= 0) {
-                held = true;
-                drag = down;
-                target = down;
-                performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-                invalidate();
-            }
-        };
+    /** The three columns, with thin wires from the engine computer to the cards in the middle column (not while editing). */
+    private final class WireGrid extends LinearLayout {
+        private final Paint wire = new Paint(Paint.ANTI_ALIAS_FLAG), dotP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private int c0 = 0xFF5AC8FA, c1 = 0xFF3DDC84;
 
-        TileView(Context c) { super(c); }
-
-        void set(List<HomeTiles.Tile> l) { list = l; requestLayout(); invalidate(); }
-
-        void hints(Map<String, String> h) { if (h.equals(sub)) return; sub = new HashMap<>(h); invalidate(); }
-
-        @Override
-        protected void onSizeChanged(int w, int h, int ow, int oh) {
-            super.onSizeChanged(w, h, ow, oh);
-            layoutGrid();
+        WireGrid(Context c) {
+            super(c);
+            setOrientation(HORIZONTAL);
+            setWillNotDraw(false);
+            wire.setStyle(Paint.Style.STROKE);
+            wire.setStrokeWidth(1.6f * dp);
         }
 
-        /** Picks the column count that makes the icons biggest: each cell is an icon with two text lines under it. */
-        private void layoutGrid() {
-            int n = Math.max(1, list.size());
-            float w = getWidth(), h = getHeight(), best = -1;
-            for (int c = 1; c <= 8; c++) {
-                int r = (n + c - 1) / c;
-                float size = Math.min(w / c * 0.78f, h / r / 1.62f);
-                if (size > best) { best = size; cols = c; rows = r; }
-            }
-            icon = Math.max(px(40), best);
-            cellW = w / cols;
-            cellH = icon * 1.62f;
-            left = 0;
-            top = Math.max(0, Math.min(px(8), (h - rows * cellH) / 2));
+        void colors(int a, int b) {
+            if (a == c0 && b == c1) return;
+            c0 = a;
+            c1 = b;
+            invalidate();
         }
 
         @Override
-        protected void onDraw(Canvas c) {
-            if (cellW == 0) layoutGrid();
-            for (int i = 0; i < list.size(); i++) {
-                if (i == drag) continue;
-                drawTile(c, list.get(i), cellX(i), cellY(i), 1f, 255);
-            }
-            if (drag >= 0 && target >= 0) {                              // the place the tile would land
-                line.setStyle(Paint.Style.STROKE);
-                line.setStrokeWidth(px(2));
-                line.setColor(pal.accent);
-                float x = cellX(target) + cellW / 2, y = cellY(target);
-                box.set(x - icon / 2, y, x + icon / 2, y + icon);
-                c.drawRoundRect(box, icon * pal.corner, icon * pal.corner, line);
-            }
-            if (drag >= 0) drawTile(c, list.get(drag), fx - cellW / 2, fy - icon / 2, 1.08f, 235);
-        }
-
-        private float cellX(int i) { return left + (i % cols) * cellW; }
-
-        private float cellY(int i) { return top + (i / cols) * cellH; }
-
-        private void drawTile(Canvas c, HomeTiles.Tile t, float x, float y, float scale, int alpha) {
-            float cx = x + cellW / 2, side = icon * scale;
-            box.set(cx - side / 2, y - (side - icon) / 2, cx + side / 2, y - (side - icon) / 2 + side);
-            int base = pal.tintOf(t.group);
-            fill.setStyle(Paint.Style.FILL);
-            fill.setShader(new LinearGradient(0, box.top, 0, box.bottom, lighten(base, 1.18f), darken(base, 0.72f), Shader.TileMode.CLAMP));
-            fill.setAlpha(alpha);
-            float r = side * pal.corner;
-            c.drawRoundRect(box, r, r, fill);
-            fill.setShader(null);
-            line.setStyle(Paint.Style.STROKE);
-            line.setStrokeWidth(Math.max(1, px(1)));
-            line.setColor(Color.argb(60, 255, 255, 255));
-            c.drawRoundRect(box, r, r, line);
-            line.setColor(pal.text);
-            line.setAlpha(alpha);
-            HomeIcons.draw(c, t.id, box.centerX(), box.centerY(), side * 0.46f, line);
-            text.setTextAlign(Paint.Align.CENTER);
-            text.setTypeface(pal.mono ? Typeface.MONOSPACE : Typeface.DEFAULT_BOLD);
-            text.setTextSize(icon * 0.135f);
-            text.setColor(pal.text);
-            text.setAlpha(alpha);
-            float ty = y + icon + icon * 0.21f;
-            c.drawText(fit(t.title, cellW * 0.96f), cx, ty, text);
-            text.setTypeface(pal.mono ? Typeface.MONOSPACE : Typeface.DEFAULT);
-            text.setTextSize(icon * 0.095f);
-            text.setColor(pal.dim);
-            text.setAlpha(alpha);
-            String s = sub.get(t.id);
-            c.drawText(fit(s == null ? t.hint : s, cellW * 0.96f), cx, ty + icon * 0.15f, text);
-        }
-
-        private String fit(String s, float width) {
-            if (text.measureText(s) <= width) return s;
-            int n = text.breakText(s, true, width - text.measureText("…"), null);
-            return s.substring(0, Math.max(0, n)) + "…";
-        }
-
-        private int hit(float x, float y) {
-            int c = (int) ((x - left) / cellW), r = (int) ((y - top) / cellH);
-            if (x < left || y < top || c < 0 || c >= cols || r < 0 || r >= rows) return -1;
-            int i = r * cols + c;
-            return i < list.size() ? i : -1;
-        }
-
-        @Override
-        public boolean onTouchEvent(MotionEvent e) {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    down = hit(e.getX(), e.getY());
-                    downX = e.getX();
-                    downY = e.getY();
-                    held = false;
-                    if (down >= 0) postDelayed(hold, ViewConfiguration.getLongPressTimeout());
-                    return true;
-                case MotionEvent.ACTION_MOVE:
-                    if (drag >= 0) {
-                        fx = e.getX();
-                        fy = e.getY();
-                        int t = hit(fx, fy);
-                        if (t >= 0) target = t;
-                        invalidate();
-                    } else if (Math.abs(e.getX() - downX) > px(12) || Math.abs(e.getY() - downY) > px(12)) {
-                        removeCallbacks(hold);
-                        down = -1;
-                    }
-                    return true;
-                case MotionEvent.ACTION_UP:
-                    removeCallbacks(hold);
-                    if (drag >= 0) {
-                        if (target >= 0 && target != drag) {
-                            list = HomeTiles.move(list, drag, target);
-                            prefs.edit().putString(ORDER_PREF, HomeTiles.formatOrder(list)).apply();
-                        }
-                    } else if (down >= 0 && !held) {
-                        HomeNav.open(HomeActivity.this, list.get(down).id);
-                    }
-                    down = drag = target = -1;
-                    invalidate();
-                    return true;
-                case MotionEvent.ACTION_CANCEL:
-                    removeCallbacks(hold);
-                    down = drag = target = -1;
-                    invalidate();
-                    return true;
-                default:
-                    return true;
+        protected void dispatchDraw(Canvas c) {
+            super.dispatchDraw(c);
+            if (editing || getChildCount() < 2) return;
+            ViewGroup left = (ViewGroup) getChildAt(0), mid = (ViewGroup) getChildAt(1);
+            if (left.getChildCount() == 0 || engineCard == null || engineCard.view.getParent() != left) return;
+            View src = engineCard.view;
+            float x0 = left.getRight(), x1 = mid.getLeft();
+            int n = Math.min(2, mid.getChildCount());
+            for (int i = 0; i < n; i++) {
+                View dst = mid.getChildAt(i);
+                if (dst.getHeight() == 0) continue;
+                float y0 = left.getTop() + src.getTop() + src.getHeight() * (i == 0 ? 0.22f : 0.68f);
+                float y1 = mid.getTop() + dst.getTop() + 26 * dp;
+                float mx = (x0 + x1) / 2;
+                path.reset();
+                path.moveTo(x0, y0);
+                path.cubicTo(mx, y0, mx, y1, x1, y1);
+                int col = i == 0 ? c0 : c1;
+                wire.setColor((col & 0x00FFFFFF) | 0x99000000);
+                c.drawPath(path, wire);
+                dotP.setStyle(Paint.Style.FILL);
+                dotP.setColor(col);
+                c.drawCircle(x0, y0, 4.5f * dp, dotP);
+                dotP.setColor(ink.bg);
+                c.drawCircle(x1, y1, 4.5f * dp, dotP);
+                dotP.setStyle(Paint.Style.STROKE);
+                dotP.setStrokeWidth(1.6f * dp);
+                dotP.setColor(ink.text);
+                c.drawCircle(x1, y1, 4.5f * dp, dotP);
             }
         }
     }
 
-    private static int lighten(int c, float k) { return scale(c, k); }
+    /** A thin progress line. */
+    private final class Progress extends View {
+        private float f;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        Progress(Context c) { super(c); }
+        void set(float v) {
+            v = Math.max(0, Math.min(1, v));
+            if (Math.abs(v - f) < 0.002f) return;
+            f = v;
+            invalidate();
+        }
+        @Override protected void onDraw(Canvas c) {
+            float h = getHeight(), r = h / 2;
+            p.setColor(ink.day ? 0x1A000000 : 0x26FFFFFF);
+            c.drawRoundRect(0, 0, getWidth(), h, r, r, p);
+            p.setColor(ink.text);
+            c.drawRoundRect(0, 0, getWidth() * f, h, r, r, p);
+        }
+    }
 
-    private static int darken(int c, float k) { return scale(c, k); }
+    /** A Home tile icon used as a button (the top bar's settings). */
+    private final class IconButton extends View {
+        private final String id;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        IconButton(Context c, String id, int color) { super(c); this.id = id; p.setColor(color); }
+        @Override protected void onDraw(Canvas c) {
+            p.setColor(ink.dim);
+            HomeIcons.draw(c, id, getWidth() / 2f, getHeight() / 2f, Math.min(getWidth(), getHeight()) * 0.46f, p);
+        }
+    }
 
-    private static int scale(int c, float k) {
-        int r = Math.min(255, Math.round(Color.red(c) * k)), g = Math.min(255, Math.round(Color.green(c) * k)), b = Math.min(255, Math.round(Color.blue(c) * k));
-        return Color.rgb(r, g, b);
+    /** Small line icons for the toolbar, the edit buttons and the music controls (24 x 24 grid, drawn in code). */
+    static final class Tool extends View {
+        static final int RECORD = 1, FLAG = 2, CODES = 3, SUN = 4, MOON = 5, PALETTE = 6, EDIT = 7, PLUS = 8, CHECK = 9, RESET = 10,
+                UP = 11, DOWN = 12, MINUS = 13, PREV = 14, PLAY = 15, PAUSE = 16, NEXT = 17;
+        private int icon;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path q = new Path();
+
+        Tool(Context c, int icon, int color) {
+            super(c);
+            this.icon = icon;
+            p.setColor(color);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        void icon(int i) { if (i != icon) { icon = i; invalidate(); } }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth() - getPaddingLeft() - getPaddingRight(), h = getHeight() - getPaddingTop() - getPaddingBottom();
+            float s = Math.min(w, h) / 24f;
+            c.save();
+            c.translate(getPaddingLeft() + (w - 24 * s) / 2, getPaddingTop() + (h - 24 * s) / 2);
+            c.scale(s, s);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.9f);
+            q.reset();
+            switch (icon) {
+                case RECORD: c.drawCircle(12, 12, 7, p); p.setStyle(Paint.Style.FILL); c.drawCircle(12, 12, 3.2f, p); break;
+                case FLAG: q.moveTo(5, 21); q.lineTo(5, 4); q.lineTo(17, 4); q.lineTo(14.5f, 8.5f); q.lineTo(17, 13); q.lineTo(5, 13); c.drawPath(q, p); break;
+                case CODES: q.moveTo(12, 3); q.lineTo(22, 20.5f); q.lineTo(2, 20.5f); q.close(); c.drawPath(q, p); c.drawLine(12, 9.5f, 12, 14.5f, p); c.drawPoint(12, 17.5f, p); break;
+                case SUN:
+                    c.drawCircle(12, 12, 4, p);
+                    for (int k = 0; k < 8; k++) {
+                        double a = Math.PI * k / 4;
+                        c.drawLine((float) (12 + 7 * Math.cos(a)), (float) (12 + 7 * Math.sin(a)), (float) (12 + 9.5 * Math.cos(a)), (float) (12 + 9.5 * Math.sin(a)), p);
+                    }
+                    break;
+                case MOON: q.addCircle(12, 12, 8.5f, Path.Direction.CW); Path cut = new Path(); cut.addCircle(16.5f, 8, 7.5f, Path.Direction.CW); q.op(cut, Path.Op.DIFFERENCE); c.drawPath(q, p); break;
+                case PALETTE:
+                    c.drawCircle(12, 12, 9, p);
+                    p.setStyle(Paint.Style.FILL);
+                    c.drawCircle(8, 9.5f, 1.6f, p); c.drawCircle(12.5f, 7.5f, 1.6f, p); c.drawCircle(16.5f, 10.5f, 1.6f, p); c.drawCircle(9, 15, 1.6f, p);
+                    break;
+                case EDIT: q.moveTo(4, 20); q.lineTo(5, 15.5f); q.lineTo(16, 4.5f); q.lineTo(19.5f, 8); q.lineTo(8.5f, 19); q.close(); c.drawPath(q, p); c.drawLine(13.5f, 7, 17, 10.5f, p); break;
+                case PLUS: c.drawLine(12, 5, 12, 19, p); c.drawLine(5, 12, 19, 12, p); break;
+                case MINUS: c.drawLine(5, 12, 19, 12, p); break;
+                case CHECK: q.moveTo(5, 12.5f); q.lineTo(10, 17.5f); q.lineTo(19, 7); c.drawPath(q, p); break;
+                case RESET: RectF r = new RectF(5, 5, 19, 19); c.drawArc(r, -60, 300, false, p); q.moveTo(19.5f, 3.5f); q.lineTo(18.6f, 8.2f); q.lineTo(14, 7.2f); c.drawPath(q, p); break;
+                case UP: q.moveTo(6, 15); q.lineTo(12, 9); q.lineTo(18, 15); c.drawPath(q, p); break;
+                case DOWN: q.moveTo(6, 9); q.lineTo(12, 15); q.lineTo(18, 9); c.drawPath(q, p); break;
+                case PREV: p.setStyle(Paint.Style.FILL); q.moveTo(19, 5); q.lineTo(19, 19); q.lineTo(9, 12); q.close(); c.drawPath(q, p); c.drawRect(5, 5, 8, 19, p); break;
+                case NEXT: p.setStyle(Paint.Style.FILL); q.moveTo(5, 5); q.lineTo(5, 19); q.lineTo(15, 12); q.close(); c.drawPath(q, p); c.drawRect(16, 5, 19, 19, p); break;
+                case PLAY: p.setStyle(Paint.Style.FILL); q.moveTo(7, 4.5f); q.lineTo(7, 19.5f); q.lineTo(19.5f, 12); q.close(); c.drawPath(q, p); break;
+                case PAUSE: p.setStyle(Paint.Style.FILL); c.drawRoundRect(6, 5, 10, 19, 1, 1, p); c.drawRoundRect(14, 5, 18, 19, 1, 1, p); break;
+                default: break;
+            }
+            c.restore();
+        }
     }
 }
