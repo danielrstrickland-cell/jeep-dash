@@ -769,8 +769,10 @@ public class DashView extends View implements HoloLoop.Layers {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downAction = theme.hit(x, y);
+                if ("menu".equals(downAction)) postDelayed(menuHold, android.view.ViewConfiguration.getLongPressTimeout());
                 return true;
             case MotionEvent.ACTION_UP:
+                removeCallbacks(menuHold);
                 String a = theme.hit(x, y);
                 if (a != null && a.equals(downAction)) {
                     performClick();
@@ -779,12 +781,22 @@ public class DashView extends View implements HoloLoop.Layers {
                 downAction = null;
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(menuHold);
                 downAction = null;
                 return true;
             default:
                 return true;
         }
     }
+
+    /** A long press on the menu button (SETUP / MENU, every look) opens the Jeep Center instead of the menu. */
+    private final Runnable menuHold = () -> {
+        if ("menu".equals(downAction)) {
+            downAction = "menu_held";
+            performLongClick();
+            host.onDashAction("jeep_center");
+        }
+    };
 
     @Override
     public boolean performClick() { return super.performClick(); }

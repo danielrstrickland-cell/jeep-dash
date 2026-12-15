@@ -11,6 +11,7 @@ public final class LiveValues {
     private final Map<String, Long> staleMs = new ConcurrentHashMap<>();
     private final Map<String, Double> scales = new ConcurrentHashMap<>();
     private final Map<String, Object[]> panels = new ConcurrentHashMap<>();
+    private final Map<String, String> answers = new ConcurrentHashMap<>();
     private static final String RAW = "raw:";
     private long holdFrom, holdUntil = -1;
     private boolean holding;
@@ -37,6 +38,14 @@ public final class LiveValues {
     public Double raw(String id, long nowMs) {
         return scales.containsKey(id) && latest.containsKey(RAW + id) ? get(RAW + id, nowMs) : get(id, nowMs);
     }
+
+    /** Keeps the answer bytes a value was decoded from (hex, for the Jeep Center's Raw column); null bytes are ignored. */
+    public void putAnswer(String id, byte[] bytes) {
+        if (bytes != null && bytes.length > 0) answers.put(id, Hex.str(bytes));
+    }
+
+    /** The answer bytes of the latest read of this value as hex ("0a 0b 15 f0"), or null when none was kept. */
+    public String answer(String id) { return answers.get(id); }
 
     /** When the latest reading of this value was put, or null if there is none. */
     public Long timeOf(String id) {

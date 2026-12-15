@@ -185,6 +185,7 @@ final class DriveTools {
         String name = LogNames.named(Catalog.vehicle(), "power-run-" + stamp + ".csv");
         Uri u = DriveLogStore.saveText(ctx, name, r.csv(Catalog.vehicle()), "text/comma-separated-values");
         if (u != null) DriveShare.kick(ctx);
+        Diag.info("POWER", "power run finished: " + r.head() + (u == null ? " (CSV not saved)" : ", saved " + name));
         card = new Card("Power run: " + r.head(), join(r.lines()) + (u == null ? "\nCould not save the CSV." : "\nSaved as " + name), u);
         readListChanged.run();
     }
@@ -195,6 +196,7 @@ final class DriveTools {
         String name = LogNames.named(Catalog.vehicle(), "brake-test-" + stamp + ".csv");
         Uri u = DriveLogStore.saveText(ctx, name, r.csv(Catalog.vehicle()), "text/comma-separated-values");
         if (u != null) DriveShare.kick(ctx);
+        Diag.info("BRAKE", "brake test finished: " + r.head() + (u == null ? " (CSV not saved)" : ", saved " + name));
         card = new Card("Brake test: " + r.head(), join(r.lines()) + (u == null ? "\nCould not save the CSV." : "\nSaved as " + name), u);
         readListChanged.run();
     }

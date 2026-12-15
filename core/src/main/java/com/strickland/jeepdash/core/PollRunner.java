@@ -355,6 +355,7 @@ public final class PollRunner implements Poller {
         Double volts = TruckTest.volts(reply);
         if (volts == null || volts < MIN_SOCKET_V || volts > MAX_SOCKET_V) return;
         values.put(Catalog.SOCKET_V, volts, clock.getAsLong());
+        values.putAnswer(Catalog.SOCKET_V, reply);
     }
 
     /**
@@ -770,6 +771,7 @@ public final class PollRunner implements Poller {
         Double v = p.decode(src, r.data);
         if (v != null) {
             values.put(p.id, v, clock.getAsLong());
+            values.putAnswer(p.id, r.data);
             if (src == Source.SCI && r.data != null && r.data.length >= 2) rawTrans(p, r.data[1]);
             good(1);
         } else {
@@ -791,6 +793,8 @@ public final class PollRunner implements Poller {
         long now = clock.getAsLong();
         values.put(a.id, va, now);
         values.put(b.id, vb, now);
+        values.putAnswer(a.id, new byte[]{d[0]});
+        values.putAnswer(b.id, new byte[]{d[1], d[2]});
         rawTrans(a, d[0]);
         rawTrans(b, d[2]);
         good(2);
@@ -816,7 +820,20 @@ public final class PollRunner implements Poller {
         }
     }
 
+    private final java.util.ArrayDeque<Long> missTimes = new java.util.ArrayDeque<>();
+
+    /** How many reads got no answer in the last windowMs (the Jeep Center's "Missed (last 5 min)"). */
+    public synchronized int missedSince(long windowMs) {
+        long now = clock.getAsLong();
+        while (!missTimes.isEmpty() && now - missTimes.peekFirst() > 10 * 60_000L) missTimes.pollFirst();
+        int n = 0;
+        for (long t : missTimes) if (now - t <= windowMs) n++;
+        return n;
+    }
+
     private void miss(Source src) throws IOException {
+        missTimes.addLast(clock.getAsLong());
+        if (missTimes.size() > 2000) missTimes.pollFirst();
         // Only the working line says whether the engine computer is there; a miss on a visit is just a miss.
         if (src != sched.primary()) return;
         misses++;

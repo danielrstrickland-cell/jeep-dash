@@ -19,6 +19,9 @@ services and drawing, calling into core. Put logic in core with a test; keep app
 - Vehicle on every log: `Vehicle.logTag`, `LogNames.tag/named/commentLine`; CSVs get a `vehicle` column (`DriveLogWriter`, `RollingCapture`, `TuneLog`, `ValueScan`), text logs a `# vehicle=` first line; `DriveLogStore.listVehicleFiles` is what auto-share also picks up.
 - `core/LiveValues`: latest value per id, with staleness. `core/PauseGate`, `app/BusyReceiver`: yield the dongle to Jeep Tune.
 
+## Jeep Center (the technical master screen)
+- `app/JeepCenterActivity` (menu top entry `DashMenu.JEEP_CENTER`, long press on the dash's menu button via `DashView.menuHold`): tabs from `core/CenterTabs`; Live data rows from `core/CenterRows` (groups, units, raw id and answer bytes kept by `LiveValues.putAnswer` where `PollRunner` decodes, spec flags from `Specs.tag` incl. governor pressure `Specs.govTag`); `core/CenterHistory` (60 s graph), `core/CenterRec` ("Jeep diag-date.csv"); System tab `core/CenterSystem` (`Info` filled from `LinkService`: `missedSince`, `lineText`, `dongleName`, `tripMaxCoolantF`, `stallsCaught`, `flashCheckAtMs`); Logs tab `core/CenterLogs` (file kind from name, newest first, unsent) over `DriveLogStore.listAll`; `core/DebugBundle` (zip). Reads only while on screen: it calls `LinkService.setActiveParams`. Maintenance and Manual open `MaintenanceActivity` (extra "tab"). Tests: `JeepCenterTest`. Every action logs to `Diag` (tag CENTER); `LinkService.note("--...")` lines also go to `Diag`; crash reports are copied to Downloads/JeepDash by `DashApp`.
+
 ## Logs and sharing
 - `core/DriveLogWriter`, `RollingCapture`, `TuneLog`, `ValueScan`: CSV writers and captures.
 - `app/DriveLogStore`: saves files to Downloads/JeepDash. `app/DriveShare`: auto-copies finished logs (drive-*, jeepdash-*) to a folder picked once (Google Drive via the system folder picker); Wi-Fi only by default.

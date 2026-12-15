@@ -36,6 +36,9 @@ final class DriveShare {
         return c.getApplicationContext().getSharedPreferences("dash", Context.MODE_PRIVATE);
     }
 
+    /** Names of the files already handed over (the Logs tab's "not yet shared" count). */
+    static Set<String> sentNames(Context c) { return new HashSet<>(prefs(c).getStringSet(K_DONE, new HashSet<>())); }
+
     static boolean on(Context c) { return prefs(c).getString(K_TREE, null) != null; }
 
     static boolean wifiOnly(Context c) { return prefs(c).getBoolean(K_WIFI, true); }
@@ -195,7 +198,7 @@ final class DriveShare {
             if (name == null || done.contains(name) || name.equals(DriveLogStore.openName())) continue;
             try (InputStream in = r.openInputStream(src)) {
                 if (in == null) continue;
-                Uri dst = DocumentsContract.createDocument(r, parent, name.endsWith(".gpx") ? "application/gpx+xml" : name.endsWith(".txt") ? "text/plain" : "text/csv", name);
+                Uri dst = DocumentsContract.createDocument(r, parent, name.endsWith(".gpx") ? "application/gpx+xml" : name.endsWith(".zip") ? "application/zip" : name.endsWith(".txt") ? "text/plain" : "text/csv", name);
                 if (dst == null) throw new java.io.IOException("the folder refused a new file");
                 try (OutputStream out = r.openOutputStream(dst, "w")) {
                     if (out == null) throw new java.io.IOException("could not write to the folder");
@@ -210,6 +213,8 @@ final class DriveShare {
                 break;                          // try again next time, in order
             }
         }
+        if (failed != null) Diag.warn("SHARE", "auto-share failed: " + failed);
+        else if (sent > 0) Diag.info("SHARE", "auto-share sent " + sent + " log(s)");
         p.edit().putStringSet(K_DONE, done).putString(K_STATUS, failed != null
                 ? "Last try failed (" + failed + "); will retry."
                 : sent > 0 ? "Sent " + sent + " log" + (sent == 1 ? "" : "s") + "." : "Up to date.").apply();

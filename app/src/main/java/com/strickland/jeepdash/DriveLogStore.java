@@ -126,6 +126,49 @@ final class DriveLogStore {
         return out;
     }
 
+    /** Every file in Downloads/JeepDash (what the Jeep Center's Logs tab lists), with its size and time; the handle is the content address. */
+    static List<com.strickland.jeepdash.core.CenterLogs.Entry> listAll(Context c) {
+        List<com.strickland.jeepdash.core.CenterLogs.Entry> out = new ArrayList<>();
+        if (Build.VERSION.SDK_INT < 29) return out;
+        String[] cols = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE,
+                MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.DATE_MODIFIED};
+        try (Cursor cur = c.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cols,
+                MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?", new String[]{FOLDER + "%"}, MediaStore.MediaColumns.DATE_ADDED + " DESC")) {
+            if (cur == null) return out;
+            while (cur.moveToNext()) {
+                String name = cur.getString(1);
+                if (name == null) continue;
+                long t = Math.max(cur.getLong(3), cur.getLong(4)) * 1000L;
+                out.add(new com.strickland.jeepdash.core.CenterLogs.Entry(name,
+                        Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, String.valueOf(cur.getLong(0))).toString(), cur.getLong(2), t));
+            }
+        } catch (RuntimeException ignored) {
+            // no access or no storage: an empty list
+        }
+        return out;
+    }
+
+    /** Saves a binary file (the debug bundle's zip) next to the drive logs; null on Android 9 and older or on failure. */
+    static Uri saveBytes(Context c, String name, byte[] data, String mime) {
+        if (Build.VERSION.SDK_INT < 29) return null;
+        try {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            cv.put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER);
+            ContentResolver r = c.getContentResolver();
+            Uri uri = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            if (uri == null) return null;
+            try (OutputStream os = r.openOutputStream(uri, "w")) {
+                if (os == null) return null;
+                os.write(data);
+            }
+            return uri;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
     /** Saved text files (graphics and performance logs) whose names match, e.g. "jeepdash-%". */
     static List<Uri> listNamed(Context c, String like) {
         List<Uri> out = new ArrayList<>();

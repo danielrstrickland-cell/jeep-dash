@@ -22,6 +22,7 @@ public final class Switches {
     public static boolean apply(byte[] reply, LiveValues v, long now) {
         if (reply == null || reply.length < 3 || (reply[0] & 0xff) != 0x1a || (reply[1] & 0xff) != 0x01) return false;
         v.put(RAW, reply[2] & 0xff, now);
+        v.putAnswer(RAW, reply);
         return true;
     }
 

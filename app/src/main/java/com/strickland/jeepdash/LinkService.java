@@ -428,6 +428,8 @@ public class LinkService extends Service {
     private void watchJeep() {
         if (!jeep() || status != Status.LIVE) return;
         long t = now();
+        Double cool = values.get("coolant", t);
+        if (cool != null && (Double.isNaN(tripMaxCoolantF) || cool > tripMaxCoolantF)) tripMaxCoolantF = cool;
         if (jeepAlerts == null) jeepAlerts = new JeepAlerts(this);
         com.strickland.jeepdash.core.OverheatGuard.Alert a = overheat.sample(values, t);
         String c = charging.sample(values, t);
@@ -772,6 +774,49 @@ public class LinkService extends Service {
 
     public com.strickland.jeepdash.core.FlashCheck.Result flashCheckResult() { return flashResult; }
 
+    private volatile long flashAtMs;
+
+    /** When the last backup check finished (wall clock), 0 when none has run since the app started. */
+    public long flashCheckAtMs() { return flashAtMs; }
+
+    // ---------------- what the Jeep Center's System tab shows ----------------
+
+    private volatile String dongleName;
+    private volatile double tripMaxCoolantF = Double.NaN;
+    private volatile int stallCount, glitchCount;
+
+    /** Reads that got no answer in the last windowMs; null when the Jeep line is not the one running. */
+    public Integer missedSince(long windowMs) {
+        Poller r = runner;
+        return r instanceof PollRunner ? ((PollRunner) r).missedSince(windowMs) : null;
+    }
+
+    /** "SCI 7812 slow / fast 62500 off", "generic OBD2 (blocks)" and so on: which line the reads go over. */
+    public String lineText() {
+        Poller r = runner;
+        if (!(r instanceof PollRunner)) return Catalog.porsche() ? "KWP (Cayenne)" : Catalog.silverado() ? "J1850 VPW (Silverado)" : "--";
+        PollRunner p = (PollRunner) r;
+        if (p.onGenericLine()) return "generic OBD2 (ISO), SCI visits";
+        return "SCI 7812 / fast 62500 " + (p.fastRefresh() == PollRunner.Fast.ON ? "on" : p.fastRefresh() == PollRunner.Fast.BACKED_OFF ? "backed off" : "off");
+    }
+
+    /** The dongle's Bluetooth name as the tablet knows it (no address), null before it has been found. */
+    public String dongleName() { return dongleName; }
+
+    /** Highest coolant since this drive's log opened (Fahrenheit), NaN before a reading. */
+    public double tripMaxCoolantF() { return tripMaxCoolantF; }
+
+    /** Engine stops caught by the stall watch since the app started, and read glitches (dongle resets) seen. */
+    public int stallsCaught() { return stallCount; }
+
+    public int glitches() { return glitchCount; }
+
+    /** Writes a line into the app's diagnostics log and the link trace (the Jeep Center's own actions are logged this way). */
+    public void logCenter(String line) {
+        Diag.info("CENTER", line);
+        note("-- center: " + line);
+    }
+
     public Uri flashCheckUri() { return flashUri; }
 
     /** Link thread: the backup check, in place of a live-data read; false when none is wanted. */
@@ -783,6 +828,8 @@ public class LinkService extends Service {
         try {
             com.strickland.jeepdash.core.FlashCheck.Result res = ((PollRunner) r).checkFlash();
             flashResult = res;
+            flashAtMs = System.currentTimeMillis();
+            Diag.info("CENTER", "backup check: " + res.summary());
             note("-- backup check: " + res.summary());
             String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
             flashUri = DriveLogStore.saveText(this, com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(), "backup-check-" + stamp + ".txt"), res.report());
@@ -1334,6 +1381,7 @@ public class LinkService extends Service {
     }
 
     private void note(String line) {
+        if (line.startsWith("--")) Diag.info("LINK", line.substring(2).trim());       // every event line also goes in the app diagnostics log
         trace.add(String.format(java.util.Locale.US, "%8.2f  %s", now() / 1000.0, line));
     }
 
@@ -1660,6 +1708,7 @@ public class LinkService extends Service {
                 }
                 String[] why = {""};
                 BluetoothDevice dev = findDongle(prefs.getString("address", null), why);
+                if (dev != null) { try { dongleName = dev.getName(); } catch (SecurityException ignored) { } }
                 // Not paired: some car radios can only pair phones, so look for the dongle ourselves.
                 if (dev == null && UNPAIRED.equals(why[0])) dev = lookForDongle(why, gen);
                 if (dev == null) {
@@ -1676,7 +1725,7 @@ public class LinkService extends Service {
                 }
                 if (link == null && GATE.isPaused()) continue;
                 if (link == null) {
-                    failures++;
+                    failures++; glitchCount++;
                     // An address remembered from an unpaired dongle may be a dongle that is gone: look again.
                     if (failures >= 3 && !paired(dev)) prefs.edit().remove("address").apply();
                     setStatus(everLive ? Status.RECONNECTING : Status.BUSY, (Catalog.porsche()
@@ -2206,6 +2255,8 @@ public class LinkService extends Service {
             stallCaught = false;
         } else if (rpm < STALL_TO_RPM && !stallCaught && engineRanMs > 0 && at - engineRanMs <= STALL_WITHIN_MS) {
             stallCaught = true;
+            stallCount++;
+            Diag.warn("STALL", "engine stopped by itself (rpm " + Math.round(rpm) + ")");
             RollingCapture m = misfire;
             if (m != null && m.trigger(t, "engine-stopped")) note("-- engine stopped: capture kept (30 s either side)");
         }
@@ -2273,6 +2324,7 @@ public class LinkService extends Service {
             for (Param p : Catalog.all()) ids.add(p.id);
             log = DriveLogStore.open(this, ids);
             logStartMs = t;
+            tripMaxCoolantF = Double.NaN;
             logStartWallMs = System.currentTimeMillis();
             driveWallMs = logStartWallMs;
             rowsSinceFlush = 0;

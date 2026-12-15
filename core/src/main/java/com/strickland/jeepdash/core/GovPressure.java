@@ -58,6 +58,8 @@ public final class GovPressure {
     public static boolean apply(String frame, byte[] reply, LiveValues v, long now) {
         if (reply == null || reply.length < 3 || (reply[0] & 0xff) != 0x14) return false;
         int raw = reply[2] & 0xff;
+        String id = frame.equals(FRAME_TARGET) ? TARGET : frame.equals(FRAME_ACTUAL) ? ACTUAL : ERROR;
+        v.putAnswer(id, reply);
         if (frame.equals(FRAME_TARGET) && (reply[1] & 0xff) == 0x52) v.put(TARGET, raw, now);
         else if (frame.equals(FRAME_ACTUAL) && (reply[1] & 0xff) == 0x53) v.put(ACTUAL, raw, now);
         else if (frame.equals(FRAME_ERROR) && (reply[1] & 0xff) == 0x54) v.put(ERROR, raw >= 128 ? raw - 256 : raw, now);

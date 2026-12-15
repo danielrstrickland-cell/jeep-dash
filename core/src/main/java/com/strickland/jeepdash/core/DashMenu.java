@@ -23,7 +23,7 @@ public final class DashMenu {
             CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan", SCAN_GM = "scan_gm", FULL_TEST = "full_test", FLASH_CHECK = "flash_check", POWER_RUN = "power_run", BRAKE_TEST = "brake_test", TRAIL = "trail", FIND_LINK = "find_link", TESTS = "tests",
             AUTO_START = "auto_start", DRIVE_REPORT = "drive_report", UPDATE = "update", LISTEN = "listen", PROBE = "probe", TUNE_LOG = "tune_log",
             TRUCK = "truck", ADD_TRUCK = "add_truck", QUALITY = "quality", FPS = "fps", PROFILE = "profile", GFX_TOGGLES = "gfx_toggles", GFX_SCALE = "gfx_scale", RES = "res", MODEL_DETAIL = "model_detail", EFFECTS = "effects", CALM = "calm",
-            HEAT = "heat", CRASH = "crash";
+            HEAT = "heat", CRASH = "crash", JEEP_CENTER = "jeep_center";
 
     /** What the menu needs to know, filled in by the dash each time it opens. */
     public static final class State {
@@ -67,10 +67,17 @@ public final class DashMenu {
         public final String title;
         public final List<Entry> entries;
         Group(String title, List<Entry> entries) { this.title = title; this.entries = Collections.unmodifiableList(entries); }
+        /** True for a group that is one entry which opens at once (the Jeep Center), with no second list. */
+        public boolean direct() { return entries.size() == 1 && JEEP_CENTER.equals(entries.get(0).id); }
     }
 
     public static List<Group> build(State s) {
         List<Group> out = new ArrayList<>();
+
+        // the master screen for everything that is not a dash gauge: first in the list, opens directly (see Group.direct)
+        List<Entry> center = new ArrayList<>();
+        center.add(new Entry(JEEP_CENTER, centerTitle(s.vehicle) + " (all values, codes, reports, tests, logs)"));
+        out.add(new Group(centerTitle(s.vehicle), center));
 
         List<Entry> car = new ArrayList<>();
         car.add(new Entry(VEHICLE, "Vehicle: " + s.vehicle.menuName));
@@ -164,6 +171,9 @@ public final class DashMenu {
         add(out, "App", app);
         return out;
     }
+
+    /** "Jeep Center", "Cayenne Center" or "Silverado Center". */
+    public static String centerTitle(Vehicle v) { return (v == null ? Vehicle.JEEP : v).logTag() + " Center"; }
 
     private static void add(List<Group> out, String title, List<Entry> entries) {
         if (!entries.isEmpty()) out.add(new Group(title, entries));

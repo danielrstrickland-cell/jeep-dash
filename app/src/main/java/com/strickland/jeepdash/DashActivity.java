@@ -1059,6 +1059,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 break;
             case "add": addGauge(); break;
             case "menu": showMenu(); break;
+            case "jeep_center": openJeepCenter(); break;
             case "status": showStatus(); break;
             case "notice": showNotice(); break;
             case "music":
@@ -1333,9 +1334,15 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         for (int i = 0; i < titles.length; i++) titles[i] = groups.get(i).title;
         HoloDialogs.show(HoloDialogs.builder(this, holoOn)
                 .setTitle(Catalog.vehicle().title + "  (build " + buildNumber() + ")")
-                .setItems(titles, (dlg, which) -> showGroup(groups.get(which)))
+                .setItems(titles, (dlg, which) -> {
+                    if (groups.get(which).direct()) runEntry(groups.get(which).entries.get(0).id);      // the Jeep Center opens at once
+                    else showGroup(groups.get(which));
+                })
                 .setNegativeButton("Close", null), holoOn, holoState.fx.animateMs > 0);
     }
+
+    /** The master screen for everything that is not a dash gauge (also opened by a long press on the menu button). */
+    private void openJeepCenter() { startActivity(new Intent(this, JeepCenterActivity.class)); }
 
     private void showGroup(DashMenu.Group g) {
         String[] labels = new String[g.entries.size()];
@@ -1368,6 +1375,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     private void runEntry(String id) {
         switch (id) {
+            case DashMenu.JEEP_CENTER: openJeepCenter(); break;
             case DashMenu.VEHICLE: confirmVehicle(); break;
             case DashMenu.FAST:
                 if (service != null) service.setFastRefresh(service.fastRefresh() != PollRunner.Fast.ON);

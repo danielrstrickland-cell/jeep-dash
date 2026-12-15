@@ -70,6 +70,7 @@ public final class Misfire {
             int n = reply[1] & 0xff;
             if (n > CYLINDERS) return false;
             v.put(CYLS, n, now);
+            v.putAnswer(CYLS, reply);
             return true;
         }
         for (int cyl = 1; cyl <= CYLINDERS; cyl++) {
@@ -81,6 +82,7 @@ public final class Misfire {
             packed &= ~(0xfL << (4 * (cyl - 1)));
             packed |= ((long) (raw & 0x0f)) << (4 * (cyl - 1));
             v.put(RAW, packed, now);
+            v.putAnswer(IDS[cyl - 1], reply);
             Integer c = count(raw);
             if (c == null) v.remove(IDS[cyl - 1]);
             else v.put(IDS[cyl - 1], c, now);

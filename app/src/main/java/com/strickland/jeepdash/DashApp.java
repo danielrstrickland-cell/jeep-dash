@@ -29,7 +29,7 @@ public class DashApp extends Application {
         catchCrashes();
         Catalog.useVehicle(vehicle(this));
         // the last run's crash report is written now, while the system log still has why it stopped
-        Thread keep = new Thread(() -> exitReport(this, false), "keep-crash-report");
+        Thread keep = new Thread(() -> { exitReport(this, false); copyJavaCrash(this); }, "keep-crash-report");
         keep.setDaemon(true);
         keep.start();
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
@@ -63,6 +63,21 @@ public class DashApp extends Application {
             }
             if (system != null) system.uncaughtException(thread, e);
         });
+    }
+
+    /** The Java crash file (written while crashing) gets a copy in Downloads/JeepDash at the next start, once, so the Logs tab lists it and auto-share sends it. */
+    private static void copyJavaCrash(Context c) {
+        try {
+            java.io.File f = new java.io.File(c.getFilesDir(), CRASH_FILE);
+            android.content.SharedPreferences p = c.getSharedPreferences(PREFS, MODE_PRIVATE);
+            if (!f.isFile() || f.lastModified() <= p.getLong("crash_copied", 0)) return;
+            String text = lastCrash(c);
+            String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date(f.lastModified()));
+            if (text != null && DriveLogStore.saveText(c, "jeepdash-crash-" + stamp + "-java.txt", text) != null) {
+                p.edit().putLong("crash_copied", f.lastModified()).apply();
+                DriveShare.kick(c);
+            }
+        } catch (RuntimeException ignored) { }
     }
 
     /** The last crash's report, or null when there is none. */
@@ -189,6 +204,11 @@ public class DashApp extends Application {
         } catch (java.io.IOException | RuntimeException ignored) {
             return;
         }
+        // a copy next to the drive logs (Jeep Center > Logs, and auto-share sends it), once per crash
+        try {
+            String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date(f.lastModified()));
+            if (DriveLogStore.saveText(c, "jeepdash-crash-" + stamp + ".txt", text) != null) DriveShare.kick(c);
+        } catch (RuntimeException ignored) { }
         java.io.File[] all = c.getFilesDir().listFiles((d, n) -> n.startsWith("exit-") && n.endsWith(".txt"));
         if (all != null && all.length > 5) {
             java.util.Arrays.sort(all, (x, y) -> Long.compare(x.lastModified(), y.lastModified()));

@@ -40,7 +40,17 @@ public class DashMenuTest {
     }
 
     public static void theTopMenuIsAShortListOfGroups() {
-        T.eq("[Car and connection, Gauges, Look, Music, Fuel, Diagnostics, App]", titles(DashMenu.build(jeepXp())).toString(), "groups");
+        T.eq("[Jeep Center, Car and connection, Gauges, Look, Music, Fuel, Diagnostics, App]", titles(DashMenu.build(jeepXp())).toString(), "groups");
+    }
+
+    public static void jeepCenterIsTheTopEntryAndOpensDirectly() {
+        List<DashMenu.Group> m = DashMenu.build(jeepXp());
+        T.eq("Jeep Center", m.get(0).title, "first group");
+        T.ok(m.get(0).direct(), "opens at once");
+        T.ok(!m.get(1).direct(), "other groups open a list");
+        T.eq("Cayenne Center", DashMenu.centerTitle(Vehicle.PORSCHE), "Cayenne title");
+        T.ok(find(m, DashMenu.MAINT) != null, "Maintenance entry still there");
+        T.ok(find(m, DashMenu.LOGS) != null, "Drive logs entry still there");
     }
 
     public static void entriesSitInTheirGroups() {
