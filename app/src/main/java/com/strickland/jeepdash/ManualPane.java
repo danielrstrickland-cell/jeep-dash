@@ -408,19 +408,43 @@ final class ManualPane {
     };
     private boolean shownActive;
 
+    private String idleLine;                // saved-state line, computed once per rebuild (it reads files)
+
+    private boolean pagesComplete() {
+        CharmDownloadService.State st = CharmDownloadService.state;
+        if (CharmDownloadService.mode == CharmDownloadService.Mode.PAGES && st == CharmDownloadService.State.DONE) return true;
+        if (CharmDownloadService.mode == CharmDownloadService.Mode.PAGES && CharmDownloadService.active()) return false;
+        int total = offline.plan().size();
+        return total > 0 && offline.done().size() >= total;
+    }
+
     private String downloadLine() {
         CharmDownloadService.State st = CharmDownloadService.state;
         if (st == CharmDownloadService.State.IDLE) {
-            int done = offline.done().size(), total = offline.plan().size();
-            if (total == 0) return "";
-            return String.format(Locale.US, "Paused: %,d of %,d found so far \u00b7 %s", done, total, CharmDownloadService.size(offline.bytes()));
+            if (idleLine == null) {
+                int done = offline.done().size(), total = offline.plan().size();
+                StringBuilder b = new StringBuilder();
+                if (total > 0 && done >= total) b.append(String.format(Locale.US, "Downloaded %,d pages \u00b7 %s", done, CharmDownloadService.size(offline.bytes())));
+                else if (total > 0) b.append(String.format(Locale.US, "Paused: %,d of %,d found so far \u00b7 %s", done, total, CharmDownloadService.size(offline.bytes())));
+                int imgs = offline.imageCount();
+                if (imgs > 0) {
+                    int have = imgs - offline.missingImages().size();
+                    if (b.length() > 0) b.append('\n');
+                    b.append(String.format(Locale.US, "Diagrams: %,d of %,d \u00b7 %s", have, imgs, CharmDownloadService.size(offline.imageBytes())));
+                }
+                idleLine = b.toString();
+            }
+            return idleLine;
         }
+        if (st == CharmDownloadService.State.DONE && CharmDownloadService.mode == CharmDownloadService.Mode.IMAGES)
+            return String.format(Locale.US, "Diagrams: all %,d downloaded \u00b7 %s", CharmDownloadService.imgTotal, CharmDownloadService.size(CharmDownloadService.imgBytes));
         return CharmDownloadService.statusLine();
     }
 
     private void rebuildCharmBox() {
         charmBox.removeAllViews();
         progressText = null;
+        idleLine = null;
         if (!"charm".equals(only)) return;
         int topics = store.topics().size(), saved = store.charmSaved() + offline.count();
         shownActive = CharmDownloadService.active();
@@ -444,24 +468,45 @@ final class ManualPane {
             charmBox.addView(progressText, Ui.lp(-1, -2, 0, 12, 0, 0, act));
         }
         LinearLayout row2 = new LinearLayout(act);
+        boolean pagesDone = pagesComplete();
+        boolean imagesMode = CharmDownloadService.mode == CharmDownloadService.Mode.IMAGES && CharmDownloadService.state != CharmDownloadService.State.IDLE;
         if (running) {
             row2.addView(Ui.button(act, "Pause", false, v -> { CharmDownloadService.pause(act); main.postDelayed(this::rebuildCharmBox, 400); }));
-        } else if (partial) {
-            row2.addView(Ui.button(act, "Resume", true, v -> startDownload()));
-        } else if (CharmDownloadService.state != CharmDownloadService.State.DONE) {
-            TextView b = Ui.button(act, "Download full manual (many thousands of pages, about 1 to 2 GB, several hours over one or two nights on Wi-Fi)", true, v -> startDownload());
-            b.setSingleLine(false);
-            row2.addView(b, new LinearLayout.LayoutParams(-2, -2));
+        } else {
+            if (!pagesDone && !imagesMode && partial) {
+                row2.addView(Ui.button(act, "Resume", true, v -> startDownload()));
+            } else if (!pagesDone && !imagesMode) {
+                TextView b = Ui.button(act, "Download full manual (text only, roughly 100 to 300 MB, an hour or two on Wi-Fi)", true, v -> startDownload());
+                b.setSingleLine(false);
+                row2.addView(b, new LinearLayout.LayoutParams(-2, -2));
+            } else if (!pagesDone && partial) {
+                row2.addView(Ui.button(act, "Resume pages", true, v -> startDownload()));
+            }
+            int imgs = offline.imageCount();
+            if (imgs > 0 && !offline.missingImages().isEmpty()) {
+                boolean resumeImages = imagesMode && CharmDownloadService.state != CharmDownloadService.State.DONE;
+                row2.addView(Ui.button(act, resumeImages ? "Resume diagrams" : "Get all diagrams", false, v -> startImages()),
+                        Ui.lp(-2, -2, row2.getChildCount() > 0 ? 8 : 0, 0, 0, 0, act));
+            }
         }
         if (offline.count() > 0 || !line.isEmpty())
             row2.addView(Ui.button(act, "Delete offline copy", false, v -> askDeleteOffline()), Ui.lp(-2, -2, row2.getChildCount() > 0 ? 8 : 0, 0, 0, 0, act));
         charmBox.addView(row2, Ui.lp(-2, -2, 0, 8, 0, 0, act));
+        if (!running && !pagesDone && line.isEmpty())
+            charmBox.addView(Ui.text(act, "Pages come first, engine and computer chapters before the rest. Diagrams load when you open a page online, "
+                    + "or all at once with Get all diagrams (roughly 1 to 2 GB more, Wi-Fi only).", 13, Ui.T2), Ui.lp(-1, -2, 0, 8, 0, 0, act));
         if (!ticking && (running || progressText != null)) { ticking = true; main.postDelayed(tick, 1000); }
+    }
+
+    private void startImages() {
+        CharmDownloadService.start(act, CharmDownloadService.Mode.IMAGES);
+        status.setText("Getting diagrams on Wi-Fi only, up to two at a time. You can leave the screen; it keeps going.");
+        main.postDelayed(this::rebuildCharmBox, 600);
     }
 
     private void startDownload() {
         CharmDownloadService.start(act);
-        status.setText("Downloading on Wi-Fi only, one page a second. You can leave the screen; it keeps going.");
+        status.setText("Downloading text on Wi-Fi only, up to two pages at a time. You can leave the screen; it keeps going.");
         main.postDelayed(this::rebuildCharmBox, 600);
     }
 
@@ -475,6 +520,9 @@ final class ManualPane {
                     CharmDownloadService.state = CharmDownloadService.State.IDLE;
                     CharmDownloadService.doneCount = 0;
                     CharmDownloadService.totalCount = 0;
+                    CharmDownloadService.imgDone = 0;
+                    CharmDownloadService.imgTotal = 0;
+                    CharmDownloadService.mode = CharmDownloadService.Mode.PAGES;
                     main.post(() -> { rebuildCharmBox(); runSearch(); status.setText("Offline copy deleted."); });
                 }))
                 .setNegativeButton("Cancel", null).show();
@@ -686,6 +734,32 @@ final class ManualPane {
                 + "<p>Not downloaded yet</p></body></html>", "text/html", "UTF-8", null);
     }
 
+    private static final String PLACEHOLDER = "<svg xmlns='http://www.w3.org/2000/svg' width='240' height='32'>"
+            + "<rect width='240' height='32' fill='#f2f2f2'/><text x='8' y='20' font-family='sans-serif' font-size='12' fill='#777'>"
+            + "Diagram not downloaded yet</text></svg>";
+
+    /**
+     * A page's image that is not on the tablet (the download is text first): fetched now when online (same pacing and
+     * User-Agent as the download, charm.li only), saved and shown; otherwise a small muted placeholder. Runs on a WebView
+     * thread, so it may block.
+     */
+    private WebResourceResponse missingImage(File f) {
+        String remote = offline.remoteFor(f);
+        if (remote != null && online() && CharmNet.pausedFor() == 0 && !offline.isGone(remote)) {
+            try {
+                CharmNet.Res r = CharmNet.fetch(null, remote, 8_000_000, () -> false);
+                if (r.code == 200 && r.data != null && (r.type.isEmpty() || r.type.startsWith("image/"))) {
+                    offline.saveImage(remote, r.data);
+                    String type = r.type.isEmpty() ? "image/" + CharmCrawl.imageExt(remote).replace("jpg", "jpeg").replace("img", "png") : r.type.split(";")[0].trim();
+                    return new WebResourceResponse(type, null, new java.io.ByteArrayInputStream(r.data));
+                }
+                if (CharmCrawl.shouldBackOff(r.code)) CharmNet.pauseAll(60_000);
+                else if (CharmCrawl.isGone(r.code)) offline.markGone(remote);
+            } catch (IOException | RuntimeException e) { /* offline after all: the placeholder */ }
+        }
+        return new WebResourceResponse("image/svg+xml", "UTF-8", new java.io.ByteArrayInputStream(PLACEHOLDER.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
     /** Only the offline copy and the pages Dan opened by hand may be read from files. */
     private boolean ownFile(String fileUrl) {
         try {
@@ -730,6 +804,10 @@ final class ManualPane {
                     String u = r.getUrl().toString();
                     if (u.startsWith("file://") && !ownFile(u))
                         return new WebResourceResponse("text/plain", "UTF-8", new java.io.ByteArrayInputStream(new byte[0]));
+                    if (u.startsWith("file://")) {
+                        File f = new File(java.net.URI.create(u).getPath());
+                        if (offline.isImageFile(f) && !f.exists()) return missingImage(f);
+                    }
                     return null;
                 }
 

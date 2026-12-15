@@ -6,6 +6,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.TreeSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,7 +26,9 @@ public final class CharmCrawl {
     private CharmCrawl() { }
 
     public static final String USER_AGENT = "JeepDash/1.0 (personal offline copy)";
-    public static final long MIN_GAP_MS = 1000;
+    /** Overall pacing: request starts are at least this far apart across all workers (2 a second at most). */
+    public static final long MIN_GAP_MS = 500;
+    public static final int MAX_IN_FLIGHT = 2;
     public static final long MIN_FREE_BYTES = 1_000_000_000L;
 
     static final String VEHICLE_97 = "Grand Cherokee 4WD V8-5.2L VIN Y";
@@ -114,6 +120,158 @@ public final class CharmCrawl {
             if (inScope(u)) out.add(u);
         }
         return new ArrayList<>(out);
+    }
+
+    // ---------------- priority order ----------------
+
+    public static final int BANDS = 7;
+    private static final String[] BAND_NAMES = {"Engine, cooling and exhaust", "Powertrain management", "Sensors and switches",
+            "Transmission and drivetrain", "Maintenance and specifications", "Everything else", "Diagrams and parts and labor"};
+    /** Folders inside a chapter that go first, in order (the rest of the chapter follows). */
+    private static final String[][] FIRST_IN_CHAPTER = {
+            {"Engine"},
+            {"Fuel Delivery and Air Induction", "Ignition System", "Computers and Control Systems"},
+            {},
+            {"Automatic Transmission/Transaxle", "Transfer Case"},
+            {"Maintenance", "Specifications"},
+            {},
+            {}};
+
+    public static String bandName(int band) { return band < 0 || band >= BAND_NAMES.length ? "" : BAND_NAMES[band]; }
+
+    /** 0 to 6: the priority band of a page (see the order in the download: engine first, diagrams and parts and labor last). */
+    public static int band(String url) {
+        List<String> s = segments(normalize(url));
+        if (s.size() < 4) return 5;
+        if (s.get(3).equals("Parts and Labor")) return 6;
+        for (int i = 4; i < s.size(); i++) if (s.get(i).equals("Diagrams")) return 6;
+        String chapter = s.size() > 4 ? s.get(4) : "";
+        switch (chapter) {
+            case "Engine, Cooling and Exhaust": return 0;
+            case "Powertrain Management": return 1;
+            case "Sensors and Switches": return 2;
+            case "Transmission and Drivetrain": return 3;
+            case "Maintenance": case "Specifications": return 4;
+            default: return 5;
+        }
+    }
+
+    /** 0 for the folder inside the chapter that goes first, 1 for the next, and so on; after them the rest of the chapter. */
+    private static int sub(String url, int band) {
+        List<String> s = segments(normalize(url));
+        String[] first = FIRST_IN_CHAPTER[band];
+        if (band == 4) return s.size() > 4 && s.get(4).equals("Specifications") ? 1 : 0;
+        if (band == 6) return s.size() > 3 && s.get(3).equals("Parts and Labor") ? 1 : 0;
+        String folder = s.size() > 5 ? s.get(5) : "";
+        for (int i = 0; i < first.length; i++) if (first[i].equals(folder)) return i;
+        return first.length;
+    }
+
+    /** 0 for the 1998 5.9 and 1 for the 97 5.2 in the engine and computer chapters (his engine and PCM are the 98 5.9's); 0 elsewhere. */
+    private static int yearRank(String url, int band) {
+        if (band > 2) return 0;
+        List<String> s = segments(normalize(url));
+        return s.size() > 1 && s.get(1).equals("1998") ? 0 : 1;
+    }
+
+    /** Sort key: band, then folder inside the chapter, then the vehicle; smaller goes first. */
+    public static int rank(String url) {
+        int b = band(url);
+        return (b * 100 + Math.min(sub(url, b), 9)) * 10 + yearRank(url, b);
+    }
+
+    /** "Engine and fuel ready · now Transmission and drivetrain" from the band being worked on; "" when nothing is left. */
+    public static String bandStatus(int current) {
+        if (current < 0 || current >= BANDS) return "";
+        String n = BAND_NAMES[current];
+        String low = n.substring(0, 1).toLowerCase(Locale.ROOT) + n.substring(1);
+        return current >= 2 ? "Engine and fuel ready \u00b7 now " + low : "Now " + low;
+    }
+
+    /**
+     * The download queue in priority order, safe to share between workers. Pages sort by {@link #rank}; inside one rank they
+     * keep the order they were added, except a sub-page found inside a page, which takes its parent's rank and goes to the
+     * front of it. take() blocks until a page is ready; it returns null when nothing is left and no page is still being
+     * fetched (a page being fetched may yet find sub-pages), or after close().
+     */
+    public static final class Queue {
+        private static final class Item {
+            final String url; final int rank; final long seq; boolean done;
+            Item(String url, int rank, long seq) { this.url = url; this.rank = rank; this.seq = seq; }
+        }
+        private static final Comparator<Item> ORDER = (a, b) -> a.rank != b.rank ? Integer.compare(a.rank, b.rank) : Long.compare(a.seq, b.seq);
+        private final Map<String, Item> all = new HashMap<>();
+        private final TreeSet<Item> pending = new TreeSet<>(ORDER);
+        private long back, front;
+        private int active;
+        private boolean closed;
+
+        /** Adds a page at the back of its rank; false when already known. */
+        public synchronized boolean add(String url) {
+            String u = normalize(url);
+            if (all.containsKey(u)) return false;
+            Item it = new Item(u, rank(u), back++);
+            all.put(u, it);
+            pending.add(it);
+            notifyAll();
+            return true;
+        }
+
+        /** Adds a sub-page at the front of its parent's rank; false when already known. */
+        public synchronized boolean addChild(String url, String parentUrl) {
+            String u = normalize(url);
+            if (all.containsKey(u)) return false;
+            Item p = all.get(normalize(parentUrl));
+            Item it = new Item(u, p != null ? p.rank : rank(u), --front);
+            all.put(u, it);
+            pending.add(it);
+            notifyAll();
+            return true;
+        }
+
+        /** Notes a page finished earlier (known, not queued). */
+        public synchronized void addDone(String url) {
+            String u = normalize(url);
+            Item it = all.get(u);
+            if (it == null) { it = new Item(u, rank(u), back++); all.put(u, it); }
+            it.done = true;
+            pending.remove(it);
+        }
+
+        public synchronized String take() throws InterruptedException {
+            while (!closed) {
+                Item it = pending.pollFirst();
+                if (it != null) { active++; return it.url; }
+                if (active == 0) return null;
+                wait(1000);
+            }
+            return null;
+        }
+
+        /** The page taken has been handled (sub-pages already added). */
+        public synchronized void finish(String url) {
+            Item it = all.get(normalize(url));
+            if (it != null) it.done = true;
+            if (active > 0) active--;
+            notifyAll();
+        }
+
+        public synchronized void close() { closed = true; notifyAll(); }
+        public synchronized int known() { return all.size(); }
+        public synchronized int pending() { return pending.size() + active; }
+        public synchronized int doneCount() { int n = 0; for (Item it : all.values()) if (it.done) n++; return n; }
+
+        /** The band of the next page to fetch, or of one being fetched when none wait; -1 when nothing is left. */
+        public synchronized int currentBand() { return pending.isEmpty() ? -1 : pending.first().rank / 1000; }
+
+        /** Every known page, finished or not, in priority order (what plan.txt keeps; reloading it with add() restores the order). */
+        public synchronized List<String> snapshot() {
+            List<Item> l = new ArrayList<>(all.values());
+            l.sort(ORDER);
+            List<String> out = new ArrayList<>(l.size());
+            for (Item it : l) out.add(it.url);
+            return out;
+        }
     }
 
     // ---------------- sub-pages ----------------

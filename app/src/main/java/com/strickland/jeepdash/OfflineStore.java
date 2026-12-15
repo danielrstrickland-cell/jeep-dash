@@ -26,12 +26,15 @@ import java.util.Set;
 /**
  * The offline copy of charm.li (filesDir/charm/offline, app-private, never in the repo or the APK):
  * pages/(hash).html (images pointed at ../img/), pages/(hash).txt (plain text for snippets), img/(hash).(ext),
- * text.log (append-only: address, title, lower-case text; loaded once for search), plan.txt (the queue) and
- * done.txt (append-only list of pages finished or skipped).
+ * text.log (append-only: address, title, lower-case text; loaded once for search), plan.txt (every known page in priority
+ * order) and done.txt (append-only list of pages finished or skipped). The download fetches pages only: images.txt keeps the
+ * remote address of every image a page holds (the saved page points at img/ whether or not the file is there yet) and
+ * imggone.txt the ones charm.li does not have. All writes go through synchronized methods, so two download threads and the
+ * viewer can share the store.
  */
 final class OfflineStore {
     private static OfflineStore inst;
-    private final File root, pages, imgs, log, planFile, doneFile, foundFile, scannedFile;
+    private final File root, pages, imgs, log, planFile, doneFile, foundFile, scannedFile, imgListFile, imgGoneFile;
 
     // search index, loaded lazily (lower-case text, one entry per page)
     private boolean loaded;
@@ -49,6 +52,8 @@ final class OfflineStore {
         doneFile = new File(root, "done.txt");
         foundFile = new File(root, "found.txt");
         scannedFile = new File(root, "scanned.txt");
+        imgListFile = new File(root, "images.txt");
+        imgGoneFile = new File(root, "imggone.txt");
     }
 
     static synchronized OfflineStore get(Context c) {
@@ -84,7 +89,7 @@ final class OfflineStore {
     }
 
     private static void writeAtomic(File f, byte[] data) throws IOException {
-        File tmp = new File(f.getPath() + ".tmp");
+        File tmp = new File(f.getPath() + "." + Thread.currentThread().getId() + "." + System.nanoTime() + ".tmp");
         try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(data); }
         Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
     }
@@ -111,6 +116,56 @@ final class OfflineStore {
     synchronized Set<String> done() { return new HashSet<>(lines(doneFile)); }
 
     synchronized void markDone(String url) throws IOException { append(doneFile, url); }
+
+    // ---------------- images (fetched later, on demand or all at once) ----------------
+
+    private Set<String> imgSet, goneSet;
+    private Map<String, String> imgByFile;
+
+    private void loadImages() {
+        if (imgSet != null) return;
+        imgSet = new java.util.LinkedHashSet<>(lines(imgListFile));
+        goneSet = new HashSet<>(lines(imgGoneFile));
+        imgByFile = new HashMap<>();
+        for (String u : imgSet) imgByFile.put(CharmCrawl.imageFile(u), u);
+    }
+
+    /** Remembers the remote address of images a saved page points at (new ones only). */
+    synchronized void addImages(List<String> urls) throws IOException {
+        loadImages();
+        for (String u : urls) if (imgSet.add(u)) { imgByFile.put(CharmCrawl.imageFile(u), u); append(imgListFile, u); }
+    }
+
+    /** The remote address for a file in img/, or null when no page asked for it. */
+    synchronized String remoteFor(File f) {
+        loadImages();
+        return imgByFile.get(f.getName());
+    }
+
+    boolean isImageFile(File f) { return f.getParentFile() != null && f.getParentFile().equals(imgs); }
+
+    synchronized void markGone(String url) throws IOException {
+        loadImages();
+        if (goneSet.add(url)) append(imgGoneFile, url);
+    }
+
+    synchronized boolean isGone(String url) { loadImages(); return goneSet.contains(url); }
+
+    synchronized int imageCount() { loadImages(); return imgSet.size(); }
+
+    /** Images no page can show yet: not on the tablet and not known to be missing at charm.li, in the order pages were saved. */
+    synchronized List<String> missingImages() {
+        loadImages();
+        List<String> out = new ArrayList<>();
+        for (String u : imgSet) if (!goneSet.contains(u) && !imageFile(u).exists()) out.add(u);
+        return out;
+    }
+
+    /** Keeps one downloaded image; returns its size. */
+    synchronized long saveImage(String url, byte[] data) throws IOException {
+        writeAtomic(imageFile(url), data);
+        return data.length;
+    }
 
     // ---------------- sub-pages found inside downloaded pages ----------------
 
@@ -198,6 +253,13 @@ final class OfflineStore {
         catch (IOException | RuntimeException e) { return null; }
     }
 
+    long imageBytes() {
+        long n = 0;
+        File[] fs = imgs.listFiles();
+        if (fs != null) for (File f : fs) n += f.length();
+        return n;
+    }
+
     long bytes() {
         long n = 0;
         for (File d : new File[]{pages, imgs}) {
@@ -217,6 +279,11 @@ final class OfflineStore {
         doneFile.delete();
         foundFile.delete();
         scannedFile.delete();
+        imgListFile.delete();
+        imgGoneFile.delete();
+        imgSet = null;
+        goneSet = null;
+        imgByFile = null;
         foundSet = null;
         urls.clear();
         titles.clear();

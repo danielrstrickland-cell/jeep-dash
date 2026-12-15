@@ -91,8 +91,8 @@ public final class CharmCrawlTest {
         T.ok(CharmCrawl.shouldBackOff(429) && CharmCrawl.shouldBackOff(503) && !CharmCrawl.shouldBackOff(404) && !CharmCrawl.shouldBackOff(200), "codes");
         T.ok(CharmCrawl.isGone(404) && !CharmCrawl.isGone(500), "gone");
         T.eq(0L, CharmCrawl.waitMs(0, 5000), "first request");
-        T.eq(600L, CharmCrawl.waitMs(10_000, 10_400), "one per second");
-        T.eq(0L, CharmCrawl.waitMs(10_000, 11_500), "long enough ago");
+        T.eq(100L, CharmCrawl.waitMs(10_000, 10_400), "two a second at most");
+        T.eq(0L, CharmCrawl.waitMs(10_000, 10_500), "long enough ago");
     }
 
     static ManualSearch.Hit text(String url, String title, double score) {
@@ -189,5 +189,143 @@ public final class CharmCrawlTest {
         T.ok(CharmCrawl.isBelow(page, page + "x/"), "below");
         T.ok(!CharmCrawl.isBelow(page, page), "not itself");
         T.ok(!CharmCrawl.isBelow(page, V97), "not above");
+    }
+
+    static final String R97 = V97 + "Repair%20and%20Diagnosis/";
+    static final String R98 = V98 + "Repair%20and%20Diagnosis/";
+
+    public static void bands() {
+        T.eq(0, CharmCrawl.band(R98 + "Engine%2C%20Cooling%20and%20Exhaust/Engine/Oil/"), "engine");
+        T.eq(1, CharmCrawl.band(R98 + "Powertrain%20Management/Ignition%20System/Coil/"), "powertrain");
+        T.eq(2, CharmCrawl.band(R97 + "Sensors%20and%20Switches/Sensors%20and%20Switches%20-%20Powertrain%20Management/X/"), "sensors chapter");
+        T.eq(3, CharmCrawl.band(R97 + "Transmission%20and%20Drivetrain/Transfer%20Case/Fluid/"), "transmission");
+        T.eq(4, CharmCrawl.band(R97 + "Specifications/Capacity%20Specifications/X/"), "specifications");
+        T.eq(4, CharmCrawl.band(R97 + "Maintenance/Fluids/X/"), "maintenance");
+        T.eq(5, CharmCrawl.band(R97 + "Brakes%20and%20Traction%20Control/Pads/X/"), "everything else");
+        T.eq(6, CharmCrawl.band(R97 + "Diagrams/Electrical%20Diagrams/X/"), "wiring diagrams");
+        T.eq(6, CharmCrawl.band(R97 + "Cruise%20Control/Diagrams/X/"), "diagrams inside a chapter");
+        T.eq(6, CharmCrawl.band(R97 + "Powertrain%20Management/Diagrams/X/"), "diagrams inside powertrain");
+        T.eq(6, CharmCrawl.band(V97 + "Parts%20and%20Labor/Engine%2C%20Cooling%20and%20Exhaust/Engine/X/"), "parts and labor last");
+        T.eq(0, CharmCrawl.band(R97.replace("/Jeep/", "/Jeep%20Truck/") + "Engine%2C%20Cooling%20and%20Exhaust/Engine/X/"), "Jeep Truck spelling");
+        T.eq("Engine and fuel ready \u00b7 now transmission and drivetrain", CharmCrawl.bandStatus(3), "status text");
+        T.eq("Now engine, cooling and exhaust", CharmCrawl.bandStatus(0), "first band text");
+        T.eq("", CharmCrawl.bandStatus(-1), "nothing left");
+    }
+
+    static List<String> drain(CharmCrawl.Queue q) throws InterruptedException {
+        List<String> out = new ArrayList<>();
+        for (String u = q.take(); u != null; u = q.take()) { out.add(u); q.finish(u); }
+        return out;
+    }
+
+    public static void priorityOrder() throws InterruptedException {
+        String eng = "Engine%2C%20Cooling%20and%20Exhaust/", pt = "Powertrain%20Management/";
+        String[] urls = {
+                V97 + "Parts%20and%20Labor/Brakes/Pads/",
+                R97 + "Diagrams/Electrical%20Diagrams/W1/",
+                R97 + "Brakes%20and%20Traction%20Control/Pads/",
+                R97 + "Specifications/Capacity%20Specifications/Oil/",
+                R97 + "Transmission%20and%20Drivetrain/Transfer%20Case/TC1/",
+                R97 + "Transmission%20and%20Drivetrain/Differential%20Assembly/D1/",
+                R97 + "Transmission%20and%20Drivetrain/Automatic%20Transmission%2FTransaxle/AT1/",
+                R97 + "Sensors%20and%20Switches/Sensors%20and%20Switches%20-%20Engine/S1/",
+                R97 + pt + "Computers%20and%20Control%20Systems/PCM97/",
+                R98 + pt + "Computers%20and%20Control%20Systems/PCM98/",
+                R98 + pt + "Ignition%20System/IGN98/",
+                R98 + pt + "Fuel%20Delivery%20and%20Air%20Induction/FUEL98/",
+                R97 + pt + "Fuel%20Delivery%20and%20Air%20Induction/FUEL97/",
+                R98 + pt + "Emission%20Control%20Systems/EMI98/",
+                R97 + eng + "Cooling%20System/COOL97/",
+                R97 + eng + "Engine/ENG97/",
+                R98 + eng + "Cooling%20System/COOL98/",
+                R98 + eng + "Engine/ENG98/",
+        };
+        CharmCrawl.Queue q = new CharmCrawl.Queue();
+        for (String u : urls) T.ok(q.add(u), "added");
+        T.ok(!q.add(urls[0]), "once");
+        List<String> got = drain(q);
+        String[] want = {"ENG98", "ENG97", "COOL98", "COOL97", "FUEL98", "FUEL97", "IGN98", "PCM98", "PCM97", "EMI98", "S1",
+                "AT1", "TC1", "D1", "Oil", "Pads", "W1", "Pads"};
+        T.eq(want.length, got.size(), "all pages");
+        for (int i = 0; i < want.length; i++) {
+            String g = got.get(i);
+            String last = g.replaceAll(".*/([^/]+)/$", "$1");
+            T.ok(last.equals(want[i]), "position " + i + " wants " + want[i] + " got " + last);
+        }
+        T.ok(got.get(16).contains("Diagrams") && got.get(17).contains("Parts%20and%20Labor"), "diagrams then parts and labor");
+    }
+
+    public static void subPagesGoToFrontOfParentsBand() throws InterruptedException {
+        String eng = R98 + "Engine%2C%20Cooling%20and%20Exhaust/Engine/";
+        CharmCrawl.Queue q = new CharmCrawl.Queue();
+        q.add(eng + "A/");
+        q.add(eng + "B/");
+        q.add(R98 + "Powertrain%20Management/Ignition%20System/C/");
+        q.add(R97 + "Brakes%20and%20Traction%20Control/Z/");
+        String first = q.take();
+        T.eq(eng + "A/", first, "A first");
+        T.ok(q.addChild(eng + "A/Proc1/", first) && q.addChild(eng + "A/Proc2/", first), "children added");
+        T.ok(!q.addChild(eng + "A/Proc1/", first), "child once");
+        q.finish(first);
+        List<String> rest = drain(q);
+        T.eq(eng + "A/Proc2/", rest.get(0), "newest child at the very front");
+        T.eq(eng + "A/Proc1/", rest.get(1), "then the earlier child");
+        T.eq(eng + "B/", rest.get(2), "then the band's other pages");
+        T.ok(rest.get(3).contains("Ignition") && rest.get(4).contains("Brakes"), "later bands after");
+        // a child of a late-band page stays in its own band
+        CharmCrawl.Queue q2 = new CharmCrawl.Queue();
+        q2.add(R97 + "Brakes%20and%20Traction%20Control/Z/");
+        q2.add(R97 + "Transmission%20and%20Drivetrain/Transfer%20Case/T/");
+        String z = q2.take();
+        T.ok(z.contains("Transfer"), "transfer case first");
+        q2.addChild(R97 + "Transmission%20and%20Drivetrain/Transfer%20Case/T/Fluid/", z);
+        q2.finish(z);
+        List<String> r2 = drain(q2);
+        T.ok(r2.get(0).endsWith("/Fluid/") && r2.get(1).contains("Brakes"), "child before the later band");
+    }
+
+    public static void queueSurvivesRestart() throws InterruptedException {
+        String eng = R98 + "Engine%2C%20Cooling%20and%20Exhaust/Engine/";
+        CharmCrawl.Queue q = new CharmCrawl.Queue();
+        q.add(R97 + "Brakes%20and%20Traction%20Control/Z/");
+        q.add(eng + "A/");
+        q.add(eng + "B/");
+        String a = q.take();
+        q.addChild(eng + "A/Kid/", a);
+        q.finish(a);
+        List<String> saved = q.snapshot();
+        T.eq(4, saved.size(), "all known pages kept");
+        T.eq(eng + "A/Kid/", saved.get(0), "child at the front of the saved order");
+        CharmCrawl.Queue again = new CharmCrawl.Queue();
+        for (String u : saved) again.add(u);
+        again.addDone(a);
+        T.eq(3, again.pending(), "done page is not queued again");
+        List<String> rest = drain(again);
+        T.eq(eng + "A/Kid/", rest.get(0), "same order after a restart");
+        T.eq(eng + "B/", rest.get(1), "then B");
+        T.eq(-1, again.currentBand(), "nothing left");
+    }
+
+    public static void queueIsThreadSafe() throws Exception {
+        CharmCrawl.Queue q = new CharmCrawl.Queue();
+        for (int i = 0; i < 300; i++) q.add(R97 + "Brakes%20and%20Traction%20Control/P" + i + "/");
+        final java.util.concurrent.ConcurrentHashMap<String, Boolean> seen = new java.util.concurrent.ConcurrentHashMap<>();
+        final java.util.concurrent.atomic.AtomicInteger dup = new java.util.concurrent.atomic.AtomicInteger();
+        Thread[] ts = new Thread[2];
+        for (int t = 0; t < ts.length; t++) {
+            ts[t] = new Thread(() -> {
+                try {
+                    for (String u = q.take(); u != null; u = q.take()) {
+                        if (seen.put(u, true) != null) dup.incrementAndGet();
+                        if (u.endsWith("/P7/")) q.addChild(R97 + "Brakes%20and%20Traction%20Control/P7/Kid/", u);
+                        q.finish(u);
+                    }
+                } catch (InterruptedException e) { /* ends */ }
+            });
+            ts[t].start();
+        }
+        for (Thread t : ts) t.join(10_000);
+        T.eq(0, dup.get(), "no page taken twice");
+        T.eq(301, seen.size(), "every page and the discovered one, once");
     }
 }
