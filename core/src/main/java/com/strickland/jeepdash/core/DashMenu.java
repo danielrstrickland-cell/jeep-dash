@@ -13,7 +13,7 @@ import java.util.Locale;
 public final class DashMenu {
     private DashMenu() { }
 
-    public static final String RECORD_ALL = "record_all", SERVICE = "service";
+    public static final String RECORD_ALL = "record_all", SERVICE = "service", MAINT = "maint";
     public static final String VEHICLE = "vehicle", FAST = "fast", STALL_WATCH = "stall_watch", SPEED_CORRECTION = "speed_correction",
             BLUETOOTH = "bluetooth", LINK_LOG = "link_log", LINK_REPORT = "link_report",
             EDIT = "edit", ADD = "add", SNAP = "snap", RESET = "reset",
@@ -29,6 +29,7 @@ public final class DashMenu {
     public static final class State {
         public Vehicle vehicle = Vehicle.JEEP;
         public String serviceLine;             // the Cayenne's oil-change countdown; null on the Jeep
+        public String maintLine;               // the Jeep's oil due line from Maintenance; null when not known
         public String look = "xp";
         public String nextLook;
         public boolean linked;                 // the link service is bound
@@ -78,6 +79,8 @@ public final class DashMenu {
                 + (s.recordAll ? " (every value read; each updates less often)" : " (only what is on screen)")));
         car.add(new Entry(SPEED_CORRECTION, correctionLabel(s.speedCorrectionPct)));
         if (s.vehicle == Vehicle.PORSCHE && s.serviceLine != null) car.add(new Entry(SERVICE, s.serviceLine + ": tap when changed, or to set the interval"));
+        if (s.vehicle == Vehicle.JEEP) car.add(new Entry(MAINT, "Maintenance" + (s.maintLine == null ? "" : ": " + s.maintLine)
+                + " (due list, service log, issues, manuals)"));
         car.add(new Entry(BLUETOOTH, "Android Bluetooth settings (to pair the dongle)"));
         if (s.vehicle == Vehicle.PORSCHE) car.add(new Entry(LINK_REPORT, "Link report (photo pages: connection, values, notes)"));
         car.add(new Entry(LINK_LOG, "Share link log (for troubleshooting)"));

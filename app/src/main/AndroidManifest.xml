@@ -40,6 +40,12 @@
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape" />
         <activity
+            android:name=".MaintenanceActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:screenOrientation="sensorLandscape" />
+        <activity
             android:name=".LinkReportActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false"

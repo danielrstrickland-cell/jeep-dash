@@ -78,4 +78,6 @@ dependencies {
     // does not use AndroidX.
     implementation('com.google.android.filament:filament-android:1.69.5') { exclude group: 'androidx.annotation' }
     implementation('com.google.android.filament:gltfio-android:1.69.5') { exclude group: 'androidx.annotation' }
+    // Text extraction from the owner's own PDF manuals (Maintenance > Manual search). Apache 2.0.
+    implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
 }

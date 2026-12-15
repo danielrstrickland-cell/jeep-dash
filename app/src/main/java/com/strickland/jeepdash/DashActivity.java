@@ -354,7 +354,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     // ---------------- learning alerts: one line on the dash (see NormalReadings) ----------------
 
-    private long noticeAt;
+    private long noticeAt, maintNoteAt;
+    private String maintNote;
 
     /** The unit each gauge on the layout is shown in, by value id, so the notice speaks the same units. */
     private Map<String, String> gaugeUnits() {
@@ -398,7 +399,13 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         String n = NormalStore.get(this).notice(gaugeUnits());
         String cay = cayenneLine();
         String jeepLine = service == null ? "" : service.jeepAlertLine();
-        String line = !jeepLine.isEmpty() ? jeepLine : !tabletLine.isEmpty() ? tabletLine : cay != null ? cay : n == null ? "" : n;
+        if (Catalog.vehicle() == Vehicle.JEEP) {
+            // one quiet note when a Maintenance item first turns due (see MaintSchedule.takeAlerts); gone after a minute or a tap
+            String r = MaintStore.get(this).takeReminder();
+            if (r != null) { maintNote = r; maintNoteAt = noticeAt; }
+            if (maintNote != null && noticeAt - maintNoteAt > 60_000) maintNote = null;
+        }
+        String line = !jeepLine.isEmpty() ? jeepLine : !tabletLine.isEmpty() ? tabletLine : maintNote != null ? maintNote : cay != null ? cay : n == null ? "" : n;
         if (!line.equals(view.chrome.notice)) {
             view.chrome.notice = line;
             view.invalidate();
@@ -420,6 +427,12 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         }
         if (n.equals(tabletLine)) {
             showTabletHeat();
+            return;
+        }
+        if (n.equals(maintNote)) {
+            maintNote = null;
+            refreshNotice();
+            startActivity(new Intent(this, MaintenanceActivity.class));
             return;
         }
         if (n.equals(cayenneLine())) {
@@ -1250,6 +1263,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         s.recordAll = service != null && service.recordAll();
         s.stallAvailable = service != null && service.stallWatchAvailable();
         s.stallOn = service != null && service.stallWatchOn();
+        if (s.vehicle == Vehicle.JEEP) s.maintLine = MaintStore.get(this).oilLine();
         if (s.vehicle == Vehicle.PORSCHE && service != null) s.serviceLine = service.oilCountdown().label();
         if (s.fastAvailable) {
             PollRunner.Fast f = service.fastRefresh();
@@ -1334,6 +1348,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 break;
             case DashMenu.SPEED_CORRECTION: chooseSpeedCorrection(); break;
             case DashMenu.SERVICE: chooseService(); break;
+            case DashMenu.MAINT: startActivity(new Intent(this, MaintenanceActivity.class)); break;
             case DashMenu.BLUETOOTH: openBluetoothSettings(); break;
             case DashMenu.LINK_LOG: shareLinkLog(); break;
             case DashMenu.EDIT: onDashAction("edit"); break;

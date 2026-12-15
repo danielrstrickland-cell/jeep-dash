@@ -1,0 +1,339 @@
+package com.strickland.jeepdash;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+
+import com.strickland.jeepdash.core.CharmTopics;
+import com.strickland.jeepdash.core.ManualSearch;
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
+import com.tom_roush.pdfbox.io.MemoryUsageSetting;
+import com.tom_roush.pdfbox.pdmodel.PDDocument;
+import com.tom_roush.pdfbox.pdmodel.PDPage;
+import com.tom_roush.pdfbox.text.PDFTextStripper;
+import com.tom_roush.pdfbox.text.TextPosition;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The owner's manuals, kept only in the app's private storage (filesDir/manuals): each PDF copied in, plus a
+ * per-page text index made at import. Also holds the charm.li topic list and the pages Dan opened there
+ * (filesDir/charm), and bookmarks. Nothing here is ever written to public storage or the repo.
+ */
+final class ManualStore {
+    static final class Manual {
+        final String id, name;
+        final int pages;
+        final boolean noText;
+        Manual(String id, String name, int pages, boolean noText) { this.id = id; this.name = name; this.pages = pages; this.noText = noText; }
+    }
+
+    static final class Bookmark {
+        final String manualId, label;
+        final int page;
+        Bookmark(String manualId, int page, String label) { this.manualId = manualId; this.page = page; this.label = label; }
+    }
+
+    interface Progress { void on(String name, int done, int total); }
+
+    private static ManualStore inst;
+    private final Context ctx;
+    private final File dir, charmDir;
+    private final Map<String, List<String>> textCache = new HashMap<>();
+    private PDDocument openDoc;
+    private String openDocId;
+
+    private ManualStore(Context c) {
+        ctx = c.getApplicationContext();
+        dir = new File(ctx.getFilesDir(), "manuals");
+        charmDir = new File(ctx.getFilesDir(), "charm");
+        dir.mkdirs();
+        charmDir.mkdirs();
+    }
+
+    static synchronized ManualStore get(Context c) {
+        if (inst == null) inst = new ManualStore(c);
+        return inst;
+    }
+
+    // ---------------- small file helpers ----------------
+
+    private static String read(File f) {
+        try { return f.exists() ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : ""; }
+        catch (IOException | RuntimeException e) { return ""; }
+    }
+
+    private static void write(File f, String s) {
+        try { Files.write(f.toPath(), s.getBytes(StandardCharsets.UTF_8)); } catch (IOException | RuntimeException e) { /* kept as it was */ }
+    }
+
+    private static String esc(String s) { return s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n"); }
+
+    private static String unesc(String s) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\' && i + 1 < s.length()) { char n = s.charAt(++i); b.append(n == 't' ? '\t' : n == 'n' ? '\n' : n); }
+            else b.append(c);
+        }
+        return b.toString();
+    }
+
+    // ---------------- manuals ----------------
+
+    synchronized List<Manual> list() {
+        List<Manual> out = new ArrayList<>();
+        for (String line : read(new File(dir, "manuals.txt")).split("\n")) {
+            String[] f = line.split("\t");
+            if (f.length < 4) continue;
+            try { out.add(new Manual(f[0], unesc(f[1]), Integer.parseInt(f[2]), "1".equals(f[3]))); } catch (NumberFormatException e) { /* skip */ }
+        }
+        return out;
+    }
+
+    private void saveList(List<Manual> ms) {
+        StringBuilder b = new StringBuilder();
+        for (Manual m : ms) b.append(m.id).append('\t').append(esc(m.name)).append('\t').append(m.pages).append('\t').append(m.noText ? 1 : 0).append('\n');
+        write(new File(dir, "manuals.txt"), b.toString());
+    }
+
+    File pdfFile(String id) { return new File(dir, id + ".pdf"); }
+
+    private static String displayName(Context c, Uri u) {
+        try (Cursor q = c.getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (q != null && q.moveToFirst() && q.getString(0) != null) return q.getString(0).replaceFirst("(?i)\\.pdf$", "");
+        } catch (RuntimeException e) { /* fall through */ }
+        return "Manual";
+    }
+
+    /** Copies the PDF in and indexes its text, page by page. Blocking: call from a background thread. Returns an error line or null. */
+    String importPdf(Uri uri, Progress progress) {
+        String name = displayName(ctx, uri);
+        String id = "m" + System.currentTimeMillis();
+        File pdf = pdfFile(id);
+        progress.on(name, 0, 0);
+        try (InputStream in = ctx.getContentResolver().openInputStream(uri); OutputStream out = new FileOutputStream(pdf)) {
+            if (in == null) return "Could not open " + name;
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (IOException | RuntimeException e) {
+            pdf.delete();
+            return "Could not copy " + name + ": " + e.getMessage();
+        }
+        List<String> pages = new ArrayList<>();
+        int total;
+        try {
+            PDFBoxResourceLoader.init(ctx);
+            try (PDDocument doc = PDDocument.load(pdf, MemoryUsageSetting.setupTempFileOnly())) {
+                total = doc.getNumberOfPages();
+                PDFTextStripper st = new PDFTextStripper();
+                for (int p = 1; p <= total; p++) {
+                    st.setStartPage(p);
+                    st.setEndPage(p);
+                    String t;
+                    try { t = st.getText(doc); } catch (IOException | RuntimeException e) { t = ""; }
+                    pages.add(t == null ? "" : t.trim());
+                    if (p % 5 == 0 || p == total) progress.on(name, p, total);
+                }
+            }
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            pdf.delete();
+            return "Could not read " + name + ": " + e.getMessage();
+        }
+        write(new File(dir, id + ".txt"), ManualSearch.encode(pages));
+        synchronized (this) {
+            List<Manual> ms = list();
+            ms.add(new Manual(id, name, total, ManualSearch.noText(pages)));
+            saveList(ms);
+            textCache.put(id, pages);
+        }
+        return null;
+    }
+
+    synchronized void remove(String id) {
+        List<Manual> ms = list();
+        ms.removeIf(m -> m.id.equals(id));
+        saveList(ms);
+        pdfFile(id).delete();
+        new File(dir, id + ".txt").delete();
+        textCache.remove(id);
+        if (id.equals(openDocId)) closeDoc();
+        List<Bookmark> bs = bookmarks();
+        bs.removeIf(b -> b.manualId.equals(id));
+        saveBookmarks(bs);
+    }
+
+    synchronized List<String> pages(String id) {
+        List<String> p = textCache.get(id);
+        if (p == null) { p = ManualSearch.decode(read(new File(dir, id + ".txt"))); textCache.put(id, p); }
+        return p;
+    }
+
+    /** What search runs over: one manual, or all manuals and the charm.li pages opened so far (onlyId null = all). */
+    synchronized List<ManualSearch.Source> sources(String onlyId, boolean includeCharm) {
+        List<ManualSearch.Source> out = new ArrayList<>();
+        for (Manual m : list()) if (onlyId == null || onlyId.equals(m.id)) out.add(new ManualSearch.Source(m.id, m.name, false, pages(m.id), null));
+        if (includeCharm && (onlyId == null || "charm".equals(onlyId))) {
+            List<String> texts = new ArrayList<>(), refs = new ArrayList<>();
+            for (String[] p : charmPages()) { refs.add(p[0]); texts.add(p[1] + "\n" + p[2]); }
+            if (!texts.isEmpty()) out.add(new ManualSearch.Source("charm", "charm.li", true, texts, refs));
+        }
+        return out;
+    }
+
+    // ---------------- bookmarks ----------------
+
+    synchronized List<Bookmark> bookmarks() {
+        List<Bookmark> out = new ArrayList<>();
+        for (String line : read(new File(dir, "bookmarks.txt")).split("\n")) {
+            String[] f = line.split("\t");
+            if (f.length < 3) continue;
+            try { out.add(new Bookmark(f[0], Integer.parseInt(f[1]), unesc(f[2]))); } catch (NumberFormatException e) { /* skip */ }
+        }
+        return out;
+    }
+
+    private void saveBookmarks(List<Bookmark> bs) {
+        StringBuilder b = new StringBuilder();
+        for (Bookmark k : bs) b.append(k.manualId).append('\t').append(k.page).append('\t').append(esc(k.label)).append('\n');
+        write(new File(dir, "bookmarks.txt"), b.toString());
+    }
+
+    synchronized void addBookmark(String manualId, int page, String label) {
+        List<Bookmark> bs = bookmarks();
+        bs.add(new Bookmark(manualId, page, label));
+        saveBookmarks(bs);
+    }
+
+    synchronized void removeBookmark(Bookmark k) {
+        List<Bookmark> bs = bookmarks();
+        bs.removeIf(b -> b.manualId.equals(k.manualId) && b.page == k.page && b.label.equals(k.label));
+        saveBookmarks(bs);
+    }
+
+    // ---------------- highlights (text positions from the PDF) ----------------
+
+    private synchronized PDDocument doc(String id) throws IOException {
+        if (!id.equals(openDocId)) {
+            closeDoc();
+            PDFBoxResourceLoader.init(ctx);
+            openDoc = PDDocument.load(pdfFile(id), MemoryUsageSetting.setupTempFileOnly());
+            openDocId = id;
+        }
+        return openDoc;
+    }
+
+    synchronized void closeDoc() {
+        if (openDoc != null) try { openDoc.close(); } catch (IOException e) { /* closing */ }
+        openDoc = null;
+        openDocId = null;
+    }
+
+    /** Boxes (left, top, right, bottom as fractions of the page) around the words on a page; empty when it cannot tell. */
+    synchronized List<float[]> highlights(String id, int page, List<String> words) {
+        List<float[]> out = new ArrayList<>();
+        try {
+            PDDocument d = doc(id);
+            PDPage pg = d.getPage(page - 1);
+            if (pg.getRotation() != 0) return out;
+            final float w = pg.getCropBox().getWidth(), h = pg.getCropBox().getHeight();
+            if (w <= 0 || h <= 0) return out;
+            PDFTextStripper st = new PDFTextStripper() {
+                @Override
+                protected void writeString(String text, List<TextPosition> pos) {
+                    if (pos == null || pos.isEmpty()) return;
+                    String low = text.toLowerCase(Locale.ROOT);
+                    for (String q : words) {
+                        for (int i = low.indexOf(q); i >= 0; i = low.indexOf(q, i + q.length())) {
+                            int a = pos.size() == text.length() ? i : 0, z = pos.size() == text.length() ? i + q.length() : pos.size();
+                            float x0 = Float.MAX_VALUE, x1 = 0, y0 = Float.MAX_VALUE, y1 = 0;
+                            for (int k = a; k < z && k < pos.size(); k++) {
+                                TextPosition t = pos.get(k);
+                                x0 = Math.min(x0, t.getXDirAdj());
+                                x1 = Math.max(x1, t.getXDirAdj() + t.getWidthDirAdj());
+                                y0 = Math.min(y0, t.getYDirAdj() - t.getHeightDir());
+                                y1 = Math.max(y1, t.getYDirAdj());
+                            }
+                            if (x1 > x0 && y1 > y0) out.add(new float[]{x0 / w, y0 / h, x1 / w, y1 / h});
+                            if (pos.size() != text.length()) break;
+                        }
+                    }
+                }
+            };
+            st.setStartPage(page);
+            st.setEndPage(page);
+            st.getText(d);
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            out.clear();
+        }
+        return out;
+    }
+
+    // ---------------- charm.li ----------------
+
+    synchronized List<CharmTopics.Topic> topics() { return CharmTopics.decode(read(new File(charmDir, "topics.txt"))); }
+
+    synchronized void saveTopics(List<CharmTopics.Topic> ts) { write(new File(charmDir, "topics.txt"), CharmTopics.encode(ts)); }
+
+    /** Fetches the ONE topic-list page, on the owner's tap. Blocking; returns an error line or null. */
+    String fetchTopics() {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL(CharmTopics.LIST_URL).openConnection();
+            c.setRequestProperty("User-Agent", CharmTopics.USER_AGENT);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(30000);
+            if (c.getResponseCode() != 200) return "charm.li answered " + c.getResponseCode();
+            StringBuilder b = new StringBuilder();
+            try (InputStream in = c.getInputStream()) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0 && b.length() < 8_000_000) b.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+            }
+            List<CharmTopics.Topic> ts = CharmTopics.parse(b.toString(), CharmTopics.LIST_URL);
+            if (ts.isEmpty()) return "No topic links found on the page";
+            saveTopics(ts);
+            return null;
+        } catch (IOException | RuntimeException e) {
+            return "Could not fetch the topic list: " + e.getMessage();
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    /** url, title, text of each page opened so far. */
+    synchronized List<String[]> charmPages() {
+        List<String[]> out = new ArrayList<>();
+        for (String line : read(new File(charmDir, "pages.txt")).split("\n")) {
+            String[] f = line.split("\t", -1);
+            if (f.length == 3) out.add(new String[]{unesc(f[0]), unesc(f[1]), unesc(f[2])});
+        }
+        return out;
+    }
+
+    synchronized void addCharmPage(String url, String title, String text) {
+        List<String[]> ps = charmPages();
+        ps.removeIf(p -> p[0].equals(url));
+        ps.add(new String[]{url, title, text.length() > 60000 ? text.substring(0, 60000) : text});
+        StringBuilder b = new StringBuilder();
+        for (String[] p : ps) b.append(esc(p[0])).append('\t').append(esc(p[1])).append('\t').append(esc(p[2])).append('\n');
+        write(new File(charmDir, "pages.txt"), b.toString());
+    }
+
+    File archiveFile(String url) { return new File(charmDir, Integer.toHexString(url.hashCode()) + ".mht"); }
+
+    synchronized int charmSaved() { return charmPages().size(); }
+}

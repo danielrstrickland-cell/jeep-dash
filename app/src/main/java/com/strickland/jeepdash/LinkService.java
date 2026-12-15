@@ -548,6 +548,23 @@ public class LinkService extends Service {
         values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, c.milesLeft(), now);
     }
 
+    // ---------------- maintenance odometer (Jeep) ----------------
+
+    private long maintTickAt = -1;
+
+    /** Ticker thread: road speed (already speed-corrected) adds miles to the Maintenance odometer; the Oil due gauge follows. */
+    private void watchMaint() {
+        if (!jeep()) return;
+        long now = now();
+        MaintStore s = MaintStore.get(this);
+        Double mph = values.get("speed", now);
+        if (mph != null && maintTickAt >= 0) s.add(mph, (now - maintTickAt) / 1000.0);
+        maintTickAt = now;
+        Double left = s.oilLeft();
+        if (left != null) values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, left, now);
+        else values.remove(com.strickland.jeepdash.core.ServiceCountdown.GAUGE);
+    }
+
     // ---------------- timing pulled (Jeep) ----------------
 
     /** Ticker thread: while the gauge is on screen or on the dash, works it out; blank at once when it means nothing. */
@@ -1814,6 +1831,7 @@ public class LinkService extends Service {
         countFuel();
         workOutTiming();
         watchCayenne();
+        watchMaint();
         sampleMisfire();
         if (++tickCount % 5 == 0) followSpeed();
         if (tickCount % 5 == 0 && jeep()) {

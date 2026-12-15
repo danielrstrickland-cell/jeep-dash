@@ -20,6 +20,9 @@ services and drawing, calling into core. Put logic in core with a test; keep app
 - `app/Diag` + `core/DiagLog`: the app-wide diagnostics log (tag GFX for graphics). `app/VizGfx`: visualizer graphics test. `scene/SceneHost` writes a 3D dash performance line every 10 s. `core/CrashReport`, `Tombstone`, `scene/Trail`: crash records.
 - Dash menu: Drive logs > Auto-share, Performance log.
 
+## Maintenance (Jeep only)
+- `core/MaintSchedule` (odometer = owner's reading + miles from road speed, factory severe schedule, records, snooze, issues, one-time reminders, text form, CSV), `ManualSearch` (per-page text search, snippets), `CharmTopics` (topic list parser). `app/MaintStore` (shared saved state, fed by `LinkService.watchMaint`, also the Oil due gauge), `MaintenanceActivity` (Due, Log, Issues, Manual tabs), `ManualPane`, `ManualStore` (PDFs and index in filesDir/manuals, charm.li pages in filesDir/charm, PDFBox text and highlights), `ZoomPageView`, `Ui`. The dash note comes from `DashActivity.refreshNotice`.
+
 ## Fuel
 - `core/FuelUse`: flow, mpg, gallons, fill-up calibration (by gaps rule, or by trip miles when drives were missed). `app/FuelStore` (saved state), `app/FuelDialog` (calibrate screen).
 

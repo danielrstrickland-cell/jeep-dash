@@ -94,6 +94,8 @@ public final class Catalog {
         add(Param.tablet("fuel_gph", "Fuel flow", "gal/h", 0, 30));
         // The stock spark table's timing minus the actual timing (see TimingPulled); blank where it means nothing.
         add(Param.tablet(TimingPulled.GAUGE, "Timing pulled", "°", 0, 15));
+        // Miles to the Oil and filter job from the Maintenance tracker (see MaintSchedule); blank until it is logged.
+        add(Param.tablet(ServiceCountdown.GAUGE, "Oil due", "mi", -2000, 5000));
         // The truck's body lean, worked out from the motion sensor or GPS (see TruckMotion) while the dash shows it.
         add(Param.tablet("roll", "Body roll", "°", -10, 10));
         add(Param.tablet("pitch", "Body pitch", "°", -6, 6));

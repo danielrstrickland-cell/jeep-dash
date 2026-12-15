@@ -1,0 +1,590 @@
+package com.strickland.jeepdash;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.pdf.PdfRenderer;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.TextWatcher;
+import android.text.Editable;
+import android.text.style.BackgroundColorSpan;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import com.strickland.jeepdash.core.CharmTopics;
+import com.strickland.jeepdash.core.Json;
+import com.strickland.jeepdash.core.ManualSearch;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * The Manual tab: search across the owner's PDFs and the charm.li topics and pages, a page viewer (PdfRenderer,
+ * pinch zoom, highlights) and an in-app charm.li page. Everything stays in the app's private storage.
+ */
+final class ManualPane {
+    static final int REQ_IMPORT = 61;
+    private static final int MAX_HITS = 60;
+
+    private final Activity act;
+    private final ManualStore store;
+    private final Runnable changed;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService render = Executors.newSingleThreadExecutor(), work = Executors.newSingleThreadExecutor();
+
+    private LinearLayout root, results, chips, charmBox, bookmarkBox;
+    private EditText query;
+    private TextView status;
+    private FrameLayout body;
+    private TextView placeholder, title, prev, next, bookmark;
+    private ZoomPageView pageView;
+    private WebView web;
+    private View webWrap;
+
+    private String only;                   // null = all, a manual id, or "charm"
+    private String shownId;                // manual open in the viewer; null when none
+    private int shownPage, pageCount;
+    private boolean webMode;
+    private List<String> words = new ArrayList<>();
+    private PdfRenderer renderer;
+    private String rendererId;
+    private ParcelFileDescriptor rendererFd;
+    private int req;                       // the newest render request; older answers are dropped
+    private Runnable pendingSearch;
+
+    ManualPane(Activity a, Runnable changed) {
+        act = a;
+        store = ManualStore.get(a);
+        this.changed = changed;
+    }
+
+    // ---------------- the header chip text ----------------
+
+    String summary() {
+        int n = store.list().size();
+        return n + (n == 1 ? " PDF" : " PDFs") + " + charm.li · kept on this tablet only";
+    }
+
+    void close() {
+        closeRenderer();
+        store.closeDoc();
+        if (web != null) { web.destroy(); web = null; }
+    }
+
+    // ---------------- layout ----------------
+
+    View view() {
+        if (root != null) return root;
+        root = new LinearLayout(act);
+        root.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout left = new LinearLayout(act);
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setPadding(Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16));
+
+        query = Ui.field(act, "Search the manuals", "", Ui.TEXT);
+        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        query.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) { scheduleSearch(); }
+        });
+        left.addView(query, new LinearLayout.LayoutParams(-1, -2));
+
+        HorizontalScrollView hs = new HorizontalScrollView(act);
+        hs.setHorizontalScrollBarEnabled(false);
+        chips = new LinearLayout(act);
+        hs.addView(chips);
+        left.addView(hs, Ui.lp(-1, -2, 0, 12, 0, 0, act));
+
+        charmBox = new LinearLayout(act);
+        charmBox.setOrientation(LinearLayout.VERTICAL);
+        left.addView(charmBox, Ui.lp(-1, -2, 0, 8, 0, 0, act));
+
+        status = Ui.text(act, "", 13, Ui.T2);
+        left.addView(status, Ui.lp(-1, -2, 0, 12, 0, 4, act));
+
+        results = new LinearLayout(act);
+        results.setOrientation(LinearLayout.VERTICAL);
+        bookmarkBox = new LinearLayout(act);
+        bookmarkBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout col = new LinearLayout(act);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(results, new LinearLayout.LayoutParams(-1, -2));
+        col.addView(bookmarkBox, Ui.lp(-1, -2, 0, 16, 0, 0, act));
+        left.addView(Ui.scroll(act, col), new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(left, new LinearLayout.LayoutParams(0, -1, 4f));
+
+        View edge = new View(act);
+        edge.setBackgroundColor(Ui.EDGE);
+        root.addView(edge, new LinearLayout.LayoutParams(1, -1));
+
+        LinearLayout right = new LinearLayout(act);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setPadding(Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16));
+        LinearLayout bar = new LinearLayout(act);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.addView(Ui.button(act, "Back to results", false, v -> backToResults()));
+        title = Ui.text(act, "", 14, Ui.T2);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        ((LinearLayout.LayoutParams) title.getLayoutParams()).setMargins(Ui.dp(act, 12), 0, Ui.dp(act, 12), 0);
+        bookmark = Ui.button(act, "Bookmark", false, v -> addBookmark());
+        prev = Ui.button(act, "Prev", false, v -> step(-1));
+        next = Ui.button(act, "Next", false, v -> step(1));
+        bar.addView(bookmark);
+        bar.addView(prev, Ui.lp(-2, -2, 8, 0, 0, 0, act));
+        bar.addView(next, Ui.lp(-2, -2, 8, 0, 0, 0, act));
+        right.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+
+        body = new FrameLayout(act);
+        pageView = new ZoomPageView(act);
+        placeholder = Ui.text(act, "Search, then tap a result to open the page here", 15, Ui.T3);
+        placeholder.setGravity(Gravity.CENTER);
+        body.addView(pageView, new FrameLayout.LayoutParams(-1, -1));
+        body.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
+        right.addView(body, Ui.lp(-1, 0, 0, 12, 0, 0, act));
+        ((LinearLayout.LayoutParams) body.getLayoutParams()).weight = 1;
+        root.addView(right, new LinearLayout.LayoutParams(0, -1, 6f));
+        showViewer(false);
+        rebuildChips();
+        rebuildBookmarks();
+        return root;
+    }
+
+    private void showViewer(boolean on) {
+        pageView.setVisibility(on && !webMode ? View.VISIBLE : View.GONE);
+        if (webWrap != null) webWrap.setVisibility(on && webMode ? View.VISIBLE : View.GONE);
+        placeholder.setVisibility(on ? View.GONE : View.VISIBLE);
+        bookmark.setVisibility(on && !webMode ? View.VISIBLE : View.GONE);
+        prev.setVisibility(on ? View.VISIBLE : View.GONE);
+        next.setVisibility(on && !webMode ? View.VISIBLE : View.GONE);
+        prev.setText(webMode ? "Page back" : "Prev");
+        if (!on) title.setText("");
+    }
+
+    private void backToResults() {
+        shownId = null;
+        webMode = false;
+        closeRenderer();
+        showViewer(false);
+    }
+
+    // ---------------- chips, bookmarks ----------------
+
+    void rebuildChips() {
+        if (chips == null) return;
+        chips.removeAllViews();
+        List<ManualStore.Manual> ms = store.list();
+        chips.addView(Ui.chip(act, "All manuals", only == null, Ui.BTN, Ui.T1, v -> pick(null)), Ui.lp(-2, -2, 0, 0, 8, 0, act));
+        ((TextView) chips.getChildAt(0)).setBackground(Ui.shape(act, only == null ? Ui.PANEL : Ui.BTN, 18, only == null ? Ui.T2 : Ui.EDGE));
+        for (ManualStore.Manual m : ms) {
+            TextView c = Ui.chip(act, m.name, false, Ui.BTN, Ui.T1, v -> pick(m.id));
+            if (m.id.equals(only)) c.setBackground(Ui.shape(act, Ui.PANEL, 18, Ui.T2));
+            c.setOnLongClickListener(v -> { askRemove(m); return true; });
+            chips.addView(c, Ui.lp(-2, -2, 0, 0, 8, 0, act));
+        }
+        TextView ch = Ui.chip(act, "charm.li: 98 ZJ 4WD 5.9", false, Ui.BTN, Ui.GREEN, v -> pick("charm"));
+        if ("charm".equals(only)) ch.setBackground(Ui.shape(act, Ui.PANEL, 18, Ui.GREEN));
+        chips.addView(ch, Ui.lp(-2, -2, 0, 0, 8, 0, act));
+        chips.addView(Ui.chip(act, "+ Import PDF", false, Ui.BTN, Ui.T1, v -> importPdf()));
+        rebuildCharmBox();
+        changed.run();
+    }
+
+    private void pick(String id) {
+        only = id;
+        rebuildChips();
+        runSearch();
+    }
+
+    private void askRemove(ManualStore.Manual m) {
+        new AlertDialog.Builder(act).setTitle("Remove " + m.name + "?")
+                .setMessage("Deletes the copy and its search index from this tablet. Your original file is not touched.")
+                .setPositiveButton("Remove", (d, w) -> {
+                    if (m.id.equals(shownId)) backToResults();
+                    store.remove(m.id);
+                    if (m.id.equals(only)) only = null;
+                    rebuildChips();
+                    rebuildBookmarks();
+                    runSearch();
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    void rebuildBookmarks() {
+        if (bookmarkBox == null) return;
+        bookmarkBox.removeAllViews();
+        List<ManualStore.Bookmark> bs = store.bookmarks();
+        if (bs.isEmpty()) return;
+        bookmarkBox.addView(Ui.text(act, "Bookmarks", 13, Ui.T2), Ui.lp(-2, -2, 0, 0, 0, 8, act));
+        HorizontalScrollView hs = new HorizontalScrollView(act);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(act);
+        hs.addView(row);
+        for (ManualStore.Bookmark b : bs) {
+            TextView c = Ui.chip(act, b.label, false, Ui.BTN, Ui.T1, v -> openPdf(b.manualId, b.page, new ArrayList<>()));
+            c.setOnLongClickListener(v -> {
+                new AlertDialog.Builder(act).setTitle("Remove bookmark " + b.label + "?")
+                        .setPositiveButton("Remove", (d, w) -> { store.removeBookmark(b); rebuildBookmarks(); })
+                        .setNegativeButton("Cancel", null).show();
+                return true;
+            });
+            row.addView(c, Ui.lp(-2, -2, 0, 0, 8, 0, act));
+        }
+        bookmarkBox.addView(hs);
+        bookmarkBox.addView(Ui.text(act, "Hold a chip to remove it", 12, Ui.T3), Ui.lp(-2, -2, 0, 4, 0, 0, act));
+    }
+
+    private void addBookmark() {
+        if (shownId == null) return;
+        String name = "";
+        for (ManualStore.Manual m : store.list()) if (m.id.equals(shownId)) name = m.name;
+        String fallback = name + " p. " + shownPage;
+        final String id = shownId;
+        final int page = shownPage;
+        Ui.form(act, "Bookmark page " + page, new String[]{"Label"}, new String[]{fallback}, null, new int[]{Ui.TEXT}, "Save",
+                v -> {
+                    store.addBookmark(id, page, v[0].isEmpty() ? fallback : v[0]);
+                    rebuildBookmarks();
+                }, null, null);
+    }
+
+    // ---------------- import ----------------
+
+    private void importPdf() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/pdf");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        act.startActivityForResult(i, REQ_IMPORT);
+    }
+
+    void onImported(Intent data) {
+        if (data == null) return;
+        List<android.net.Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null)
+            for (int k = 0; k < data.getClipData().getItemCount(); k++) uris.add(data.getClipData().getItemAt(k).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        if (uris.isEmpty()) return;
+        work.execute(() -> {
+            List<String> notes = new ArrayList<>();
+            for (android.net.Uri u : uris) {
+                String err = store.importPdf(u, (name, done, total) -> main.post(() -> status.setText(total == 0
+                        ? "Copying " + name
+                        : String.format(Locale.US, "Indexing %s: page %,d of %,d", name, done, total))));
+                if (err != null) notes.add(err);
+                else {
+                    List<ManualStore.Manual> all = store.list();
+                    ManualStore.Manual m = all.get(all.size() - 1);
+                    if (m.noText) notes.add(m.name + ": no text found in this PDF (scanned pages); search won't find it");
+                }
+            }
+            main.post(() -> {
+                rebuildChips();
+                runSearch();
+                status.setText(notes.isEmpty() ? "Imported. Search now covers it." : String.join("\n", notes));
+            });
+        });
+    }
+
+    // ---------------- charm.li box ----------------
+
+    private void rebuildCharmBox() {
+        charmBox.removeAllViews();
+        if (!"charm".equals(only)) return;
+        int topics = store.topics().size(), saved = store.charmSaved();
+        if (topics == 0) {
+            charmBox.addView(Ui.text(act, "Get the topic list once (one page from charm.li) to search topic names. "
+                    + "Pages you open are saved on this tablet so they open offline and can be searched.", 13, Ui.T2));
+            charmBox.addView(Ui.button(act, "Get topic list", true, v -> fetchTopics()), Ui.lp(-2, -2, 0, 8, 0, 0, act));
+        } else {
+            charmBox.addView(Ui.text(act, String.format(Locale.US, "%,d topics · %d pages saved for offline", topics, saved), 13, Ui.T2));
+            LinearLayout row = new LinearLayout(act);
+            row.addView(Ui.button(act, "Update topic list", false, v -> fetchTopics()));
+            row.addView(Ui.button(act, "Open charm.li", false, v -> openCharm(CharmTopics.LIST_URL)), Ui.lp(-2, -2, 8, 0, 0, 0, act));
+            charmBox.addView(row, Ui.lp(-2, -2, 0, 8, 0, 0, act));
+        }
+    }
+
+    private void fetchTopics() {
+        status.setText("Getting the topic list from charm.li");
+        work.execute(() -> {
+            String err = store.fetchTopics();
+            main.post(() -> {
+                status.setText(err == null ? "Topic list saved." : err);
+                rebuildCharmBox();
+                runSearch();
+            });
+        });
+    }
+
+    // ---------------- search ----------------
+
+    private void scheduleSearch() {
+        if (pendingSearch != null) main.removeCallbacks(pendingSearch);
+        pendingSearch = this::runSearch;
+        main.postDelayed(pendingSearch, 250);
+    }
+
+    private void runSearch() {
+        final String q = query == null ? "" : query.getText().toString();
+        words = ManualSearch.words(q);
+        if (words.isEmpty()) {
+            results.removeAllViews();
+            status.setText(store.list().isEmpty() && store.topics().isEmpty() ? "No manuals yet. Import a PDF or get the charm.li topic list." : "");
+            return;
+        }
+        final String scope = only;
+        work.execute(() -> {
+            boolean charmAlso = scope == null || "charm".equals(scope);
+            List<ManualSearch.Hit> hits = ManualSearch.search(q, store.sources("charm".equals(scope) ? "charm" : scope, charmAlso), MAX_HITS);
+            List<CharmTopics.Topic> topics = charmAlso ? CharmTopics.search(q, store.topics(), 20) : new ArrayList<>();
+            main.post(() -> {
+                if (query == null || !query.getText().toString().equals(q)) return;
+                showResults(hits, topics);
+            });
+        });
+    }
+
+    private void showResults(List<ManualSearch.Hit> hits, List<CharmTopics.Topic> topics) {
+        results.removeAllViews();
+        int n = hits.size() + topics.size();
+        boolean noText = false;
+        for (ManualStore.Manual m : store.list()) if (m.noText) noText = true;
+        status.setText(n == 0 ? "No match. Every word must be on the page."
+                + (noText ? " A scanned PDF has no text to search." : "")
+                : n + (n == 1 ? " match" : " matches") + " · best first");
+        for (CharmTopics.Topic t : topics) {
+            LinearLayout r = row();
+            r.addView(Ui.text(act, t.title, 15, Ui.T1));
+            boolean saved = store.archiveFile(t.url).exists();
+            r.addView(Ui.text(act, "topic on charm.li" + (saved ? " (saved for offline)" : ""), 13, Ui.T2), Ui.lp(-2, -2, 0, 4, 0, 0, act));
+            r.addView(Ui.text(act, "charm.li · " + t.path, 13, Ui.GREEN), Ui.lp(-2, -2, 0, 4, 0, 0, act));
+            r.setOnClickListener(v -> openCharm(t.url));
+            results.addView(r, Ui.lp(-1, -2, 0, 0, 0, 8, act));
+        }
+        for (ManualSearch.Hit h : hits) {
+            LinearLayout r = row();
+            r.addView(Ui.text(act, h.title, 15, Ui.T1));
+            SpannableString sp = new SpannableString(h.snippet);
+            for (int i = 0; i + 1 < h.marks.length; i += 2)
+                sp.setSpan(new BackgroundColorSpan(Color.argb(90, 250, 204, 21)), h.marks[i], h.marks[i + 1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            TextView s = Ui.text(act, sp, 13, Ui.T2);
+            r.addView(s, Ui.lp(-2, -2, 0, 4, 0, 0, act));
+            boolean charm = h.charm;
+            r.addView(Ui.text(act, charm ? "charm.li · " + CharmTopics.pathOf(java.net.URI.create(h.ref).getRawPath())
+                    : h.sourceName + " · p. " + h.page, 13, charm ? Ui.GREEN : Ui.T3), Ui.lp(-2, -2, 0, 4, 0, 0, act));
+            r.setOnClickListener(v -> { if (charm) openCharm(h.ref); else openPdf(h.sourceId, h.page, words); });
+            results.addView(r, Ui.lp(-1, -2, 0, 0, 0, 8, act));
+        }
+    }
+
+    private LinearLayout row() {
+        LinearLayout r = new LinearLayout(act);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setBackground(Ui.shape(act, Ui.PANEL, 8, Ui.EDGE));
+        r.setPadding(Ui.dp(act, 16), Ui.dp(act, 12), Ui.dp(act, 16), Ui.dp(act, 12));
+        r.setMinimumHeight(Ui.dp(act, 72));
+        return r;
+    }
+
+    // ---------------- links from the due list ----------------
+
+    /** A how-to link: a charm.li address, or "pdf:manual name#page". */
+    void openLink(String link) {
+        if (link == null || link.isEmpty()) return;
+        if (link.startsWith("pdf:")) {
+            String s = link.substring(4);
+            int hash = s.lastIndexOf('#');
+            int page = 1;
+            String name = s;
+            if (hash >= 0) { name = s.substring(0, hash); try { page = Integer.parseInt(s.substring(hash + 1).trim()); } catch (NumberFormatException e) { page = 1; } }
+            for (ManualStore.Manual m : store.list())
+                if (m.id.equals(name.trim()) || m.name.toLowerCase(Locale.ROOT).contains(name.trim().toLowerCase(Locale.ROOT))) {
+                    openPdf(m.id, page, new ArrayList<>());
+                    return;
+                }
+            status.setText("No imported manual matches \"" + name.trim() + "\"");
+        } else openCharm(link);
+    }
+
+    // ---------------- PDF viewer ----------------
+
+    private void closeRenderer() {
+        if (renderer != null) renderer.close();
+        renderer = null;
+        rendererId = null;
+        try { if (rendererFd != null) rendererFd.close(); } catch (IOException e) { /* closing */ }
+        rendererFd = null;
+    }
+
+    private void openPdf(String id, int page, List<String> hlWords) {
+        webMode = false;
+        shownId = id;
+        words = new ArrayList<>(hlWords);
+        shownPage = Math.max(1, page);
+        showViewer(true);
+        draw();
+    }
+
+    private void step(int d) {
+        if (webMode) { if (web != null && web.canGoBack()) web.goBack(); return; }
+        if (shownId == null) return;
+        int p = shownPage + d;
+        if (p < 1 || (pageCount > 0 && p > pageCount)) return;
+        shownPage = p;
+        draw();
+    }
+
+    private void draw() {
+        final int my = ++req;
+        final String id = shownId;
+        final int page = shownPage;
+        final List<String> ws = new ArrayList<>(words);
+        String name = "";
+        for (ManualStore.Manual m : store.list()) if (m.id.equals(id)) name = m.name;
+        title.setText(name + " · p. " + page + (pageCount > 0 ? " of " + String.format(Locale.US, "%,d", pageCount) : ""));
+        pageView.say("Loading page");
+        final int w = Math.max(1200, Math.min(2000, pageView.getWidth() * 2));
+        render.execute(() -> {
+            Bitmap bmp = null;
+            String err = null;
+            int count = 0;
+            try {
+                if (!id.equals(rendererId)) {
+                    closeRenderer();
+                    rendererFd = ParcelFileDescriptor.open(store.pdfFile(id), ParcelFileDescriptor.MODE_READ_ONLY);
+                    renderer = new PdfRenderer(rendererFd);
+                    rendererId = id;
+                }
+                count = renderer.getPageCount();
+                int idx = Math.min(page, count) - 1;
+                try (PdfRenderer.Page pg = renderer.openPage(idx)) {
+                    int h = Math.max(1, Math.round(w * (pg.getHeight() / (float) pg.getWidth())));
+                    bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                    bmp.eraseColor(Color.WHITE);
+                    pg.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                }
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                err = "Could not show this page: " + e.getMessage();
+            }
+            final Bitmap fb = bmp;
+            final String fe = err;
+            final int fc = count;
+            main.post(() -> {
+                if (my != req) return;
+                pageCount = fc;
+                if (fe != null || fb == null) { pageView.say(fe == null ? "Could not show this page" : fe); return; }
+                title.setText(title.getText().toString().replaceFirst(" of .*$", "") + " of " + String.format(Locale.US, "%,d", fc));
+                pageView.show(fb, null);
+                if (!ws.isEmpty())
+                    work.execute(() -> {
+                        List<float[]> boxes = store.highlights(id, page, ws);
+                        main.post(() -> { if (my == req) pageView.setMarks(boxes); });
+                    });
+            });
+        });
+    }
+
+    // ---------------- charm.li in the app ----------------
+
+    private boolean online() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) act.getSystemService(Activity.CONNECTIVITY_SERVICE);
+            Network n = cm == null ? null : cm.getActiveNetwork();
+            NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+            return nc != null && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (RuntimeException e) {
+            return true;
+        }
+    }
+
+    private void loadCharm(String url) {
+        File saved = store.archiveFile(url);
+        if (saved.exists() && !online()) web.loadUrl("file://" + saved.getAbsolutePath());
+        else web.loadUrl(url);
+    }
+
+    private void openCharm(String url) {
+        if (!CharmTopics.isCharm(url)) return;
+        webMode = true;
+        shownId = null;
+        if (web == null) {
+            web = new WebView(act);
+            WebSettings s = web.getSettings();
+            s.setJavaScriptEnabled(true);
+            s.setAllowFileAccess(true);                     // only this app's own saved pages are loaded from files
+            s.setAllowFileAccessFromFileURLs(false);
+            s.setAllowUniversalAccessFromFileURLs(false);
+            s.setSupportZoom(true);
+            s.setBuiltInZoomControls(true);
+            s.setDisplayZoomControls(false);
+            web.setBackgroundColor(Color.WHITE);
+            web.setWebViewClient(new WebViewClient() {
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                    String u = r.getUrl().toString();
+                    if (u.startsWith("file://")) return false;
+                    if (CharmTopics.isCharm(u)) { loadCharm(u); return true; }
+                    return true;                              // nothing outside charm.li is opened here
+                }
+
+                @Override
+                public void onPageFinished(WebView v, String u) { savePage(v, u); }
+            });
+            FrameLayout f = new FrameLayout(act);
+            f.addView(web, new FrameLayout.LayoutParams(-1, -1));
+            webWrap = f;
+            body.addView(f, new FrameLayout.LayoutParams(-1, -1));
+        }
+        showViewer(true);
+        title.setText("charm.li");
+        loadCharm(url);
+    }
+
+    /** Keeps the page the owner opened (archive for offline, its text for search). Only pages opened by hand. */
+    private void savePage(WebView v, String url) {
+        if (url == null || url.startsWith("file://") || !CharmTopics.isCharm(url)) return;
+        v.saveWebArchive(store.archiveFile(url).getAbsolutePath());
+        v.evaluateJavascript("(function(){return document.title+'\\u0001'+document.body.innerText;})()", value -> {
+            if (value == null || value.length() < 3) return;
+            Object o;
+            try { o = Json.parse(value); } catch (RuntimeException e) { return; }
+            if (!(o instanceof String)) return;
+            String[] f = ((String) o).split("\u0001", 2);
+            final String t = f[0].isEmpty() ? CharmTopics.pathOf(java.net.URI.create(url).getRawPath()) : f[0];
+            final String text = f.length > 1 ? f[1] : "";
+            title.setText(t);
+            work.execute(() -> {
+                store.addCharmPage(url, t, text);
+                main.post(this::rebuildCharmBox);
+            });
+        });
+    }
+}
