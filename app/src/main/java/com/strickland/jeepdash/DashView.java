@@ -790,11 +790,13 @@ public class DashView extends View implements HoloLoop.Layers {
     }
 
     /** A long press on the menu button (SETUP / MENU, every look) opens the Jeep Center instead of the menu. */
-    private final Runnable menuHold = () -> {
-        if ("menu".equals(downAction)) {
-            downAction = "menu_held";
-            performLongClick();
-            host.onDashAction("jeep_center");
+    private final Runnable menuHold = new Runnable() {
+        @Override public void run() {
+            if ("menu".equals(downAction)) {
+                downAction = "menu_held";
+                performLongClick();
+                DashView.this.host.onDashAction("jeep_center");
+            }
         }
     };
 
