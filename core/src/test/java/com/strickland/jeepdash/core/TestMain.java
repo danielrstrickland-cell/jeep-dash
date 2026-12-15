@@ -60,6 +60,7 @@ public final class TestMain {
             FastRefreshTest.class,
             GearsTest.class,
             Release2Test.class,
+            Release3Test.class,
             KwpCodesTest.class,
             UnitsTest.class,
             NightHoursTest.class,

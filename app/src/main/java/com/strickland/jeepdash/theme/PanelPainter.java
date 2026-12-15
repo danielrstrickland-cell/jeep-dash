@@ -99,6 +99,7 @@ public final class PanelPainter {
             case STRIP: strip(c, tl, top, tr, b - pad, d, k); break;
             case LAMPS: lamps(c, tl, top, tr, b - pad, d, k); break;
             case TREND: trend(c, tl, top, tr, b - pad, d, k); break;
+            case HEAT: heat(c, tl, top, tr, b - pad, d, k); break;
             default: words(c, tl, top, tr, b - pad, d, k, lc); break;
         }
     }
@@ -184,17 +185,60 @@ public final class PanelPainter {
         }
     }
 
+    /**
+     * The learned trim map: one square per fuel cell, coloured by its average trim (the look's good, worth-a-look and bad
+     * colours, stronger the further out), numbered by cell, the cell in use now picked out with a ring and glow.
+     */
+    private static void heat(Canvas c, float l, float t, float r, float b, PanelData d, Look k) {
+        int n = d.series.length;
+        float w = r - l, h = b - t;
+        if (n == 0 || w < 12 || h < 12) return;
+        int cols = 1;
+        float best = 0;
+        for (int cc = 1; cc <= n; cc++) {
+            float s = Math.min(w / cc, h / ((n + cc - 1) / cc));
+            if (s > best) { best = s; cols = cc; }
+        }
+        int rows = (n + cols - 1) / cols;
+        float gap = Math.max(1, best * 0.1f), side = best - gap;
+        float x0 = l + (w - cols * best) / 2 + gap / 2, y0 = t + (h - rows * best) / 2 + gap / 2;
+        for (int i = 0; i < n; i++) {
+            float x = x0 + (i % cols) * best, y = y0 + (i / cols) * best;
+            double v = d.series[i];
+            boolean none = Double.isNaN(v);
+            int lv = i < d.levels.length ? d.levels[i] : PanelData.PLAIN;
+            int color = none ? k.off : lv == PanelData.GOOD ? k.good : lv == PanelData.WARN ? k.warn : lv == PanelData.BAD ? k.bad : k.ink;
+            Paint p = Art.paint();
+            p.setColor(color);
+            p.setAlpha(none ? 90 : (int) (95 + 160 * Math.min(1, Math.abs(v) / d.full)));
+            c.drawRoundRect(Art.rect(x, y, x + side, y + side), k.corner, k.corner, p);
+            boolean now = i == d.mark;
+            if (now) {
+                Paint ring = Art.paint();
+                ring.setStyle(Paint.Style.STROKE);
+                ring.setStrokeWidth(Math.max(2, side * 0.08f));
+                ring.setColor(k.ink);
+                if (k.glow) ring.setShadowLayer(Math.max(3, side * 0.2f), 0, 0, (k.ink & 0x00ffffff) | 0xaa000000);
+                c.drawRoundRect(Art.rect(x, y, x + side, y + side), k.corner, k.corner, ring);
+            }
+            float num = Math.max(6, Math.min(13, side * 0.3f));
+            boolean room = side >= num * 3.2f && !none;
+            text(c, d.labels[i], x + side / 2, room ? y + side * 0.38f : y + side / 2 + num * 0.35f, num, now ? k.ink : k.dim, k.title, Paint.Align.CENTER, 0, side * 0.9f);
+            if (room) text(c, String.format(Locale.US, "%+.0f", v), x + side / 2, y + side * 0.78f, Math.max(6, num * 1.1f), k.ink, k.face, Paint.Align.CENTER, 0, side * 0.9f);
+        }
+    }
+
     private static void trend(Canvas c, float l, float t, float r, float b, PanelData d, Look k) {
         double lo = Double.POSITIVE_INFINITY, hi = Double.NEGATIVE_INFINITY;
         for (double v : d.series) if (!Double.isNaN(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
         if (lo > hi) return;
-        if (hi - lo < 1) { lo -= 0.5; hi += 0.5; }
+        if (hi - lo < d.minSpan) { double mid = (hi + lo) / 2; lo = mid - d.minSpan / 2; hi = mid + d.minSpan / 2; }
         float label = Math.max(7, Math.min(12, (b - t) * 0.16f));
         float left = l + label * 3.2f, bot = b - label * 0.2f, top = t + label * 0.3f;
         int n = d.series.length;
         float step = n <= 1 ? 0 : (r - left - 4) / (n - 1);
-        text(c, String.format(Locale.US, "%.0f", hi), l, top + label * 0.8f, label, k.dim, k.title, Paint.Align.LEFT, 0, label * 3);
-        text(c, String.format(Locale.US, "%.0f", lo), l, bot, label, k.dim, k.title, Paint.Align.LEFT, 0, label * 3);
+        text(c, String.format(Locale.US, d.fmt, hi), l, top + label * 0.8f, label, k.dim, k.title, Paint.Align.LEFT, 0, label * 3);
+        text(c, String.format(Locale.US, d.fmt, lo), l, bot, label, k.dim, k.title, Paint.Align.LEFT, 0, label * 3);
         Paint g = Art.paint();
         g.setColor(k.off);
         g.setStyle(Paint.Style.STROKE);

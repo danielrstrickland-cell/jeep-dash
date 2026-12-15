@@ -9,7 +9,7 @@ import java.util.List;
  * show is simply not made, and the look draws its dash. The themes draw it in their own style.
  */
 public final class PanelData {
-    public enum Kind { STRIP, LAMPS, TREND, TEXT }
+    public enum Kind { STRIP, LAMPS, TREND, TEXT, HEAT }
 
     /** How the look colours it: 0 plain, 1 good, 2 worth a look, 3 bad. */
     public static final int PLAIN = 0, GOOD = 1, WARN = 2, BAD = 3;
@@ -27,6 +27,12 @@ public final class PanelData {
     public boolean[] lit = new boolean[0];
     /** STRIP: the count a full bar stands for. */
     public double full = 1;
+    /** HEAT: how each cell is coloured (PLAIN..BAD), and which one is in use now (-1 = none). series holds each cell's figure. */
+    public int[] levels = new int[0];
+    public int mark = -1;
+    /** TREND: the format of the top and bottom figures, and the least span the scale shows (so a small change is not stretched). */
+    public String fmt = "%.0f";
+    public double minSpan = 1;
     public int level = PLAIN;
 
     public PanelData(Kind kind) { this.kind = kind; }

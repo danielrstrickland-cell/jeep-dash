@@ -33,6 +33,9 @@ public final class PollRunner implements Poller {
     /** One extra Jeep-line read (a misfire cylinder, the switch byte) goes out this often, one frame at a time. */
     static final long EXTRA_EVERY_MS = 1000;
 
+    /** Parked (key off for a while, see {@link ParkedDrain}): only the dongle's own volts read goes out, this often. */
+    static final long PARKED_EVERY_MS = ParkedDrain.WATCH_EVERY_MS;
+
     private final DongleSession session;
     private final PollScheduler sched;
     private final LiveValues values;
@@ -53,6 +56,8 @@ public final class PollRunner implements Poller {
     private java.util.List<String> extraFrames = java.util.Collections.emptyList();   // misfire and switch reads wanted, in turn
     private int extraIdx;
     private long nextExtraMs;
+    private volatile boolean parked, cranking;
+    private boolean crankSocketNext;
 
     public PollRunner(DongleSession session, PollScheduler sched, LiveValues values, LongSupplier clock) {
         this.session = session;
@@ -141,6 +146,39 @@ public final class PollRunner implements Poller {
     }
 
 
+    /**
+     * Parked: the engine computer has been silent a while (key off) and the tablet is only keeping watch on the battery.
+     * Nothing at all goes to the engine computer then, whatever is on screen: only the dongle's own {@code 60 20} volts
+     * read, every {@link #PARKED_EVERY_MS}. {@link #setParked}(false) (or any read the owner asks for: codes, a test, a scan)
+     * hands the line back to live data, which sets it up again.
+     */
+    public synchronized void setParked(boolean on) {
+        if (on == parked) return;
+        parked = on;
+        note(on ? "-- parked: only the dongle's volts are read (nothing sent to the engine computer)" : "-- leaving parked: asking the engine computer again");
+        if (on) {
+            nextSocketMs = Long.MIN_VALUE;
+            values.setStaleMs(Catalog.SOCKET_V, 3 * PARKED_EVERY_MS);
+        } else {
+            misses = 0;
+            sched.resetBus();
+            applyStaleTimes();
+        }
+    }
+
+    public boolean parked() { return parked; }
+
+    /**
+     * Cranking (see {@link CrankTest}): the socket volts are read between every two engine reads, as fast as the dongle
+     * answers, so the lowest volts of the crank are caught. Only the {@code 60 20} read is added.
+     */
+    public void setCranking(boolean on) {
+        if (on && !cranking) crankSocketNext = true;
+        cranking = on;
+    }
+
+    public boolean cranking() { return cranking; }
+
     /** Chooses which values are read. */
     public synchronized void setActive(Collection<String> paramIds) {
         boolean wasWanting = wantSocket;
@@ -222,6 +260,16 @@ public final class PollRunner implements Poller {
 
     /** Runs the next step; returns what it was. IDLE means there is nothing to read right now. */
     public synchronized PollScheduler.Kind step() throws IOException {
+        if (parked) {
+            if (clock.getAsLong() < nextSocketMs) return PollScheduler.Kind.IDLE;
+            nextSocketMs = clock.getAsLong() + PARKED_EVERY_MS;
+            readSocketVolts();
+            return PollScheduler.Kind.READ_SOCKET;
+        }
+        if (cranking && (crankSocketNext = !crankSocketNext)) {      // every other step while cranking
+            readSocketVolts();
+            return PollScheduler.Kind.READ_SOCKET;
+        }
         if (wantSocket && clock.getAsLong() >= nextSocketMs) {
             nextSocketMs = clock.getAsLong() + SOCKET_EVERY_MS;
             readSocketVolts();
@@ -329,6 +377,7 @@ public final class PollRunner implements Poller {
      * then sets its own line up again.
      */
     private void onJeepLine(String why) throws IOException {
+        if (parked) { parked = false; misses = 0; sched.resetBus(); applyStaleTimes(); }   // asked for by the owner: leave parked
         if (onLine == Source.SCI) return;
         note("-- set up the Jeep line (SCI) " + why);
         if (onLine == Source.GENERIC) for (String c : Protocols.GENERIC_LEAVE) setup(c);

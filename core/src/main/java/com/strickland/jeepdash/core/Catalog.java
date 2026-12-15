@@ -56,6 +56,16 @@ public final class Catalog {
                 null, null, 0, 2000, 1));
         add(new Param("iac", "Idle steps", "steps", new int[]{0x3e}, (a, b) -> a,
                 null, null, 0, 200, 1));
+        // Release 3 reads (docs/protocol-notes.md): the idle air motor's commanded steps (37; 3e is where it is), the adaptive
+        // fuel cell in use (43), the closed-loop timer (4a, A x 0.0535 min) and the time since start (4b 4c, AB x 0.000209 min).
+        add(new Param("iac_cmd", "Idle steps asked", "steps", new int[]{0x37}, (a, b) -> a,
+                null, null, 0, 200, 1));
+        add(new Param(LearnedTrim.CELL, "Fuel trim cell", "cell", new int[]{0x43}, (a, b) -> a,
+                null, null, 0, 31, 1));
+        add(new Param("closed_loop_min", "Closed-loop timer", "min", new int[]{0x4a}, (a, b) -> a * 0.0535,
+                null, null, 0, 13.7, 1));
+        add(new Param("since_start_min", "Time since start", "min", new int[]{0x4b, 0x4c}, (a, b) -> (a * 256 + b) * 0.000209,
+                null, null, 0, 13.7, 1));
         add(new Param("batt_temp", "Battery temp", "°F", new int[]{0x11}, (a, b) -> cToF(a - 64),
                 null, null, 0, 200, 1));
         add(new Param("o2_front", "O2 front", "V", new int[]{0x1b}, (a, b) -> a * VOLT,
@@ -126,6 +136,15 @@ public final class Catalog {
         add(Param.tablet(JeepPanels.IDLE_TRIM_TREND, "Idle trim trend", "%", -25, 25));
         add(Param.tablet(JeepPanels.IDLE_MAP_TREND, "Idle MAP trend", "kPa", 20, 105));
         add(Param.tablet(JeepPanels.KEYON, "Key-on check", "check", 0, 1));
+        // Release 3 (see LearnedTrim, IdleHealth, ParkedDrain, CrankTest, InjectorFlow). Real readings or sums of them only.
+        add(Param.tablet(LearnedTrim.MAP, "Learned trim map (cells)", "%", -25, 25));
+        add(Param.tablet(LearnedTrim.TEXT, "Trim cell now", "%", -25, 25));
+        add(Param.tablet(IdleHealth.TARGET_VS, "Idle target vs actual", "rpm", 0, 1500));
+        add(Param.tablet(IdleHealth.IAC_VS, "IAC commanded vs actual", "steps", 0, 200));
+        add(Param.tablet(ParkedDrain.PANEL, "Parked volts", "V", 11, 13));
+        add(Param.tablet(CrankTest.PANEL, "Last start (cranking)", "V", 6, 13));
+        add(Param.tablet(InjectorFlow.DUTY, "Injector duty", "%", 0, 100));
+        add(Param.tablet(InjectorFlow.GPH, "Fuel flow (injector spec)", "gal/h", 0, 30));
     }
 
     /**
@@ -137,7 +156,9 @@ public final class Catalog {
         java.util.Set<String> m = new java.util.HashSet<>(java.util.Arrays.asList("roll", "pitch", "normal", "tablet_temp", "tablet_batt",
                 "tablet_heat", "tablet_ma", SOCKET_V, Misfire.WORST, Misfire.STRIP, Misfire.CYLS, Misfire.RAW, Switches.PANEL,
                 Switches.RAW, JeepPanels.CONVERTER, JeepPanels.CHARGING, JeepPanels.CODE_COUNT, JeepPanels.LAST_DRIVE,
-                JeepPanels.IDLE_TRIM_TREND, JeepPanels.IDLE_MAP_TREND, JeepPanels.KEYON));
+                JeepPanels.IDLE_TRIM_TREND, JeepPanels.IDLE_MAP_TREND, JeepPanels.KEYON,
+                LearnedTrim.MAP, LearnedTrim.TEXT, IdleHealth.TARGET_VS, IdleHealth.IAC_VS, ParkedDrain.PANEL, CrankTest.PANEL,
+                InjectorFlow.DUTY, InjectorFlow.GPH));
         m.addAll(java.util.Arrays.asList(Misfire.IDS));
         SCREEN_MADE = java.util.Collections.unmodifiableSet(m);
     }

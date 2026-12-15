@@ -16,7 +16,8 @@ public final class JeepPanels {
 
     /** The worked-out values the link service has to feed for these gauges. */
     public static boolean owns(String id) {
-        return Panels.isPanel(id) || id.equals(CODE_COUNT) || id.equals(Switches.RAW) || Misfire.owns(id);
+        return Panels.isPanel(id) || id.equals(CODE_COUNT) || id.equals(Switches.RAW) || Misfire.owns(id)
+                || id.equals(InjectorFlow.DUTY) || id.equals(InjectorFlow.GPH);
     }
 
     /** What each panel and value reads from the car, so it is read while the gauge is on screen. */
@@ -25,6 +26,12 @@ public final class JeepPanels {
         for (String id : ids) {
             if (id.equals(CONVERTER)) { out.add("rpm"); out.add("speed"); }
             else if (id.equals(CHARGING)) { out.add("rpm"); out.add("batt_v"); out.add("charge_v"); }
+            else if (id.equals(LearnedTrim.MAP) || id.equals(LearnedTrim.TEXT)) { out.add("rpm"); out.add(LearnedTrim.CELL); out.add("ltft"); }
+            else if (id.equals(IdleHealth.TARGET_VS)) { out.add("rpm"); out.add("target_idle"); out.add("speed"); out.add("coolant"); }
+            else if (id.equals(IdleHealth.IAC_VS)) { out.add("iac"); out.add("iac_cmd"); out.add("rpm"); out.add("speed"); out.add("coolant"); }
+            else if (id.equals(InjectorFlow.DUTY) || id.equals(InjectorFlow.GPH)) { out.add("inj_ms"); out.add("rpm"); }
+            else if (id.equals(ParkedDrain.PANEL)) out.add(Catalog.SOCKET_V);
+            else if (id.equals(CrankTest.PANEL)) { out.add("rpm"); out.add(Catalog.SOCKET_V); out.add("batt_v"); }
         }
         return out;
     }
@@ -38,6 +45,19 @@ public final class JeepPanels {
 
     /** Remakes every panel from the readings. {@code codes30} is the codes seen in the last 30 days (null = never read). */
     public static void publish(LiveValues v, long now, Gears gears, List<JeepDriveReport> drives, Integer codes30, KeyOnCheck keyOn) {
+        publish(v, now, gears, drives, codes30, keyOn, null, null, null);
+    }
+
+    /** Release 3's panels: the learned trim map, the idle control pair, the parked volts and the last start (each may be null). */
+    public static void publish(LiveValues v, long now, Gears gears, List<JeepDriveReport> drives, Integer codes30, KeyOnCheck keyOn,
+                               LearnedTrim trim, ParkedDrain parked, CrankTest crank) {
+        InjectorFlow.publish(v, now);
+        put(v, LearnedTrim.MAP, trim == null ? null : trim.strip(v, now), now);
+        put(v, LearnedTrim.TEXT, trim == null ? null : trim.text(v, now), now);
+        put(v, IdleHealth.TARGET_VS, IdleHealth.targetPanel(v, now), now);
+        put(v, IdleHealth.IAC_VS, IdleHealth.iacPanel(v, now), now);
+        put(v, ParkedDrain.PANEL, parked == null ? null : parked.panel(), now);
+        put(v, CrankTest.PANEL, crank == null ? null : crank.panel(), now);
         misfire(v, now);
         switches(v, now);
         converter(v, now, gears);
@@ -46,6 +66,11 @@ public final class JeepPanels {
         if (k != null) v.putPanel(KEYON, k, now); else v.removePanel(KEYON);
         drives(v, now, drives);
         if (codes30 != null) v.put(CODE_COUNT, codes30, now);
+    }
+
+    private static void put(LiveValues v, String id, PanelData d, long now) {
+        if (d == null) v.removePanel(id);
+        else v.putPanel(id, d, now);
     }
 
     // ---------------- misfires ----------------

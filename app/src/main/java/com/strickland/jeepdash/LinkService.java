@@ -187,6 +187,96 @@ public class LinkService extends Service {
     private final com.strickland.jeepdash.core.KeyOnCheck keyOn = new com.strickland.jeepdash.core.KeyOnCheck();
     private boolean engineRunning;
 
+    // ---------------- release 3: learned trim map, idle control health, parked drain, cranking test (reads only) ----------------
+
+    static final String TRIM_PREF = "trim_cells_j", PARKED_PREF = "parked_volts_j", CRANK_PREF = "crank_last_j";
+    private com.strickland.jeepdash.core.LearnedTrim trim;
+    private final com.strickland.jeepdash.core.IdleHealth idleHealth = new com.strickland.jeepdash.core.IdleHealth();
+    private com.strickland.jeepdash.core.ParkedDrain parked;
+    private com.strickland.jeepdash.core.CrankTest crank;
+    private boolean atIdle;
+    private long silentSince = -1, trimSavedAt, lastParkSockAt = -1;
+    private int parkedSavedCount = -1;
+
+    /** Loads what release 3 keeps across drives (once). */
+    private synchronized void release3() {
+        if (trim != null) return;
+        android.content.SharedPreferences p = getSharedPreferences(DashApp.PREFS, MODE_PRIVATE);
+        trim = com.strickland.jeepdash.core.LearnedTrim.parse(p.getString(TRIM_PREF, ""));
+        parked = com.strickland.jeepdash.core.ParkedDrain.parse(p.getString(PARKED_PREF, ""));
+        parkedSavedCount = parked.count();
+        crank = new com.strickland.jeepdash.core.CrankTest(com.strickland.jeepdash.core.CrankTest.parse(p.getString(CRANK_PREF, "")));
+    }
+
+    private void saveTrim() {
+        if (trim == null || !trim.takeDirty()) return;
+        getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).edit().putString(TRIM_PREF, trim.serialize()).apply();
+        trimSavedAt = now();
+    }
+
+    /** Ticker thread, ten times a second (Jeep): times a start, and has the runner read the socket volts at full speed while it lasts. */
+    private void watchCrank() {
+        if (!jeep() || status != Status.LIVE) return;
+        release3();
+        com.strickland.jeepdash.core.CrankTest.Result r = crank.feed(values, now(), System.currentTimeMillis());
+        Poller p = runner;
+        if (p instanceof PollRunner) ((PollRunner) p).setCranking(crank.cranking());
+        if (r != null) {
+            note("-- " + r.text());
+            getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).edit().putString(CRANK_PREF, r.line()).apply();
+            jeepRec.crank(r);
+        }
+    }
+
+    /** Ticker thread, once a second (Jeep): idle control, trim map, and the parked battery watch (see ParkedDrain). */
+    private void watchRelease3(long t) {
+        release3();
+        long wall = System.currentTimeMillis();
+        boolean idleNow = com.strickland.jeepdash.core.IdleHealth.warmIdle(values, t);
+        if (idleNow != atIdle) {
+            atIdle = idleNow;
+            refreshActive();                    // the idle values are read only at warm idle
+        }
+        String ih = idleHealth.sample(values, t);
+        if (ih != null) { note("-- warning: " + ih); jeepAlerts.raise(ih, dashFront); }
+        trim.sample(values, t);
+        if (t - trimSavedAt > 60_000) saveTrim();
+
+        Poller poller = runner;
+        PollRunner pr = poller instanceof PollRunner ? (PollRunner) poller : null;
+        if (pr == null) return;
+        if (pr.vehicleAnswering()) {
+            silentSince = -1;
+            parked.spellOver();
+            if (pr.parked()) pr.setParked(false);
+            return;
+        }
+        if (silentSince < 0) silentSince = t;
+        if (t - silentSince < com.strickland.jeepdash.core.ParkedDrain.PARK_AFTER_MS) return;
+        if (!pr.parked()) {                     // key off for a while: from here only the dongle's volts are read
+            pr.setParked(true);
+            parked.parkBegins();
+            note("-- parked: engine computer silent, only the dongle's volts are read now");
+            refreshActive();
+        }
+        Double sv = values.get(Catalog.SOCKET_V, t);
+        Long svAt = values.timeOf(Catalog.SOCKET_V);
+        String w = parked.sample(true, sv, wall);
+        if (w != null) { note("-- warning: " + w); jeepAlerts.raise(w, dashFront); }
+        if (parked.count() != parkedSavedCount) {
+            parkedSavedCount = parked.count();
+            getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).edit().putString(PARKED_PREF, parked.serialize()).apply();
+        }
+        if (sv != null && svAt != null && svAt != lastParkSockAt) {
+            lastParkSockAt = svAt;
+            if (parked.wakeCheck(sv)) {
+                note(String.format(java.util.Locale.US, "-- parked: volts %.2f show the key or engine came on, asking the engine computer again", sv));
+                pr.setParked(false);
+                silentSince = t;
+            }
+        }
+    }
+
     /** Ends the drive being recorded (key off, or a new drive starting) and keeps its summary when it was worth keeping. */
     private void saveDriveReport() {
         com.strickland.jeepdash.core.DriveReport.Recorder rec = driveRec;
@@ -194,6 +284,7 @@ public class LinkService extends Service {
         com.strickland.jeepdash.core.JeepDriveReport.Recorder jrec = jeepRec;
         jeepRec = new com.strickland.jeepdash.core.JeepDriveReport.Recorder();
         if (jeep()) {
+            saveTrim();
             com.strickland.jeepdash.core.JeepDriveReport j = jrec.finish();
             if (j != null) {
                 android.content.SharedPreferences jp = getSharedPreferences(DashApp.PREFS, MODE_PRIVATE);
@@ -285,6 +376,9 @@ public class LinkService extends Service {
             ids = com.strickland.jeepdash.core.JeepPanels.driveInputs(ids);            // the drive report records every drive
             ids = com.strickland.jeepdash.core.JeepPanels.inputs(ids);                 // converter and charging gauges
             ids = com.strickland.jeepdash.core.KeyOnCheck.withInputs(ids, engineRunning);   // the key-on check, engine off only
+            ids = com.strickland.jeepdash.core.LearnedTrim.withInputs(ids);            // the learned trim map keeps filling behind every screen
+            ids = com.strickland.jeepdash.core.IdleHealth.withInputs(ids, atIdle);     // the idle watch (its values only at warm idle)
+            ids = com.strickland.jeepdash.core.ParkedDrain.withInputs(ids, engineRunning);   // socket volts while the engine is off (parked drain, cranking)
         }
         // the learning alerts: engine speed, then road speed and coolant near idle, the idle values at warm idle
         if (normal != null) ids = NormalReadings.withInputs(ids, Catalog.vehicle(), learnNearIdle, learnStoppedWarm);
@@ -343,7 +437,9 @@ public class LinkService extends Service {
         }
         if (jeepDrives == null)
             jeepDrives = com.strickland.jeepdash.core.JeepDriveReport.parseAll(getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).getString(JEEP_DRIVE_REPORTS_PREF, ""));
-        com.strickland.jeepdash.core.JeepPanels.publish(values, t, gears, jeepDrives, CodeHistoryStore.countSince(this, System.currentTimeMillis() - 30L * 86400000L), keyOn);
+        watchRelease3(t);
+        com.strickland.jeepdash.core.JeepPanels.publish(values, t, gears, jeepDrives, CodeHistoryStore.countSince(this, System.currentTimeMillis() - 30L * 86400000L), keyOn,
+                trim, parked, crank);
     }
 
     /** The Jeep warning standing now, for the dash's notice line ("" when none). */
@@ -351,7 +447,12 @@ public class LinkService extends Service {
         String o = overheat.line();
         if (!o.isEmpty()) return o;
         String c = charging.line();
-        return !c.isEmpty() ? c : keyOn.line(now());
+        if (!c.isEmpty()) return c;
+        String i = idleHealth.line();
+        if (!i.isEmpty()) return i;
+        com.strickland.jeepdash.core.ParkedDrain pd = parked;
+        String pk = pd == null ? "" : pd.line();
+        return !pk.isEmpty() ? pk : keyOn.line(now());
     }
 
     /** Ticker thread: hands carMotion and the gear indicator each new speed reading once, then puts their figures. */
@@ -1872,6 +1973,7 @@ public class LinkService extends Service {
         watchCayenne();
         watchMaint();
         sampleMisfire();
+        watchCrank();
         if (++tickCount % 5 == 0) followSpeed();
         if (tickCount % 5 == 0 && jeep()) {
             followSoundRoute();

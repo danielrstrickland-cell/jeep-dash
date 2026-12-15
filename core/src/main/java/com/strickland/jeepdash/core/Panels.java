@@ -21,6 +21,12 @@ public final class Panels {
         KINDS.put(JeepPanels.LAST_DRIVE, PanelData.Kind.TEXT);
         KINDS.put(JeepPanels.IDLE_TRIM_TREND, PanelData.Kind.TREND);
         KINDS.put(JeepPanels.IDLE_MAP_TREND, PanelData.Kind.TREND);
+        KINDS.put(LearnedTrim.MAP, PanelData.Kind.HEAT);
+        KINDS.put(LearnedTrim.TEXT, PanelData.Kind.TEXT);
+        KINDS.put(IdleHealth.TARGET_VS, PanelData.Kind.TEXT);
+        KINDS.put(IdleHealth.IAC_VS, PanelData.Kind.TEXT);
+        KINDS.put(ParkedDrain.PANEL, PanelData.Kind.TREND);
+        KINDS.put(CrankTest.PANEL, PanelData.Kind.TEXT);
     }
 
     /** The panel shape of this value, or null for an ordinary gauge. */

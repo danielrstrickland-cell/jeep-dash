@@ -30,9 +30,17 @@ public final class JeepDriveReport {
     public final long startMs;
     public final double startCoolantF, warmMin, idleMap, idleLtft, idleRpmSd, minVolts, miles, minutes;
     public final int stalls;
+    /** The start that began this drive: lowest volts while cranking and seconds to over 500 rpm (NaN = not measured). */
+    public final double crankVolts, crankSecs;
 
     public JeepDriveReport(long startMs, double startCoolantF, double warmMin, double idleMap, double idleLtft, double idleRpmSd,
                            double minVolts, int stalls, double miles, double minutes) {
+        this(startMs, startCoolantF, warmMin, idleMap, idleLtft, idleRpmSd, minVolts, stalls, miles, minutes, Double.NaN, Double.NaN);
+    }
+
+    public JeepDriveReport(long startMs, double startCoolantF, double warmMin, double idleMap, double idleLtft, double idleRpmSd,
+                           double minVolts, int stalls, double miles, double minutes, double crankVolts, double crankSecs) {
+        this.crankVolts = crankVolts; this.crankSecs = crankSecs;
         this.startMs = startMs; this.startCoolantF = startCoolantF; this.warmMin = warmMin; this.idleMap = idleMap;
         this.idleLtft = idleLtft; this.idleRpmSd = idleRpmSd; this.minVolts = minVolts; this.stalls = stalls;
         this.miles = miles; this.minutes = minutes;
@@ -48,16 +56,17 @@ public final class JeepDriveReport {
 
     public String line() {
         return "j," + startMs + "," + n(startCoolantF) + "," + n(warmMin) + "," + n(idleMap) + "," + n(idleLtft) + "," + n(idleRpmSd)
-                + "," + n(minVolts) + "," + stalls + "," + n(miles) + "," + n(minutes);
+                + "," + n(minVolts) + "," + stalls + "," + n(miles) + "," + n(minutes)
+                + (Double.isNaN(crankVolts) && Double.isNaN(crankSecs) ? "" : "," + n(crankVolts) + "," + n(crankSecs));
     }
 
     /** A stored line back, or null when it is not one. */
     public static JeepDriveReport parse(String line) {
         try {
             String[] f = line.trim().split(",");
-            if (f.length != 11 || !f[0].equals("j")) return null;
+            if ((f.length != 11 && f.length != 13) || !f[0].equals("j")) return null;
             return new JeepDriveReport(Long.parseLong(f[1]), d(f[2]), d(f[3]), d(f[4]), d(f[5]), d(f[6]), d(f[7]),
-                    Integer.parseInt(f[8]), d(f[9]), d(f[10]));
+                    Integer.parseInt(f[8]), d(f[9]), d(f[10]), f.length == 13 ? d(f[11]) : Double.NaN, f.length == 13 ? d(f[12]) : Double.NaN);
         } catch (RuntimeException e) {
             return null;
         }
@@ -110,6 +119,9 @@ public final class JeepDriveReport {
         l.add("Idle speed steadiness: " + num(idleRpmSd, "%.0f", " rpm SD"));
         l.add("Lowest running volts: " + num(minVolts, "%.1f", " V"));
         l.add("Stalls: " + stalls);
+        if (!Double.isNaN(crankVolts) || !Double.isNaN(crankSecs))
+            l.add("Start: " + (Double.isNaN(crankVolts) ? "volts not read" : String.format(Locale.US, "%.1f V lowest", crankVolts))
+                    + ", " + (Double.isNaN(crankSecs) ? "no start timed" : String.format(Locale.US, "%.1f s to run", crankSecs)));
         return l;
     }
 
@@ -127,11 +139,19 @@ public final class JeepDriveReport {
         private long idleSince = -1, runningSince = -1, belowSince = -1, lastRpmAt = -1, lastMapAt = -1, lastLtftAt = -1, lastVoltAt = -1;
         private boolean ran;
         private int stalls;
+        private double crankVolts = Double.NaN, crankSecs = Double.NaN;
         // warm idle: running mean and variance (Welford) of engine speed, means of MAP and trim
         private int rpmN, mapN, ltftN;
         private double rpmMean, rpmM2, mapSum, ltftSum;
 
         public boolean started() { return startMono >= 0; }
+
+        /** The start that began this drive (see {@link CrankTest}); a no-start is not a drive's start and is left out. */
+        public void crank(CrankTest.Result r) {
+            if (r == null || !r.started()) return;
+            crankVolts = r.lowVolts;
+            crankSecs = r.secs;
+        }
 
         private Long freshAt(LiveValues v, String id, long now) { return v.get(id, now) == null ? null : v.timeOf(id); }
 
@@ -217,7 +237,7 @@ public final class JeepDriveReport {
             if (!worthKeeping(minutes, miles)) return null;
             double sd = rpmN >= MIN_RPM_SAMPLES ? Math.sqrt(rpmM2 / (rpmN - 1)) : Double.NaN;
             return new JeepDriveReport(startWall, startCoolant, warm, mapN >= MIN_VALUE_SAMPLES ? mapSum / mapN : Double.NaN,
-                    ltftN >= MIN_VALUE_SAMPLES ? ltftSum / ltftN : Double.NaN, sd, minVolts, stalls, miles, minutes);
+                    ltftN >= MIN_VALUE_SAMPLES ? ltftSum / ltftN : Double.NaN, sd, minVolts, stalls, miles, minutes, crankVolts, crankSecs);
         }
     }
 }

@@ -82,14 +82,14 @@ table. "A" is the value byte, "AB" a two-id value (A high, B low).
 | 2b | long-term fuel trim | signed A x 0.196 % | ltft |
 | 2f | spark advance | signed A x 0.5 deg | spark |
 | 35 36 | target idle | AB / 8 rpm | target_idle |
-| 37, 3e | target / actual idle motor steps | A | iac (3e) |
+| 37, 3e | target / actual idle motor steps | A | iac_cmd (37), iac (3e) |
 | 3a | charging voltage target | A x 0.0625 V | charge_v |
 | 3b | cruise set speed | A x 0.5 mph | |
-| 43 | adaptive cell id | A | |
+| 43 | adaptive cell id (the fuel trim cell in use) | A | learn_cell |
 | 44 | short-term fuel trim | signed A x 0.196 % | stft |
 | 48 | downstream O2 volts | A x 5/255 V | o2_rear |
-| 4a | closed-loop timer | A x 0.0535 min | |
-| 4b 4c | time from start | AB x 0.000209 min | |
+| 4a | closed-loop timer | A x 0.0535 min | closed_loop_min |
+| 4b 4c | time from start | AB x 0.000209 min | since_start_min |
 | de | fuel level sender volts | A x 5/255 V | fuel_v |
 | e3 | engine load | A x 100/255 % | load |
 

@@ -23,8 +23,9 @@ public final class FuelUse {
     static final double LB_PER_GAL = 6.17;
     static final int JEEP_INJECTORS = 8;
     /**
-     * lb/h one Jeep injector flows when held open. 24 is a starting figure for the 5.9's stock injectors;
-     * the fill-up calibration corrects it (and any error in the timing reading) through the factor.
+     * lb/h one Jeep injector flows when held open. 24 is the factory spec for the 5.9's stock injectors at 49 psi fuel
+     * pressure (the owner's fuel-pressure spec is about 49); the fill-up calibration corrects it (and any error in the
+     * timing reading) through the factor. {@link InjectorFlow} offers the same sum uncalibrated, as its own gauge.
      */
     static final double JEEP_INJECTOR_LB_H = 24;
     static final double LAMBDA_LOW = 0.5, LAMBDA_HIGH = 2.5;       // anything outside is not a real reading
