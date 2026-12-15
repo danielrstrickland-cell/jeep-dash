@@ -84,7 +84,7 @@ public final class MapGeoJson {
         if (Double.isNaN(deg)) return "--";
         String[] n = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
         double d = ((deg % 360) + 360) % 360;
-        return n[(int) Math.floor((d + 22.5) / 45) % 8] + " " + Math.round(d) + "°";
+        return n[(int) Math.floor((d + 22.5) / 45) % 8] + " " + (Math.round(d) % 360) + "°";
     }
 
     /** Miles from metres, one decimal, for "Way back: 2.2 mi". */
