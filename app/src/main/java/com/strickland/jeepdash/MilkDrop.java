@@ -418,14 +418,30 @@ final class MilkDrop implements TextureView.SurfaceTextureListener {
 
     boolean packInstalled() { return new File(pack, ".done").exists(); }
 
+    /** True when the full preset pack is on this tablet (no MilkDrop instance needed: Home's offline status asks this). */
+    static boolean packInstalled(Context c) { return new File(new File(c.getApplicationContext().getFilesDir(), "milkdrop"), "pack/.done").exists(); }
+
+    /**
+     * Downloads the preset pack and the texture pack on the calling thread (blocking; throws when the connection fails),
+     * reporting progress lines. Used by "Download everything for offline"; the visualizer's own button uses downloadPack().
+     */
+    static void downloadPackBlocking(Context c, java.util.function.Consumer<String> progress) throws Exception {
+        File root = new File(c.getApplicationContext().getFilesDir(), "milkdrop");
+        File pack = new File(root, "pack");
+        unzip(TEXTURE_URL, new File(root, "textures"), "Textures", false, progress);
+        unzip(PACK_URL, pack, "Presets", true, progress);
+        new File(pack, ".done").createNewFile();
+        Diag.info(DiagLog.GFX, "milkdrop pack downloaded (offline download)");
+    }
+
     /** Downloads the full preset pack and the texture pack, once, in the background. */
     void downloadPack() {
         if (download != null) return;
         download = "Starting download…";
         new Thread(() -> {
             try {
-                unzip(TEXTURE_URL, textures, "Textures", false);
-                unzip(PACK_URL, pack, "Presets", true);
+                unzip(TEXTURE_URL, textures, "Textures", false, line -> download = line);
+                unzip(PACK_URL, pack, "Presets", true, line -> download = line);
                 new File(pack, ".done").createNewFile();
                 Handler h = gl;
                 if (h != null) h.post(this::rescan);
@@ -445,7 +461,7 @@ final class MilkDrop implements TextureView.SurfaceTextureListener {
         }, "milkdrop-download").start();
     }
 
-    private void unzip(String url, File into, String what, boolean presets) throws Exception {
+    private static void unzip(String url, File into, String what, boolean presets, java.util.function.Consumer<String> progress) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
@@ -472,7 +488,7 @@ final class MilkDrop implements TextureView.SurfaceTextureListener {
                     }
                 }
                 files++;
-                if (files % 50 == 0) download = String.format(Locale.US, "%s: %d files, %.0f MB", what, files, got / 1e6);
+                if (files % 50 == 0) progress.accept(String.format(Locale.US, "%s: %d files, %.0f MB", what, files, got / 1e6));
             }
         } finally {
             c.disconnect();

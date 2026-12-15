@@ -32,6 +32,8 @@ public class DashApp extends Application {
         Thread keep = new Thread(() -> { exitReport(this, false); copyJavaCrash(this); }, "keep-crash-report");
         keep.setDaemon(true);
         keep.start();
+        HomeNav.install(this);
+        DriveShare.watchNetwork(this);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override public void onActivityStarted(Activity a) { visible++; }
             @Override public void onActivityStopped(Activity a) { visible = Math.max(0, visible - 1); }
@@ -271,7 +273,7 @@ public class DashApp extends Application {
     static void switchVehicle(Activity a, String id) {
         a.getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(VEHICLE, id).commit();
         a.stopService(new Intent(a, LinkService.class));
-        a.startActivity(new Intent(a, SplashActivity.class)
+        a.startActivity(new Intent(a, HomeActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
         a.finishAffinity();
         new Handler(Looper.getMainLooper()).postDelayed(() -> Runtime.getRuntime().exit(0), 300);

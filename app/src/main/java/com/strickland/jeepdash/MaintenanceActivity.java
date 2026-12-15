@@ -80,7 +80,7 @@ public class MaintenanceActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (tab == 3 && manual != null && manual.onBack()) return;
-        super.onBackPressed();
+        HomeNav.back(this, false);
     }
 
     @Override

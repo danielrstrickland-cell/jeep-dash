@@ -77,6 +77,9 @@ import java.util.function.Consumer;
  * changes saved settings and asks the engine to re-apply. The mic is open only while the screen is showing.
  */
 public class SoundActivity extends Activity implements ServiceConnection {
+
+    @Override
+    public void onBackPressed() { HomeNav.back(this, false); }
     private static final int RATE = 48000, BLOCK = 4096, REQ_MIC = 3, REQ_CAL_FILE = 4, REQ_BT = 5;
     /** Calibrate: quiet, settle, then noise while the tablet is moved slowly round the head (a moving-mic average). */
     private static final double AMBIENT_S = 1.5, SETTLE_S = 0.8, MEASURE_S = 16;

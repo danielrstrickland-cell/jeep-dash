@@ -23,17 +23,24 @@
         android:allowBackup="false"
         android:label="Jeep Dash"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <!-- Home ("Daniel's Dongle Play") is what the launcher opens; the boot check below runs when its Dash tile is first used. -->
         <activity
-            android:name=".SplashActivity"
+            android:name=".HomeActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="true"
-            android:noHistory="true"
-            android:screenOrientation="sensorLandscape">
+            android:label="Jeep Dash"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".SplashActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="true"
+            android:noHistory="true"
+            android:screenOrientation="sensorLandscape" />
         <activity
             android:name=".DashActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"

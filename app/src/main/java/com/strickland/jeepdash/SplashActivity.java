@@ -188,7 +188,8 @@ public class SplashActivity extends Activity implements ServiceConnection, LinkS
     private void openDash() {
         if (left) return;
         left = true;
-        startActivity(new Intent(this, DashActivity.class).putExtra("sweep", true));
+        HomeNav.bootShown = true;
+        startActivity(new Intent(this, DashActivity.class).putExtra("sweep", true).putExtra(HomeNav.FROM_HOME, true));
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
         finish();
     }

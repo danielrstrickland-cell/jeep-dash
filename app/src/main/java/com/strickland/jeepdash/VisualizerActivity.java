@@ -34,6 +34,9 @@ import java.util.LinkedHashSet;
  */
 public class VisualizerActivity extends Activity
         implements ServiceConnection, LinkService.Listener, VisualizerView.Host {
+
+    @Override
+    public void onBackPressed() { HomeNav.back(this, true); }
     private static final int RATE = 44100, SIZE = 2048, HOP = 1024;
     private static final long QUIET_BEFORE_MIC_MS = 6000, NOTE_MS = 4000;
 

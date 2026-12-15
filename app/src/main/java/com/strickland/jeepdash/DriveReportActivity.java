@@ -34,6 +34,9 @@ import java.util.Locale;
  * touch targets, text that shortens rather than overlaps.
  */
 public class DriveReportActivity extends Activity {
+
+    @Override
+    public void onBackPressed() { HomeNav.back(this, false); }
     private static final int BG = Color.rgb(14, 16, 20), CARD = Color.rgb(28, 32, 40), TEXT = Color.rgb(225, 228, 232),
             MUTED = Color.rgb(140, 148, 160), GOOD = Color.rgb(60, 200, 110), WARN = Color.rgb(240, 180, 40),
             TAB_ON = Color.rgb(50, 90, 160);

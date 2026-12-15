@@ -73,6 +73,9 @@ import java.util.TimeZone;
  * Every action is written to the app diagnostics log (tag CENTER).
  */
 public class JeepCenterActivity extends Activity implements ServiceConnection {
+
+    @Override
+    public void onBackPressed() { HomeNav.back(this, false); }
     private static final int BG = Color.BLACK, PANEL = Color.rgb(16, 16, 16), EDGE = Color.rgb(40, 40, 40), TEXT = Color.rgb(235, 235, 235),
             DIM = Color.rgb(130, 135, 140), RAW = Color.rgb(70, 140, 90), HEAD = Color.rgb(110, 150, 200), GOOD = Color.rgb(60, 220, 120),
             AMBER = Color.rgb(250, 190, 40), RED = Color.rgb(200, 30, 30), BTN = Color.rgb(28, 28, 28), TAB_ON = Color.rgb(50, 50, 50);
@@ -125,7 +128,12 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         getWindow().setNavigationBarColor(Color.BLACK);
         dp = getResources().getDisplayMetrics().density;
         setContentView(build());
-        select(CenterTabs.Tab.LIVE);
+        CenterTabs.Tab first = CenterTabs.Tab.LIVE;
+        String want = getIntent().getStringExtra(HomeNav.EXTRA_TAB);        // Home's Codes, Lab and Logs tiles open their own tab
+        if (want != null) {
+            for (CenterTabs.Tab t : tabs) if (t.name().equals(want)) first = t;
+        }
+        select(first);
         Diag.info("CENTER", vehicle.logTag() + " Center opened");
     }
 
@@ -543,8 +551,38 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
             c[n++ % 3].addView(card, lp);
         }
         systemHolder.addView(cols);
+        systemHolder.addView(offlineCard());
         systemHolder.addView(note("System: the link, the computer, this trip, motion, history and the tablet. Figures the app does not have yet show --. "
                 + "Motion and GPS fill in while the dash shows a gauge that uses them."));
+    }
+
+    private String offlineText = "";
+    private long offlineAt;
+
+    /** "Download everything for offline" with its progress and the "Offline ready" line (the same as Home's). */
+    private View offlineCard() {
+        long t = android.os.SystemClock.elapsedRealtime();
+        if (!OfflineAll.running() && t - offlineAt > 20000) {
+            offlineAt = t;
+            final android.content.Context app = getApplicationContext();
+            new Thread(() -> { String x = OfflineAll.statusLine(app); main.post(() -> offlineText = x); }, "center-offline-status").start();
+        }
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundColor(PANEL);
+        card.addView(mono("OFFLINE", 12, HEAD, true), pad(px(8), px(6), px(8), px(4)));
+        card.addView(mono(OfflineAll.running() ? OfflineAll.progress() : offlineText, 14, TEXT, false), pad(px(8), px(2), px(8), px(4)));
+        TextView b = button(OfflineAll.running() ? "Stop the download" : "Download everything for offline", false);
+        b.setOnClickListener(v -> {
+            if (OfflineAll.running()) OfflineAll.cancel();
+            else OfflineAll.start(getApplicationContext(), () -> main.post(this::refreshSystem));
+            refreshSystem();
+        });
+        card.addView(b, gapped());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = px(8);
+        card.setLayoutParams(lp);
+        return card;
     }
 
     private View sysLine(CenterSystem.Line ln) {

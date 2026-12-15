@@ -75,6 +75,9 @@ import java.util.Set;
 /** The dash screen: binds the link service, owns the look and its saved layout. */
 public class DashActivity extends Activity implements LinkService.Listener, ServiceConnection, DashView.Host {
 
+    @Override
+    public void onBackPressed() { HomeNav.back(this, true); }
+
     private SharedPreferences prefs;
     private com.strickland.jeepdash.theme.WatchTheme watchTheme;   // kept: it holds its drawn-once dial pictures
     private DashView view;
@@ -149,6 +152,14 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         askPermissions();
         sweepPending = b == null && getIntent().getBooleanExtra("sweep", false);
         if (b == null) UpdateChecker.check(this, buildNumber(), false);
+        if (b == null && getIntent().getBooleanExtra(HomeNav.EXTRA_MENU, false)) root.post(this::showMenu);     // Home's Settings tile
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        if (i.getBooleanExtra(HomeNav.EXTRA_MENU, false) && root != null) root.post(this::showMenu);
     }
 
     /** Auto brightness: the light sensor (or sunset) runs only while the XP look is in front and set to Auto. */

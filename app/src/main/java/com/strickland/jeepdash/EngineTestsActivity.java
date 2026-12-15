@@ -46,6 +46,9 @@ import java.util.Map;
  * key cycle, each send asks first with a prompt naming exactly what is sent, and leaving the screen gives everything back.
  */
 public class EngineTestsActivity extends Activity implements ServiceConnection {
+
+    @Override
+    public void onBackPressed() { HomeNav.back(this, false); }
     private static final int BG = Color.rgb(11, 14, 18), PANEL = Color.rgb(20, 26, 34), BTN = Color.rgb(29, 37, 48),
             EDGE = Color.rgb(47, 59, 76), DIM = Color.rgb(143, 160, 179), AMBER = Color.rgb(240, 180, 41),
             GOOD = Color.rgb(94, 224, 138), BAD = Color.rgb(255, 122, 107), BLUE = Color.rgb(79, 140, 255),

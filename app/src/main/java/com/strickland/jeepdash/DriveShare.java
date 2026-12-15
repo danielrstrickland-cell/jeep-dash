@@ -164,6 +164,40 @@ final class DriveShare {
         }, "drive-share").start();
     }
 
+    private static boolean watching;
+    private static long lastRetry;
+
+    private static void retry(Context c) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        synchronized (DriveShare.class) {
+            if (now - lastRetry < 30_000) return;           // capability updates come often; once in 30 s is plenty
+            lastRetry = now;
+        }
+        kick(c);
+    }
+
+    /**
+     * Retries by itself when a connection comes back: every time the default network changes, any finished log not yet handed
+     * over is tried again (kick does nothing when auto-share is off or a run is going; a log is only marked sent after it was written).
+     */
+    static synchronized void watchNetwork(Context ctx) {
+        if (watching) return;
+        final Context c = ctx.getApplicationContext();
+        try {
+            ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network n) { retry(c); }
+                @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities nc) {
+                    if (nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) retry(c);
+                }
+            });
+            watching = true;
+        } catch (RuntimeException ignored) {
+            // no permission or no service: the logs are tried again the next time one finishes
+        }
+    }
+
     private static boolean networkOk(Context c, boolean wifiOnly) {
         try {
             ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
