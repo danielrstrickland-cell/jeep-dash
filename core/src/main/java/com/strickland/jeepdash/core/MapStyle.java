@@ -510,12 +510,13 @@ public final class MapStyle {
         String S = SRC_CORBETT;
         String line = vis + ",\"line-join\":\"round\",\"line-cap\":\"round\"";
         String halo = "\"text-halo-color\":" + q(p.halo) + ",\"text-halo-width\":1.6";
-        String zone = "[\"match\",[\"get\",\"z\"],\"rifles\",\"#2f80ed\",\"centerfire\",\"#9b51e0\",\"burnsed\",\"#f2994a\",\"bowman\",\"#27ae60\",\"closed\",\"#eb5757\",\"#8a8a8a\"]";
+        String zone = "[\"match\",[\"get\",\"z\"],\"rifles\",\"#2f80ed\",\"centerfire\",\"#9b51e0\",\"burnsed\",\"#f2994a\",\"bowman\",\"#27ae60\",\"closed\",\"#eb5757\",\"private\",\"#8e6e53\",\"#8a8a8a\"]";
         b.add("cb-zone-fill", "fill", S, null, eq("t", "zone"), vis, "\"fill-color\":" + zone + ",\"fill-opacity\":0.16", 9, 0);
         b.add("cb-zone-line", "line", S, null, eq("t", "zone"), line, "\"line-color\":" + zone + ",\"line-width\":1.2,\"line-opacity\":0.7", 10, 0);
         b.add("cb-canal", "line", S, null, eq("t", "canal"), line, "\"line-color\":" + q(p.sat ? "#7fc3ff" : "#4aa3ff") + ",\"line-width\":" + zoomSize(9, 0.8, 14, 2, 20, 4), 10, 0);
         b.add("cb-ft", "line", S, null, eq("t", "ft"), line, "\"line-color\":" + q(TRAIL_COLOR) + ",\"line-width\":" + zoomSize(9, 1.4, 14, 3, 20, 6) + ",\"line-dasharray\":[4,1.4]", 9, 0);
         b.add("cb-rail", "line", S, null, eq("t", "rail"), line, "\"line-color\":" + q(p.sat ? "#e0e0e0" : "#555555") + ",\"line-width\":" + zoomSize(9, 1, 14, 1.8, 20, 3) + ",\"line-dasharray\":[2,2]", 11, 0);
+        b.add("cb-power", "line", S, null, eq("t", "power"), line, "\"line-color\":" + q(p.sat ? "#e8d27a" : "#7a6a1a") + ",\"line-width\":" + zoomSize(9, 0.8, 14, 1.4, 20, 2.4) + ",\"line-dasharray\":[6,2]", 10, 0);
         b.add("cb-paved", "line", S, null, eq("t", "paved"), line, "\"line-color\":" + q(p.sat ? "#ffffff" : "#444444") + ",\"line-width\":" + zoomSize(9, 1.4, 14, 3, 20, 6), 9, 0);
         b.add("cb-road-imp-casing", "line", S, null, all(in("t", "road", "route"), eq("k", "improved")), line, "\"line-color\":\"#ffffff\",\"line-opacity\":0.8,\"line-width\":" + zoomSize(9, 2.4, 14, 5, 20, 9), 10, 0);
         b.add("cb-road-imp", "line", S, null, all(in("t", "road", "route"), eq("k", "improved")), line, "\"line-color\":\"#222222\",\"line-width\":" + zoomSize(9, 1.4, 14, 3, 20, 6), 10, 0);

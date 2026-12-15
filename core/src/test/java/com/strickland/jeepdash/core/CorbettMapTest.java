@@ -13,8 +13,9 @@ import java.util.regex.Pattern;
 
 /** The bundled "Corbett (FWC map)" GeoJSON (traced from FWC's map): its routes, campsites and zones, all inside the Corbett area; the style layers. */
 public class CorbettMapTest {
-    // the Corbett preset box widened to the Martin/Palm Beach county line the FWC map runs up to (26.958)
-    private static final double S = 26.78, N = 26.96, W = -80.53, E = -80.27;
+    // the Corbett preset box widened to the Martin/Palm Beach county line the FWC map runs up to (26.958) and south to the tip of the L-8 Canal Road
+    // triangle (the map puts it near 26.767; the preset's own south edge, 26.78, cuts it off)
+    private static final double S = 26.76, N = 26.96, W = -80.53, E = -80.27;
 
     private static String asset() throws IOException {
         for (String base : new String[]{"app/src/main/assets/", "../app/src/main/assets/"}) {
@@ -83,6 +84,17 @@ public class CorbettMapTest {
         T.ok(zones >= 6, "hunt zones traced: " + zones);
     }
 
+    /** The legend's hatches: lines = rifles, stipple = centerfire, "/" = Roy R. Burnsed, "\\" = Bruce Bowman, yellow crosshatch = closed, grid = private. */
+    public static void zoneKindsFollowTheLegendAndThePowerlineIsThere() throws IOException {
+        Set<String> zones = new HashSet<>(), types = new HashSet<>();
+        for (String f : features(asset())) {
+            types.add(prop(f, "t"));
+            if ("zone".equals(prop(f, "t"))) zones.add(prop(f, "z"));
+        }
+        for (String z : new String[]{"rifles", "centerfire", "burnsed", "bowman", "closed", "private", "dupuis"}) T.ok(zones.contains(z), "zone kind " + z);
+        for (String t : new String[]{"power", "rail", "paved", "ft", "canal", "check", "entrance", "site"}) T.ok(types.contains(t), "type " + t);
+    }
+
     public static void everyFeatureHasItsType() throws IOException {
         String json = asset();
         T.ok(json.contains("\"note\":\"Traced from the FWC") && json.contains("approximate"), "the file says it is approximate");
@@ -97,7 +109,7 @@ public class CorbettMapTest {
     public static void styleCarriesTheOverlayAndItsToggle() {
         String on = MapStyle.build(MapStyle.Theme.DARK, true);
         T.ok(on.contains("\"" + MapStyle.SRC_CORBETT + "\":{\"type\":\"geojson\""), "source");
-        for (String id : new String[]{"cb-zone-fill", "cb-trail", "cb-road-imp", "cb-road-unimp", "cb-route-label", "cb-camp", "cb-camp-letter"}) T.ok(on.contains("\"id\":\"" + id + "\""), id);
+        for (String id : new String[]{"cb-zone-fill", "cb-trail", "cb-road-imp", "cb-road-unimp", "cb-route-label", "cb-camp", "cb-camp-letter", "cb-power"}) T.ok(on.contains("\"id\":\"" + id + "\""), id);
         String off = MapStyle.build(MapStyle.Theme.DARK, true, true, true, true, true, true, true, true, 20, false);
         int i = off.indexOf("\"id\":\"cb-trail\""), j = off.indexOf('}', off.indexOf("\"layout\"", i));
         T.ok(off.substring(i, j).contains("\"visibility\":\"none\""), "starts hidden when switched off");
