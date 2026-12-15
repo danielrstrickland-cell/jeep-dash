@@ -27,6 +27,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.strickland.jeepdash.core.Catalog;
+import com.strickland.jeepdash.core.CountyAerial;
+import com.strickland.jeepdash.core.MapExtras;
 import com.strickland.jeepdash.core.DownloadPolicy;
 import com.strickland.jeepdash.core.DrivePositions;
 import com.strickland.jeepdash.core.Fwc;
@@ -78,9 +80,9 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             DIM = 0xff8d98ad, AMBER = 0xfff5a623, GOOD = 0xff3ddc84, BAD = 0xffff6b5e;
     private static final String P_THEME = "map_topo", P_TRAILS = "map_trails", P_METRIC = "map_metric", P_UP = "map_headingup", P_BACK = "map_wayback",
             P_LAT = "map_last_lat", P_LON = "map_last_lon", P_WIFI = "map_wifi_only", P_VIEW = "map_view", P_PUBLIC = "map_public",
-            P_WMA = "map_wma", P_CONTOURS = "map_contours";
+            P_WMA = "map_wma", P_CONTOURS = "map_contours", P_TRAIL_ON = "map_fnst", P_WET_ON = "map_nwi", P_WATER_ON = "map_nhd";
     private static final int REQ_CAMERA = 4471, REQ_GALLERY = 4472;
-    private enum ViewMode { THEME, TOPO, SATELLITE }
+    private enum ViewMode { THEME, TOPO, SATELLITE, COUNTY }
     private static final double DEFAULT_FOLLOW_ZOOM = 16;
 
     private final Host host;
@@ -112,6 +114,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private SpotForm form;
     private Uri cameraUri;
     private boolean withSat, withRouting = true, withWma, withContours, wmaOn = true, contoursOn = true, hasWma, hasContours, wasActive;
+    private boolean withCounty, withTrail, withWet, withWater, withInfo, trailOn = true, wetOn = true, waterOn = true, hasTrail, hasWet, hasWater;
+    private CountyAerial.Offer ctyOffer;
     private long satTiles;
     private final Runnable dlListener = this::onDownloadsChanged;
 
@@ -157,6 +161,9 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         publicLand = prefs.getBoolean(P_PUBLIC, true);
         wmaOn = prefs.getBoolean(P_WMA, true);
         contoursOn = prefs.getBoolean(P_CONTOURS, true);
+        trailOn = prefs.getBoolean(P_TRAIL_ON, true);
+        wetOn = prefs.getBoolean(P_WET_ON, true);
+        waterOn = prefs.getBoolean(P_WATER_ON, true);
         spots = new SpotStore(ctx);
         searchDb = new SearchDb(ctx);
         nav = Nav.get(ctx);
@@ -206,7 +213,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         surface.setSpots(spots.list());
         offline.refresh();
         DownloadService.addListener(dlListener);
-        wasActive = DownloadService.active();
+        wasActive = DownloadService.activeMaps();
         navVersion = -1;
         if (!ticking) {
             ticking = true;
@@ -492,6 +499,12 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         g2.leftMargin = px(8);
         r1.addView(chip("Satellite", viewMode == ViewMode.SATELLITE, () -> setView(ViewMode.SATELLITE)), g2);
         viewCard.addView(r1);
+        LinearLayout r1b = row();
+        r1b.addView(chip(CountyAerial.LABEL, viewMode == ViewMode.COUNTY, () -> setView(ViewMode.COUNTY)));
+        viewCard.addView(r1b, gap(6));
+        if (viewMode == ViewMode.COUNTY)
+            viewCard.addView(text("County photos: Palm Beach County aerials flown January 2025, down to street level (zoom " + countyViewZoom() + "). Outside the county the USGS imagery shows. "
+                    + "Offline needs County aerials ticked when the area is downloaded (small areas inside the county only).", 12, DIM, false), gap(8));
         if (viewMode == ViewMode.SATELLITE)
             viewCard.addView(text("Satellite: USGS imagery, public domain, US only. Roads, names and trails are drawn on top. Offline needs the satellite box ticked when the area is downloaded.", 12, DIM, false), gap(8));
         viewCard.addView(label("OVERLAYS"));
@@ -530,6 +543,32 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             rebuildView();
         }), g3);
         viewCard.addView(r2b, gap(6));
+        LinearLayout r2c = row();
+        r2c.addView(chip("Florida Trail", trailOn, () -> {
+            trailOn = !trailOn;
+            prefs.edit().putBoolean(P_TRAIL_ON, trailOn).apply();
+            surface.setTrail(trailOn);
+            updateAttribution();
+            if (trailOn && !hasTrail) Toast.makeText(ctx, "No Florida Trail yet: tick Florida Trail when you download an area (the J.W. Corbett WMA preset has it).", Toast.LENGTH_LONG).show();
+            rebuildView();
+        }));
+        r2c.addView(chip("Wetlands", wetOn, () -> {
+            wetOn = !wetOn;
+            prefs.edit().putBoolean(P_WET_ON, wetOn).apply();
+            surface.setWetlands(wetOn);
+            updateAttribution();
+            if (wetOn && !hasWet) Toast.makeText(ctx, "No wetlands yet: tick Wetlands when you download an area.", Toast.LENGTH_LONG).show();
+            rebuildView();
+        }), g3);
+        r2c.addView(chip("Water lines", waterOn, () -> {
+            waterOn = !waterOn;
+            prefs.edit().putBoolean(P_WATER_ON, waterOn).apply();
+            surface.setWater(waterOn);
+            updateAttribution();
+            if (waterOn && !hasWater) Toast.makeText(ctx, "No water lines yet: tick Water lines when you download an area.", Toast.LENGTH_LONG).show();
+            rebuildView();
+        }), g3);
+        viewCard.addView(r2c, gap(6));
         viewCard.addView(label("COLOR DRIVE BY"));
         LinearLayout r3 = row(), r4 = row();
         SegmentColors.Metric[] all = SegmentColors.Metric.values();
@@ -681,19 +720,38 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     }
 
     private void applyView() {
-        surface.setTheme(viewMode == ViewMode.SATELLITE ? MapStyle.Theme.SATELLITE : viewMode == ViewMode.TOPO ? MapStyle.Theme.TOPO : lookTheme());
+        surface.setCountyMaxZoom(countyViewZoom());
+        surface.setTheme(viewMode == ViewMode.COUNTY ? MapStyle.Theme.COUNTY : viewMode == ViewMode.SATELLITE ? MapStyle.Theme.SATELLITE
+                : viewMode == ViewMode.TOPO ? MapStyle.Theme.TOPO : lookTheme());
         surface.setHighlight(trails);
         surface.setPublicLand(publicLand);
         surface.setWma(wmaOn);
         surface.setContours(contoursOn);
+        surface.setTrail(trailOn);
+        surface.setWetlands(wetOn);
+        surface.setWater(waterOn);
         updateAttribution();
     }
 
+    /** How deep the county photos go in the County look: the shallowest zoom of the areas downloaded with them, or 20 (online) with none. */
+    private int countyViewZoom() {
+        int z = CountyAerial.VIEW_MAX_ZOOM;
+        for (MapDlStore.Rec r : MapDlStore.all(ctx)) {
+            MapDlStore.LayerRec l = r.layer(MapDl.Layer.COUNTY);
+            if (l != null && l.state == MapDl.State.DONE && r.countyZoom > 0) z = Math.min(z, r.countyZoom);
+        }
+        return z;
+    }
+
     private void updateAttribution() {
-        String t = viewMode == ViewMode.SATELLITE ? MapLimits.SAT_ATTRIBUTION + " · " + MapLimits.ATTRIBUTION : MapLimits.ATTRIBUTION + " · " + MapLimits.DEM_ATTRIBUTION;
+        String t = viewMode == ViewMode.COUNTY ? CountyAerial.ATTRIBUTION + " · " + MapLimits.SAT_ATTRIBUTION + " · " + MapLimits.ATTRIBUTION
+                : viewMode == ViewMode.SATELLITE ? MapLimits.SAT_ATTRIBUTION + " · " + MapLimits.ATTRIBUTION : MapLimits.ATTRIBUTION + " · " + MapLimits.DEM_ATTRIBUTION;
         if (publicLand) t += " · " + PadUs.ATTRIBUTION;
         if (wmaOn && hasWma) t += " · FWC";
         if (contoursOn && hasContours) t += " · Contours: AWS Terrain Tiles";
+        if (trailOn && hasTrail) t += " · Florida Trail: US Forest Service";
+        if (wetOn && hasWet) t += " · Wetlands: USFWS NWI";
+        if (waterOn && hasWater) t += " · Water: USGS NHD";
         if (nav.active() && nav.route().kind != NavRoute.Kind.BACK) t += " · Routing: BRouter";
         attribution.setText(t);
     }
@@ -1022,7 +1080,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private void usePreset(MapPresets.Preset pr) {
         lasso.end();
         areaName = pr.name;
-        if (pr.fullPack) { withSat = true; withRouting = true; withWma = true; withContours = true; }       // one tap: every layer
+        if (pr.fullPack) { withSat = true; withRouting = true; withWma = true; withContours = true; withCounty = true; withTrail = true; withWet = true; withWater = true; withInfo = true; }       // one tap: every layer
         planShape(pr.poly());
         surface.fit(pr.south, pr.west, pr.north, pr.east, px(70));
     }
@@ -1041,9 +1099,11 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             long st = 0;
             if (!p.tooBig) for (MapParts.Part q : p.parts) st += MapTiles.tiles(q.poly, 0, MapLimits.SAT_MAX_ZOOM);
             final long satCount = st;
+            final CountyAerial.Offer offer = CountyAerial.offer(mine);
             main.post(() -> {
                 if (shape != mine) return;
                 plan = p;
+                ctyOffer = offer;
                 satTiles = satCount;
                 planning = false;
                 areaId = "a" + System.currentTimeMillis();
@@ -1069,37 +1129,38 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     /** The queued-or-running download at the top of the download column: what the service is doing, Pause / Resume / Stop, the battery tip. */
     private View dlStatusCard() {
-        DownloadService.State st = DownloadService.state;
-        boolean mine = DownloadService.currentId != null && DownloadService.currentId.startsWith(MapJob.KIND + ":");
-        if (!mine || st == DownloadService.State.IDLE) return null;
+        final String id = DownloadService.firstId(MapJob.KIND + ":");
+        if (id == null) return null;
+        DownloadService.State st = DownloadService.stateOf(id);
+        if (st == DownloadService.State.IDLE) return null;
         LinearLayout c = card();
         c.addView(label("DOWNLOAD IN THE BACKGROUND"));
         String head;
         int col = AMBER;
+        String message = DownloadService.messageOf(id), line = DownloadService.lineOf(id);
         switch (st) {
             case RUNNING: head = "Downloading"; col = GOOD; break;
-            case QUEUED: head = "Starting"; break;
+            case QUEUED: head = "Waiting its turn"; break;
             case WAITING_WIFI: head = "Waiting for Wi-Fi"; break;
             case BACKOFF: head = "Server is busy, waiting to retry"; break;
             case PAUSED: head = "Paused"; break;
-            case LOW_STORAGE: case ERROR: case TIMED_OUT: head = DownloadService.message.isEmpty() ? "Stopped" : DownloadService.message; col = BAD; break;
+            case LOW_STORAGE: case ERROR: case TIMED_OUT: head = message.isEmpty() ? "Stopped" : message; col = BAD; break;
             default: head = "Finished"; col = GOOD;
         }
         c.addView(text(head, 15, col, true));
-        if (!DownloadService.line.isEmpty()) c.addView(text(DownloadService.line, 13, TEXT, false), gap(2));
-        if (DownloadService.active())
-            c.addView(text("It keeps going with the screen off or the app closed, as long as the tablet stays on Wi-Fi. The notification shows the progress.", 12, DIM, false), gap(4));
+        if (!line.isEmpty()) c.addView(text(line, 13, TEXT, false), gap(2));
+        if (st == DownloadService.State.RUNNING || st == DownloadService.State.QUEUED || st == DownloadService.State.WAITING_WIFI || st == DownloadService.State.BACKOFF)
+            c.addView(text("It keeps going with the screen off or the app closed, as long as the tablet stays on Wi-Fi. The manual download no longer holds it up.", 12, DIM, false), gap(4));
         LinearLayout b = row();
         LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
         g.leftMargin = px(8);
-        if (DownloadService.active()) {
-            b.addView(button("Pause", () -> { DownloadService.pause(ctx); rebuildDownload(); }));
-            b.addView(button("Stop", () -> { DownloadService.stop(ctx); rebuildDownload(); }), g);
+        if (st == DownloadService.State.RUNNING || st == DownloadService.State.QUEUED || st == DownloadService.State.WAITING_WIFI || st == DownloadService.State.BACKOFF) {
+            b.addView(button("Pause", () -> { DownloadService.pauseJob(ctx, id); rebuildDownload(); }));
         } else if (st == DownloadService.State.PAUSED || st == DownloadService.State.ERROR || st == DownloadService.State.LOW_STORAGE || st == DownloadService.State.TIMED_OUT) {
-            b.addView(button("Resume", () -> { DownloadService.resume(ctx); rebuildDownload(); }));
-            b.addView(button("Stop", () -> { DownloadService.stop(ctx); rebuildDownload(); }), g);
+            b.addView(button(st == DownloadService.State.PAUSED || st == DownloadService.State.TIMED_OUT ? "Resume" : "Retry", () -> { DownloadService.resumeJob(ctx, id, false); rebuildDownload(); }));
         }
-        if (b.getChildCount() > 0) c.addView(b, gap(8));
+        b.addView(button("Downloads", () -> DownloadsActivity.open(ctx)), b.getChildCount() > 0 ? g : new LinearLayout.LayoutParams(-2, -2));
+        c.addView(b, gap(8));
         if (DownloadService.batteryTipDue(ctx)) {
             c.addView(text(DownloadPolicy.BATTERY_TIP, 12, AMBER, false), gap(8));
             c.addView(button("Allow background", () -> { DownloadService.askBatteryExemption(ctx); rebuildDownload(); }), gap(4));
@@ -1114,6 +1175,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         if (status != null) rightCol.addView(status, gap(0));
         dlCard = card();
         dlCard.addView(label("DOWNLOAD THIS AREA"));
+        dlCard.addView(button("Downloads: every job, pause, move to top", () -> DownloadsActivity.open(ctx)), gap(4));
         LinearLayout modes = row();
         modes.addView(chip("Lasso", !rectangleMode, () -> { rectangleMode = false; beginDraw(); rebuildDownload(); }));
         LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
@@ -1163,6 +1225,30 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
                 dlCard.addView(box(contourOk ? "Contour lines every " + Math.round(MapPresets.CORBETT_CONTOUR_FT) + " ft (made on the tablet from terrain data, about 40 tiles)"
                         : "Contour lines: this area is too big for them (draw a smaller one)", withContours && contourOk, on -> withContours = on), gap(2));
                 if (!contourOk) withContours = false;
+                if (ctyOffer != null && ctyOffer.ok) {
+                    dlCard.addView(box(String.format(Locale.US, "County aerials, Palm Beach 2025 (zoom to %d): about %s", ctyOffer.maxZoom, ctyOffer.sizeText()),
+                            withCounty, on -> withCounty = on), gap(2));
+                    dlCard.addView(text(String.format(Locale.US, "County photos: %,d tiles, 2 at a time from the county's server, Wi-Fi only. Smaller areas go deeper (zoom 20 for about 40 sq mi or less).", ctyOffer.tiles), 12, DIM, false), gap(2));
+                } else {
+                    withCounty = false;
+                    if (ctyOffer != null) dlCard.addView(text("County aerials: " + ctyOffer.why, 12, DIM, false), gap(2));
+                }
+                dlCard.addView(label("EXTRAS (J.W. CORBETT AND ANYWHERE THE DATA EXISTS)"), gap(6));
+                final boolean flOk = MapExtras.inFlorida(shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon());
+                final boolean hydroOk = plan.areaSqMi <= MapExtras.MAX_SQMI;
+                if (flOk) dlCard.addView(box("Florida National Scenic Trail (US Forest Service), small", withTrail, on -> withTrail = on), gap(2));
+                else withTrail = false;
+                if (hydroOk) {
+                    dlCard.addView(box("Wetlands (US Fish & Wildlife National Wetlands Inventory), a few MB", withWet, on -> withWet = on), gap(2));
+                    dlCard.addView(box("Water lines and lakes (USGS National Hydrography), a few MB", withWater, on -> withWater = on), gap(2));
+                } else {
+                    withWet = false;
+                    withWater = false;
+                    dlCard.addView(text("Wetlands and water lines: this area is over " + Math.round(MapExtras.MAX_SQMI) + " sq mi, draw a smaller one.", 12, DIM, false), gap(2));
+                }
+                final boolean infoOk = MapExtras.touchesCorbett(shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon());
+                if (infoOk) dlCard.addView(box("FWC J.W. Corbett pages and brochure, to read offline (small)", withInfo, on -> withInfo = on), gap(2));
+                else withInfo = false;
                 dlCard.addView(text(String.format(Locale.US, "Imagery is off unless ticked. %,d tiles to zoom %d, fetched at a gentle pace (3 at a time) from a free government service.",
                         satTiles, MapLimits.SAT_MAX_ZOOM), 12, DIM, false), gap(2));
                 dlCard.addView(text(String.format(Locale.US, "%,d map tiles (z%d to z%d). Sizes are estimates; the real size shows when each layer is done.",
@@ -1279,11 +1365,17 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         List<String> routeNames = RouteSegments.names(r.south, r.west, r.north, r.east);
         boolean routing = withRouting && routeNames.size() <= RouteSegments.MAX_FILES;
         boolean contours = withContours && ContourStore.fits(r.south, r.west, r.north, r.east);
-        for (MapDl.Layer l : MapDl.plan(withSat, routing, withWma, contours)) r.add(l);
+        boolean county = withCounty && ctyOffer != null && ctyOffer.ok;
+        boolean trail = withTrail && MapExtras.inFlorida(r.south, r.west, r.north, r.east);
+        boolean hydro = shape.areaSqMi() <= MapExtras.MAX_SQMI;
+        boolean info = withInfo && MapExtras.touchesCorbett(r.south, r.west, r.north, r.east);
+        for (MapDl.Layer l : MapDl.plan(withSat, county, routing, withWma, contours, trail, withWet && hydro, withWater && hydro, info)) r.add(l);
+        if (county) r.countyZoom = ctyOffer.maxZoom;
         if (routing) r.routeNames.addAll(routeNames);
         r.layer(MapDl.Layer.MAP).estBytes = vecB;
         r.layer(MapDl.Layer.TERRAIN).estBytes = demB;
         if (withSat) r.layer(MapDl.Layer.SATELLITE).estBytes = satB;
+        if (county) r.layer(MapDl.Layer.COUNTY).estBytes = Math.round(ctyOffer.estMb() * 1048576);
         dlMessage = "";
         MapJob.enqueue(ctx, r);
         dlMessage = r.name + " is downloading in the background. Watch it under Downloaded areas, or in the notification.";
@@ -1302,7 +1394,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         c.setPadding(px(10), px(8), px(10), px(8));
         final String name = r != null ? r.name : a.name;
         final String id = r != null ? r.id : a.id;
-        long bytes = (a == null ? 0 : a.bytes()) + PublicLand.file(ctx, id).length() + FwcStore.bytes(ctx, id) + ContourStore.bytes(ctx, id);
+        long bytes = (a == null ? 0 : a.bytes()) + PublicLand.file(ctx, id).length() + FwcStore.bytes(ctx, id) + ContourStore.bytes(ctx, id) + ExtraStore.bytes(ctx, id) + AreaInfoStore.bytes(ctx, id);
         LinearLayout head = row();
         TextView nm = text(name, 16, TEXT, true);
         head.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -1325,6 +1417,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
         g.leftMargin = px(8);
         b.addView(button("Offline check", () -> offlineCheck(r, a, name)));
+        if (AreaInfoStore.has(ctx, id)) b.addView(button("Area info", () -> showAreaInfo(id, name)), g);
         if (r != null && (r.anyOpen() || r.anyFailed()) && !DownloadService.isQueued(MapJob.jobId(r.id)))
             b.addView(button(r.anyFailed() ? "Retry" : "Continue", () -> { MapJob.enqueue(ctx, r); rebuildDownload(); }), g);
         HorizontalScrollView hs = new HorizontalScrollView(ctx);
@@ -1359,6 +1452,9 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         extra.append("\nPublic land: ").append(PublicLand.has(ctx, id) ? "stored, " + OfflineAreas.sizeText(Math.max(1, PublicLand.file(ctx, id).length())) : "none");
         extra.append("\nFWC wildlife area data: ").append(FwcStore.has(ctx, id) ? "stored, " + OfflineAreas.sizeText(Math.max(1, FwcStore.bytes(ctx, id))) : "none");
         extra.append("\nContours: ").append(ContourStore.has(ctx, id) ? "stored, " + OfflineAreas.sizeText(Math.max(1, ContourStore.bytes(ctx, id))) : "none");
+        for (String[] k : new String[][]{{MapExtras.TRAIL, "Florida Trail"}, {MapExtras.WETLANDS, "Wetlands"}, {MapExtras.WATER, "Water lines"}})
+            extra.append('\n').append(k[1]).append(": ").append(ExtraStore.has(ctx, k[0], id) ? "stored, " + OfflineAreas.sizeText(Math.max(1, ExtraStore.bytes(ctx, k[0], id))) : "none");
+        extra.append("\nFWC area info: ").append(AreaInfoStore.has(ctx, id) ? "stored " + AreaInfoStore.date(ctx, id) + (AreaInfoStore.brochure(ctx, id) != null ? ", with the brochure PDF" : "") : "none");
         if (r != null && !r.routeNames.isEmpty()) {
             int have = 0;
             for (String n : r.routeNames) if (RouteData.has(ctx, n)) have++;
@@ -1379,10 +1475,14 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         items.add("View on the map");
         items.add("Update (re-check for newer map data)");
         if (rec == null || rec.parts.isEmpty())      // an area the download service manages is paused and resumed from the notification or the card at the top
-            for (OfflineAreas.Row r : a.allRows()) if (!r.complete) items.add((r.active ? "Pause " : "Resume ") + (r.sat() ? "satellite " : r.dem() ? "terrain " : "") + "part " + r.part);
+            for (OfflineAreas.Row r : a.allRows()) if (!r.complete) items.add((r.active ? "Pause " : "Resume ") + kindName(r) + "part " + r.part);
         items.add("Fetch public land again");
         if (rec != null && rec.has(MapDl.Layer.WMA)) items.add("Fetch FWC data again");
         if (rec != null && rec.has(MapDl.Layer.CONTOURS)) items.add("Make contours again");
+        if (rec != null && rec.has(MapDl.Layer.TRAIL)) items.add("Fetch Florida Trail again");
+        if (rec != null && rec.has(MapDl.Layer.WETLANDS)) items.add("Fetch wetlands again");
+        if (rec != null && rec.has(MapDl.Layer.WATER)) items.add("Fetch water lines again");
+        if (rec != null && rec.has(MapDl.Layer.INFO)) items.add("Fetch FWC area info again");
         items.add("Rebuild search index");
         items.add("Delete");
         final String[] arr = items.toArray(new String[0]);
@@ -1394,7 +1494,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             } else if (s.startsWith("Update")) {
                 if (rec != null && !rec.parts.isEmpty()) {
                     offline.invalidateAll(a, () -> {
-                        for (MapDl.Layer l : new MapDl.Layer[]{MapDl.Layer.MAP, MapDl.Layer.TERRAIN, MapDl.Layer.SATELLITE, MapDl.Layer.PUBLIC, MapDl.Layer.WMA, MapDl.Layer.SEARCH}) rec.reset(l);
+                        for (MapDl.Layer l : new MapDl.Layer[]{MapDl.Layer.MAP, MapDl.Layer.TERRAIN, MapDl.Layer.SATELLITE, MapDl.Layer.COUNTY, MapDl.Layer.PUBLIC, MapDl.Layer.WMA, MapDl.Layer.SEARCH}) rec.reset(l);
                         MapJob.enqueue(ctx, rec);
                         rebuildDownload();
                     });
@@ -1408,15 +1508,23 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
                 requeue(a, MapDl.Layer.WMA);
             } else if (s.startsWith("Make contours")) {
                 requeue(a, MapDl.Layer.CONTOURS);
+            } else if (s.startsWith("Fetch Florida Trail")) {
+                requeue(a, MapDl.Layer.TRAIL);
+            } else if (s.startsWith("Fetch wetlands")) {
+                requeue(a, MapDl.Layer.WETLANDS);
+            } else if (s.startsWith("Fetch water lines")) {
+                requeue(a, MapDl.Layer.WATER);
+            } else if (s.startsWith("Fetch FWC area info")) {
+                requeue(a, MapDl.Layer.INFO);
             } else if (s.startsWith("Rebuild search")) {
                 prefs.edit().putString(MapDlStore.P_INDEX, "x").apply();
                 checkIndex();
             } else if (s.startsWith("Pause")) {
                 String want = s.substring(6);
-                for (OfflineAreas.Row r : a.allRows()) if (r.active && want.equals((r.sat() ? "satellite " : r.dem() ? "terrain " : "") + "part " + r.part)) offline.pause(r);
+                for (OfflineAreas.Row r : a.allRows()) if (r.active && want.equals(kindName(r) + "part " + r.part)) offline.pause(r);
             } else if (s.startsWith("Resume")) {
                 String want = s.substring(7);
-                for (OfflineAreas.Row r : a.allRows()) if (!r.complete && !r.active && want.equals((r.sat() ? "satellite " : r.dem() ? "terrain " : "") + "part " + r.part)) { offline.resume(r); break; }
+                for (OfflineAreas.Row r : a.allRows()) if (!r.complete && !r.active && want.equals(kindName(r) + "part " + r.part)) { offline.resume(r); break; }
             } else {
                 new AlertDialog.Builder(ctx).setTitle("Delete " + a.name + "?").setMessage("Frees " + OfflineAreas.sizeText(a.bytes()) + ". The map still works online.")
                         .setPositiveButton("Delete", (dd, w) -> deleteArea(a)).setNegativeButton("Keep", null).show();
@@ -1424,12 +1532,16 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         }).setNegativeButton("Close", null).show();
     }
 
+    private static String kindName(OfflineAreas.Row r) { return r.sat() ? "satellite " : r.dem() ? "terrain " : r.cty() ? "county " : ""; }
+
     private void deleteArea(OfflineAreas.Area a) {
         Diag.info(MapDl.LOG_TAG, MapDl.ev(a.name, null, "delete", OfflineAreas.sizeText(a.bytes())));
         offline.delete(a);
         PublicLand.delete(ctx, a.id);
         FwcStore.delete(ctx, a.id);
         ContourStore.delete(ctx, a.id);
+        ExtraStore.delete(ctx, a.id);
+        AreaInfoStore.delete(ctx, a.id);
         MapDlStore.delete(ctx, a.id);
         reloadPublic();
         rebuildDownload();
@@ -1461,9 +1573,17 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private void reloadPublic() {
         new Thread(() -> {
             final String g = PublicLand.merged(ctx), w = FwcStore.merged(ctx), c = ContourStore.merged(ctx);
+            final String tr = ExtraStore.merged(ctx, MapExtras.TRAIL), we = ExtraStore.merged(ctx, MapExtras.WETLANDS), wa = ExtraStore.merged(ctx, MapExtras.WATER);
             main.post(() -> {
                 hasWma = !w.equals(MapGeoJson.EMPTY);
                 hasContours = !c.equals(MapGeoJson.EMPTY);
+                hasTrail = !tr.equals(MapGeoJson.EMPTY);
+                hasWet = !we.equals(MapGeoJson.EMPTY);
+                hasWater = !wa.equals(MapGeoJson.EMPTY);
+                surface.setTrailData(tr);
+                surface.setWetlandData(we);
+                surface.setWaterData(wa);
+                surface.setCountyMaxZoom(countyViewZoom());
                 surface.setPublicData(g);
                 surface.setWmaData(w);
                 surface.setContourData(c);
@@ -1474,7 +1594,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     /** The download service changed something (progress, a state, a layer done). Main thread, at most twice a second. */
     private void onDownloadsChanged() {
-        boolean act = DownloadService.active();
+        boolean act = DownloadService.activeMaps();
         if (wasActive && !act) {            // a download ended: show what it brought and index the new map
             reloadPublic();
             checkIndex();
@@ -1486,6 +1606,63 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             rebuildPosted = true;
             main.postDelayed(() -> { rebuildPosted = false; if (downloadMode) rebuildDownload(); }, 400);
         }
+    }
+
+    /** Each name as written, lower case and upper case: the services and the KML do not agree on how attribute names are cased. */
+    private static String[] caseKeys(String... names) {
+        java.util.Set<String> k = new java.util.LinkedHashSet<>();
+        for (String n : names) { k.add(n); k.add(n.toLowerCase(Locale.US)); k.add(n.toUpperCase(Locale.US)); }
+        return k.toArray(new String[0]);
+    }
+
+    /** The FWC pages saved for an area, to read with no connection: the download date, the rules line, each page's text, and the brochure PDF. */
+    private void showAreaInfo(final String areaId, String name) {
+        List<String[]> pages = AreaInfoStore.pages(ctx, areaId);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(18), px(8), px(18), px(8));
+        TextView head = new TextView(ctx);
+        head.setText("Downloaded " + AreaInfoStore.date(ctx, areaId) + "\n" + MapExtras.RULES_LINE);
+        head.setTextSize(15);
+        head.setTypeface(null, android.graphics.Typeface.BOLD);
+        box.addView(head);
+        if (AreaInfoStore.brochure(ctx, areaId) != null) {
+            TextView open = new TextView(ctx);
+            open.setText("Open the WMA brochure (PDF)");
+            open.setTextSize(15);
+            open.setTextColor(0xff2a7de1);
+            open.setPadding(0, px(10), 0, px(10));
+            open.setOnClickListener(v -> openBrochure(areaId));
+            box.addView(open);
+        }
+        for (String[] pg : pages) {
+            TextView t = new TextView(ctx);
+            t.setText(pg[1]);
+            t.setTextSize(13);
+            t.setPadding(0, px(14), 0, 0);
+            t.setTextIsSelectable(true);
+            box.addView(t);
+        }
+        if (pages.isEmpty()) {
+            TextView t = new TextView(ctx);
+            t.setText("No pages are stored. Use Fetch FWC area info again in the area's menu.");
+            box.addView(t);
+        }
+        ScrollView sv = new ScrollView(ctx);
+        sv.addView(box);
+        new AlertDialog.Builder(ctx).setTitle("Area info: " + name).setView(sv).setPositiveButton("Close", null).show();
+    }
+
+    /** Adds the brochure to the Manual (its own PDF viewer, with search) the first time, then shows it there. */
+    private void openBrochure(final String areaId) {
+        Toast.makeText(ctx, "Opening the brochure...", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final String id = AreaInfoStore.brochureManual(ctx, areaId, "J.W. Corbett WMA brochure");
+            main.post(() -> {
+                if (id == null) { Toast.makeText(ctx, "Could not open the brochure.", Toast.LENGTH_LONG).show(); return; }
+                ctx.startActivity(new android.content.Intent(ctx, MaintenanceActivity.class).putExtra("tab", 3).putExtra("open_pdf", id));
+            });
+        }, "map-brochure").start();
     }
 
     private String[] wmaKeys() {
@@ -1521,6 +1698,31 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         if (sp != null && sp.get("id") != null) {
             Spot s = spots.find(sp.get("id"));
             if (s != null) { spotMenu(s); return; }
+        }
+        if (trailOn && hasTrail) {
+            java.util.Map<String, String> t = surface.featureAt(screen, px(18), caseKeys("name", "description", "Status", "Type", "Surface", "Manager", "Owner", "Miles", "Length"), "fnst-line");
+            if (t != null) {
+                new AlertDialog.Builder(ctx).setTitle("Florida Trail").setMessage(MapExtras.describeTrail(t::get, ExtraStore.fetchedDate(ctx, MapExtras.TRAIL))).setPositiveButton("Close", null).show();
+                return;
+            }
+        }
+        if (waterOn && hasWater) {
+            String[] wk = caseKeys("GNIS_NAME", "FTYPE", "FCODE", "LENGTHKM", "AREASQKM");
+            java.util.Map<String, String> t = surface.featureAt(screen, px(14), wk, "nhd-line");
+            if (t == null) t = surface.featureAt(screen, 1, wk, "nhd-fill");
+            if (t != null) {
+                new AlertDialog.Builder(ctx).setTitle("Water").setMessage(MapExtras.describeWater(t::get) + "\n\n" + MapExtras.WATER_ATTRIBUTION + ", fetched " + ExtraStore.fetchedDate(ctx, MapExtras.WATER) + ".")
+                        .setPositiveButton("Close", null).show();
+                return;
+            }
+        }
+        if (wetOn && hasWet) {
+            java.util.Map<String, String> t = surface.featureAt(screen, 1, new String[]{"WETLAND_TYPE", "ATTRIBUTE", "ACRES"}, "nwi-fill");
+            if (t != null) {
+                new AlertDialog.Builder(ctx).setTitle("Wetland").setMessage(MapExtras.describeWetland(t::get) + "\n\nFetched " + ExtraStore.fetchedDate(ctx, MapExtras.WETLANDS) + ".")
+                        .setPositiveButton("Close", null).show();
+                return;
+            }
         }
         if (wmaOn && hasWma) {
             String[] keys = wmaKeys();
@@ -1691,7 +1893,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private void checkIndex() {
         final String sig = MapDlStore.indexSig(offline.areas());
         if (sig.isEmpty() || sig.equals(prefs.getString(MapDlStore.P_INDEX, ""))) return;
-        if (DownloadService.active() || DownloadService.isQueued(MapJob.jobId(MapDlStore.HIDDEN_INDEX))) return;      // a running download builds the index when it ends
+        if (DownloadService.activeMaps() || DownloadService.isQueued(MapJob.jobId(MapDlStore.HIDDEN_INDEX))) return;      // a running download builds the index when it ends
         MapDlStore.Rec r = MapDlStore.get(ctx, MapDlStore.HIDDEN_INDEX);
         if (r == null) {
             r = new MapDlStore.Rec();

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
+import com.strickland.jeepdash.core.CountyAerial;
 import com.strickland.jeepdash.core.GeoPoly;
 import com.strickland.jeepdash.core.MapDl;
 import com.strickland.jeepdash.core.MapLimits;
@@ -55,6 +56,9 @@ final class OfflineAreas {
 
         boolean sat() { return "sat".equals(kind); }
 
+        /** A Palm Beach County aerial photo part. */
+        boolean cty() { return "cty".equals(kind); }
+
         /** A terrain-only part (new areas download terrain apart from the map so each shows its own progress). */
         boolean dem() { return "dem".equals(kind); }
 
@@ -70,9 +74,12 @@ final class OfflineAreas {
         final List<Row> sat = new ArrayList<>();
         /** The terrain parts, when the area was downloaded with terrain apart from the map. */
         final List<Row> dem = new ArrayList<>();
+        /** The Palm Beach County 2025 aerial parts, when the area has them. */
+        final List<Row> cty = new ArrayList<>();
         Area(String id, String name) { this.id = id; this.name = name; }
 
-        List<Row> allRows() { List<Row> l = new ArrayList<>(parts); l.addAll(sat); l.addAll(dem); return l; }
+        List<Row> allRows() { List<Row> l = new ArrayList<>(parts); l.addAll(sat); l.addAll(dem); l.addAll(cty); return l; }
+        boolean hasCty() { return !cty.isEmpty(); }
         boolean hasSat() { return !sat.isEmpty(); }
         int completeSat() { int n = 0; for (Row r : sat) if (r.complete) n++; return n; }
         long bytes() { long b = 0; for (Row r : allRows()) b += r.bytes; return b; }
@@ -119,12 +126,13 @@ final class OfflineAreas {
         for (Row r : rows) {
             Area a = m.get(r.areaId);
             if (a == null) { a = new Area(r.areaId, r.name); m.put(r.areaId, a); }
-            (r.sat() ? a.sat : r.dem() ? a.dem : a.parts).add(r);
+            (r.sat() ? a.sat : r.dem() ? a.dem : r.cty() ? a.cty : a.parts).add(r);
         }
         for (Area a : m.values()) {
             java.util.Collections.sort(a.parts, (x, y) -> Integer.compare(x.part, y.part));
             java.util.Collections.sort(a.sat, (x, y) -> Integer.compare(x.part, y.part));
             java.util.Collections.sort(a.dem, (x, y) -> Integer.compare(x.part, y.part));
+            java.util.Collections.sort(a.cty, (x, y) -> Integer.compare(x.part, y.part));
         }
         return new ArrayList<>(m.values());
     }
@@ -229,8 +237,12 @@ final class OfflineAreas {
      * the unfinished ones downloading, or paused when the network is not allowed. Safe to call every second. The kinds in skip are left alone
      * (a layer that failed).
      */
-    void drive(String areaId, String name, int part, int parts, GeoPoly poly, double estMb, double vecMb, boolean withSat, boolean netOk, java.util.Set<String> skip) {
-        String[] kinds = withSat ? new String[]{"vec", "dem", "sat"} : new String[]{"vec", "dem"};
+    void drive(String areaId, String name, int part, int parts, GeoPoly poly, double estMb, double vecMb, boolean withSat, int countyZoom, boolean netOk, java.util.Set<String> skip) {
+        java.util.List<String> kl = new ArrayList<>(java.util.Arrays.asList("vec", "dem"));
+        if (withSat) kl.add("sat");
+        if (countyZoom > 0) kl.add("cty");
+        String[] kinds = kl.toArray(new String[0]);
+        held.remove(areaId);                                // the job runs again: the area may start
         for (String kind : kinds) {
             if (skip.contains(kind)) continue;
             Row r = row(areaId, kind, part);
@@ -239,7 +251,7 @@ final class OfflineAreas {
                 if (!netOk || creating.contains(key)) continue;
                 creating.add(key);
                 try {
-                    createKind(areaId, name, part, parts, poly, estMb, vecMb, kind, key);
+                    createKind(areaId, name, part, parts, poly, estMb, vecMb, countyZoom, kind, key);
                 } catch (java.io.IOException | JSONException | RuntimeException e) {
                     creating.remove(key);
                     say("Could not start the download: " + e.getMessage());
@@ -261,9 +273,17 @@ final class OfflineAreas {
         }
     }
 
-    /** Main thread: stops every unfinished region of an area (Pause, Stop, or a layer gave up). */
+    /** Areas whose download the owner paused (or the service stopped): nothing of them may turn ACTIVE until {@link #drive} runs for them again. Main thread. */
+    private final java.util.Set<String> held = new java.util.HashSet<>();
+
+    /**
+     * Main thread: stops every unfinished region of an area (Pause, Stop, or a layer gave up). Every unfinished region is set INACTIVE, not
+     * only the ones this class believes are active: that belief comes from status callbacks that can lag, and a region that was still being
+     * created when the pause came is set INACTIVE when it appears (see create) instead of being started.
+     */
     void pauseArea(String areaId) {
-        for (Row r : rows) if (r.areaId.equals(areaId) && !r.complete && r.active) {
+        held.add(areaId);
+        for (Row r : rows) if (r.areaId.equals(areaId) && !r.complete) {
             r.region.setDownloadState(OfflineRegion.STATE_INACTIVE);
             r.active = false;
         }
@@ -277,8 +297,12 @@ final class OfflineAreas {
         }
     }
 
-    private void createKind(String areaId, String name, int part, int parts, GeoPoly poly, double estMb, double vecMb, String kind, final String key) throws java.io.IOException, JSONException {
+    private void createKind(String areaId, String name, int part, int parts, GeoPoly poly, double estMb, double vecMb, int countyZoom, String kind, final String key) throws java.io.IOException, JSONException {
         switch (kind) {
+            case "cty":
+                create(MapKit.countyDownloadStyleUrl(ctx, countyZoom), areaId, name, part, parts, poly, "cty", countyZoom,
+                        Math.round(MapTiles.tiles(poly, 0, countyZoom) * CountyAerial.TILE_KB / 1024.0), key);
+                break;
             case "sat":
                 create(MapKit.satDownloadStyleUrl(ctx), areaId, name, part, parts, poly, "sat", MapLimits.SAT_MAX_ZOOM,
                         Math.round(MapTiles.tiles(poly, 0, MapLimits.SAT_MAX_ZOOM) * MapLimits.SAT_TILE_KB / 1024.0), key);
@@ -305,8 +329,13 @@ final class OfflineAreas {
                 Row row = new Row(region, meta(region));
                 rows.add(row);
                 watch(row);
-                region.setDownloadState(OfflineRegion.STATE_ACTIVE);
-                row.active = true;
+                if (held.contains(areaId)) {                // paused while the region was being created: leave it stopped
+                    region.setDownloadState(OfflineRegion.STATE_INACTIVE);
+                    row.active = false;
+                } else {
+                    region.setDownloadState(OfflineRegion.STATE_ACTIVE);
+                    row.active = true;
+                }
                 changed();
             }
 
@@ -334,7 +363,7 @@ final class OfflineAreas {
             r.region.getStatus(new OfflineRegion.OfflineRegionStatusCallback() {
                 @Override public void onStatus(OfflineRegionStatus s) {
                     apply(r, s);
-                    String what = r.sat() ? "Satellite" : r.dem() ? "Terrain" : "Map";
+                    String what = r.sat() ? "Satellite" : r.dem() ? "Terrain" : r.cty() ? "County aerials" : "Map";
                     sb.append(what).append(" part ").append(r.part).append(" of ").append(r.parts).append(": ").append(String.format(java.util.Locale.US, "%,d", s.getCompletedTileCount()))
                             .append(" tiles stored (").append(sizeText(s.getCompletedTileSize())).append("), ")
                             .append(String.format(java.util.Locale.US, "%,d of %,d", s.getCompletedResourceCount(), s.getRequiredResourceCount()))
@@ -363,7 +392,7 @@ final class OfflineAreas {
         row.region.setObserver(new OfflineRegion.OfflineRegionObserver() {
             @Override public void onStatusChanged(OfflineRegionStatus s) {
                 apply(row, s);
-                if (s.isComplete()) row.region.setDownloadState(OfflineRegion.STATE_INACTIVE);
+                if (s.isComplete() || (held.contains(row.areaId) && s.getDownloadState() == OfflineRegion.STATE_ACTIVE)) row.region.setDownloadState(OfflineRegion.STATE_INACTIVE);
                 else if (s.getDownloadState() == OfflineRegion.STATE_ACTIVE && MapKit.freeBytes(ctx) < MapLimits.MIN_FREE_BYTES / 2) {
                     row.region.setDownloadState(OfflineRegion.STATE_INACTIVE);       // stop well before the tablet is full
                     row.message = "Stopped: the tablet is nearly out of space";
@@ -413,6 +442,7 @@ final class OfflineAreas {
     void resume(Row r) {
         String why = blocker();
         if (why != null) { say(why); return; }
+        held.remove(r.areaId);
         watch(r);
         r.error = false;
         r.message = "";

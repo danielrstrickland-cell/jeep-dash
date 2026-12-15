@@ -75,6 +75,13 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false"
             android:screenOrientation="sensorLandscape" />
+        <!-- Downloads: every job of the shared download service (notification tap, Jeep Center Logs, Map tab, Manual). -->
+        <activity
+            android:name=".DownloadsActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="sensorLandscape" />
         <activity
             android:name=".DriveReportActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
@@ -151,6 +158,10 @@
             android:name=".DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- The download notification's Pause / Resume / Stop buttons (PendingIntent.getBroadcast, immutable, one request code each). -->
+        <receiver
+            android:name=".DownloadActionReceiver"
+            android:exported="false" />
         <!-- Music button: notification access is what lets the app see and control Spotify's playback.
              Switched on only while the music button is on. -->
         <service

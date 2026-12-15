@@ -122,9 +122,9 @@ final class ButlerSettingsDialog {
                 boolean installed = ButlerStore.installed(ctx);
                 boolean queued = DownloadService.isQueued(ButlerJob.ID);
                 if (queued) {
-                    String line = DownloadService.line;
+                    String line = DownloadService.lineOf(ButlerJob.ID);
                     status.setText(line == null || line.isEmpty() ? "Butler voice: waiting to download (Wi-Fi only)" : line);
-                    dl.setText("Downloading (Pause or Stop in the notification)");
+                    dl.setText("Downloading (see Downloads)");
                     dl.setEnabled(false);
                 } else if (installed) {
                     dl.setEnabled(true);

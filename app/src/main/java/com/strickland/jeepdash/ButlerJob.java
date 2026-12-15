@@ -54,6 +54,10 @@ final class ButlerJob implements DownloadJob {
 
     @Override public boolean wifiOnly() { return true; }
 
+    @Override public long bytesDone() { return Math.min(ButlerVoice.MODEL_BYTES, ButlerStore.archive(ctx).length()); }
+
+    @Override public long bytesTotal() { return ButlerVoice.MODEL_BYTES; }
+
     @Override public void save() { closeTar(); }          // the archive on disk is the place; unpacking starts again from it
 
     @Override public Step runStep(Control c) throws Exception {

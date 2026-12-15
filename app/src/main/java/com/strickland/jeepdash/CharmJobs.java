@@ -57,15 +57,17 @@ final class CharmJobs {
         else DownloadService.enqueue(c, KIND, PAGES_ID, "Manual", true);
     }
 
-    static void pause(Context c) { DownloadService.pause(c); }
+    /** The Manual tab's Pause: the manual's own jobs only (a map download beside it carries on). */
+    static void pause(Context c) {
+        DownloadService.pauseJob(c, PAGES_ID);
+        DownloadService.pauseJob(c, IMAGES_ID);
+    }
+
+    /** The Manual tab's Resume for the job it shows. */
+    static void resume(Context c) { DownloadService.resumeJob(c, lastId, false); }
 
     /** The state of the job the Manual tab is showing (pages or diagrams). */
-    static DownloadService.State state() {
-        String id = lastId;
-        if (id.equals(DownloadService.currentId)) return DownloadService.state;
-        if (DownloadService.isQueued(id)) return DownloadService.wantRunning() ? DownloadService.State.QUEUED : DownloadService.State.PAUSED;
-        return DownloadService.endedState(id);
-    }
+    static DownloadService.State state() { return DownloadService.stateOf(lastId); }
 
     static boolean active() {
         DownloadService.State s = state();
@@ -74,7 +76,7 @@ final class CharmJobs {
 
     /** Delete offline copy: stop, forget the counts. */
     static void reset(Context c) {
-        DownloadService.reset(c);
+        DownloadService.cancelPrefix(c, "charm.");
         doneCount = totalCount = imgDone = imgTotal = 0;
         band = -1;
         lastId = PAGES_ID;
@@ -91,7 +93,7 @@ final class CharmJobs {
             case WAITING_WIFI: return "Waiting for Wi-Fi · " + of + " found so far · " + mb + tail;
             case BACKOFF: return "Site is busy, waiting to retry · " + of + " found so far · " + mb + tail;
             case DONE: return "Downloaded " + of + " pages · " + mb;
-            case LOW_STORAGE: case TIMED_OUT: case ERROR: return DownloadService.message;
+            case LOW_STORAGE: case TIMED_OUT: case ERROR: return DownloadService.messageOf(lastId);
             case PAUSED: return "Paused · " + of + " found so far · " + mb + tail;
             default: return "Downloading: " + of + " found so far · " + mb + tail;
         }
@@ -104,7 +106,7 @@ final class CharmJobs {
             case QUEUED: return "Waiting for the download ahead of it · " + d;
             case WAITING_WIFI: return "Waiting for Wi-Fi · " + d;
             case BACKOFF: return "Site is busy, waiting to retry · " + d;
-            case LOW_STORAGE: case TIMED_OUT: case ERROR: return DownloadService.message;
+            case LOW_STORAGE: case TIMED_OUT: case ERROR: return DownloadService.messageOf(lastId);
             case PAUSED: return "Paused · " + d;
             default: return d;
         }
@@ -134,6 +136,8 @@ final class CharmJobs {
         }
 
         @Override public boolean wifiOnly() { return true; }
+
+        @Override public long bytesTotal() { return -1; }
 
         boolean cancelled() { return closing || (control != null && control.cancelled()); }
 
@@ -225,6 +229,8 @@ final class CharmJobs {
         @Override public String id() { return PAGES_ID; }
 
         @Override public String title() { return "Manual"; }
+
+        @Override public long bytesDone() { return savedBytes; }
 
         @Override void halt() { CharmCrawl.Queue q = queue; if (q != null) q.close(); CharmNet.wake(); }
 
@@ -391,6 +397,8 @@ final class CharmJobs {
         @Override public String id() { return IMAGES_ID; }
 
         @Override public String title() { return "Manual diagrams"; }
+
+        @Override public long bytesDone() { return imgBytes; }
 
         @Override void halt() { CharmNet.wake(); }
 

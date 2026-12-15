@@ -811,7 +811,9 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         save.setOnClickListener(v -> saveDiag());
         TextView refresh = button("Refresh", false);
         refresh.setOnClickListener(v -> refreshLogs());
-        for (View b : new View[]{all, bundle, save, refresh}) bar.addView(b, gapped());
+        TextView downloads = button("Downloads", true);
+        downloads.setOnClickListener(v -> child(new Intent(this, DownloadsActivity.class)));
+        for (View b : new View[]{all, bundle, save, refresh, downloads}) bar.addView(b, gapped());
         logsHolder.addView(bar);
         logsHolder.addView(mono(CenterLogs.summary(logEntries) + "  ·  auto-share: " + DriveShare.status(this), 12, DIM, false), pad(px(8), px(8), px(8), px(4)));
         for (CenterLogs.Entry e : logEntries) logsHolder.addView(logRow(e, false));

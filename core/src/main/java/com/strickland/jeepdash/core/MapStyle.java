@@ -17,12 +17,17 @@ import java.util.Locale;
 public final class MapStyle {
     private MapStyle() { }
 
-    public enum Theme { DARK, HOLO, XP, RETRO, TOPO, SATELLITE }
+    public enum Theme { DARK, HOLO, XP, RETRO, TOPO, SATELLITE, COUNTY }
 
     public static final String SRC_VECTOR = "ofm", SRC_DEM = "dem", SRC_DRIVE = "drive", SRC_BACK = "wayback", SRC_ME = "me", SRC_AREA = "area",
-            SRC_SAT = "sat", SRC_PUBLIC = "public", SRC_SPOTS = "spots", SRC_PIN = "pin", SRC_ROUTE = "route", SRC_WMA = "wma", SRC_CONTOURS = "contours";
+            SRC_SAT = "sat", SRC_PUBLIC = "public", SRC_SPOTS = "spots", SRC_PIN = "pin", SRC_ROUTE = "route", SRC_WMA = "wma", SRC_CONTOURS = "contours",
+            SRC_COUNTY = "county", SRC_TRAIL = "trail", SRC_WET = "wet", SRC_NHD = "nhd";
     /** Layer id prefixes the Overlays chips switch: FWC wildlife area data and contour lines. */
     public static final String WMA_PREFIX = "wma-", CONTOUR_PREFIX = "ct-";
+    /** Layer id prefixes the Corbett extras chips switch: Florida National Scenic Trail, National Wetlands Inventory, National Hydrography water lines. */
+    public static final String TRAIL_PREFIX = "fnst-", WET_PREFIX = "nwi-", NHD_PREFIX = "nhd-";
+    /** Where the Florida Trail's orange-red and the wetlands' teal come from, for the tap code. */
+    public static final String TRAIL_COLOR = "#ff4a1c";
     public static final String HATCH_IMAGE = "hatch-green", PUBLIC_PREFIX = "pub-";
     public static final String ARROW_IMAGE = "jeep-arrow";
     /** The route line's purple. */
@@ -86,7 +91,7 @@ public final class MapStyle {
                 p.label = "#fff3a8"; p.halo = "#0b0017"; p.labelWater = "#7bd8ff"; p.labelPark = "#00f0b0"; p.poi = "#00f0ff"; p.hnum = "#c9a0ff";
                 p.shade = "#12002a"; p.shadeHi = "#5a2cff"; p.shadeAccent = "#12002a"; p.shadeExag = 0.35;
                 break;
-            case SATELLITE:   // roads, names and trails drawn over the imagery (a hybrid): bright lines with dark casing, white labels
+            case SATELLITE: case COUNTY:   // roads, names and trails drawn over the imagery (a hybrid): bright lines with dark casing, white labels
                 p.sat = true;
                 p.bg = "#101418"; p.water = "#14304f"; p.waterLine = "#7fc3ff"; p.bldgFill = "#000000"; p.bldgLine = "#ffffff"; p.boundary = "#ffffff";
                 p.motorway = "#ffb347"; p.trunk = "#ffd27a"; p.primary = "#ffe29a"; p.secondary = "#ffffff"; p.tertiary = "#f2f4f8"; p.minor = "#e4e8f0";
@@ -192,6 +197,15 @@ public final class MapStyle {
 
     /** The full style with the FWC wildlife area data and contour overlays switched on or off to start with; dem false leaves out the terrain shading. */
     public static String build(Theme theme, boolean highlightTrails, boolean publicLand, boolean wma, boolean contours, boolean dem) {
+        return build(theme, highlightTrails, publicLand, wma, contours, dem, true, true, true, CountyAerial.VIEW_MAX_ZOOM);
+    }
+
+    /**
+     * The full style with every overlay's starting visibility. countyMaxZoom is how far the county photos go: 20 online, or the shallowest zoom
+     * any downloaded area has, so what is on the tablet is what draws (the map enlarges that level above it).
+     */
+    public static String build(Theme theme, boolean highlightTrails, boolean publicLand, boolean wma, boolean contours, boolean dem,
+                               boolean trail, boolean wetlands, boolean water, int countyMaxZoom) {
         P p = palette(theme);
         B b = new B();
         String V = SRC_VECTOR;
@@ -199,6 +213,8 @@ public final class MapStyle {
 
         b.add("background", "background", V, null, null, null, "\"background-color\":" + q(p.bg), 0, 0);
         if (p.sat) b.add("imagery", "raster", SRC_SAT, null, null, null, "\"raster-opacity\":1", 0, 0);
+        // County photos over the USGS imagery: the county source is limited to the county's box, so outside it the USGS imagery shows through
+        if (theme == Theme.COUNTY) b.add("imagery-county", "raster", SRC_COUNTY, null, null, null, "\"raster-opacity\":1,\"raster-fade-duration\":0", 0, 0);
         if (land) {
 
         // land cover and land use
@@ -244,6 +260,22 @@ public final class MapStyle {
         b.add("building-outline", "line", V, "building", null, null,
                 "\"line-color\":" + q(p.bldgLine) + ",\"line-width\":" + zoomSize(14, 0.4, 17, 0.9, 20, 1.6), 14, 0);
 
+        // Corbett extras under the roads: wetlands (translucent teal by type) and water lines (USGS NHD)
+        String wetVis = wetlands ? "\"visibility\":\"visible\"" : "\"visibility\":\"none\"";
+        String wetColor = "[\"match\",[\"get\",\"WETLAND_TYPE\"],\"Freshwater Emergent Wetland\",\"#2ec4b6\",\"Freshwater Forested/Shrub Wetland\",\"#1f9e8f\","
+                + "\"Freshwater Pond\",\"#5fd3e6\",\"Lake\",\"#4aa8e0\",\"Riverine\",\"#3c8fd0\",\"Estuarine and Marine Wetland\",\"#19b394\","
+                + "\"Estuarine and Marine Deepwater\",\"#2d7fb5\",\"#26a69a\"]";
+        b.add("nwi-fill", "fill", SRC_WET, null, null, wetVis, "\"fill-color\":" + wetColor + ",\"fill-opacity\":0.36", 0, 0);
+        b.add("nwi-line", "line", SRC_WET, null, null, wetVis + ",\"line-join\":\"round\"",
+                "\"line-color\":" + wetColor + ",\"line-width\":" + zoomSize(11, 0.3, 16, 0.9, 20, 1.6) + ",\"line-opacity\":0.7", 11, 0);
+        String nhdVis = water ? "\"visibility\":\"visible\"" : "\"visibility\":\"none\"";
+        b.add("nhd-fill", "fill", SRC_NHD, null, "[\"==\",\"$type\",\"Polygon\"]", nhdVis, "\"fill-color\":" + q(p.sat ? "#7fc3ff" : p.waterLine) + ",\"fill-opacity\":0.35", 0, 0);
+        b.add("nhd-line", "line", SRC_NHD, null, "[\"==\",\"$type\",\"LineString\"]", nhdVis + ",\"line-join\":\"round\",\"line-cap\":\"round\"",
+                "\"line-color\":" + q(p.sat ? "#7fc3ff" : "#4aa3ff") + ",\"line-width\":" + zoomSize(9, 0.5, 14, 1.4, 20, 3.2) + ",\"line-opacity\":0.9", 9, 0);
+        b.add("nhd-name", "symbol", SRC_NHD, null, "[\"==\",\"$type\",\"LineString\"]",
+                nhdVis + ",\"symbol-placement\":\"line\",\"symbol-spacing\":380,\"text-field\":[\"coalesce\",[\"get\",\"GNIS_NAME\"],[\"get\",\"gnis_name\"],\"\"],\"text-font\":" + ITALIC + ",\"text-size\":11,\"text-optional\":true",
+                "\"text-color\":" + q(p.labelWater) + ",\"text-halo-color\":" + q(p.halo) + ",\"text-halo-width\":1.2", 13, 0);
+
         // public land (PAD-US, stored per downloaded area): hatched green fill, outline, name; switched by the Public land chip
         String pubVis = publicLand ? "\"visibility\":\"visible\"" : "\"visibility\":\"none\"";
         b.add("pub-fill", "fill", SRC_PUBLIC, null, null, pubVis, "\"fill-pattern\":" + q(HATCH_IMAGE) + ",\"fill-opacity\":" + (p.sat ? "0.85" : "0.9"), 0, 0);
@@ -260,6 +292,16 @@ public final class MapStyle {
         String ctVis = contours ? "\"visibility\":\"visible\"" : "\"visibility\":\"none\"";
         b.add("ct-line", "line", SRC_CONTOURS, null, null, ctVis + ",\"line-join\":\"round\"",
                 "\"line-color\":" + q(p.sat ? "#ffe2a8" : "#8a5a2b") + ",\"line-width\":[\"case\",[\"get\",\"major\"],1.3,0.6],\"line-opacity\":0.8", 11, 0);
+
+        // Florida National Scenic Trail (USFS KMZ, clipped to each downloaded area): a distinct orange-red line with a pale casing, named "Florida Trail"
+        String trailVis = trail ? "\"visibility\":\"visible\"" : "\"visibility\":\"none\"";
+        b.add("fnst-casing", "line", SRC_TRAIL, null, null, trailVis + ",\"line-join\":\"round\",\"line-cap\":\"round\"",
+                "\"line-color\":\"#ffffff\",\"line-opacity\":0.85,\"line-width\":" + zoomSize(8, 3, 14, 7.5, 20, 13), 0, 0);
+        b.add("fnst-line", "line", SRC_TRAIL, null, null, trailVis + ",\"line-join\":\"round\",\"line-cap\":\"round\"",
+                "\"line-color\":" + q(TRAIL_COLOR) + ",\"line-width\":" + zoomSize(8, 1.6, 14, 4.2, 20, 8) + ",\"line-dasharray\":[4,1.4]", 0, 0);
+        b.add("fnst-label", "symbol", SRC_TRAIL, null, null,
+                trailVis + ",\"symbol-placement\":\"line\",\"symbol-spacing\":360,\"text-field\":\"Florida Trail\",\"text-font\":" + BOLD + ",\"text-size\":12,\"text-optional\":true",
+                "\"text-color\":" + q(TRAIL_COLOR) + ",\"text-halo-color\":\"#ffffff\",\"text-halo-width\":1.8", 9, 0);
 
         b.add("boundary-country", "line", V, "boundary", all("[\"<=\",\"admin_level\",2]", "[\"!=\",\"maritime\",1]"), "\"line-join\":\"round\"",
                 "\"line-color\":" + q(p.boundary) + ",\"line-width\":" + zoomSize(2, 0.6, 8, 1.4, 14, 2.2) + ",\"line-dasharray\":[3,1.5]", 0, 0);
@@ -426,11 +468,26 @@ public final class MapStyle {
         sb.append(q(SRC_VECTOR)).append(":{\"type\":\"vector\",\"url\":").append(q(MapLimits.TILEJSON_URL)).append(",\"maxzoom\":").append(MapLimits.VECTOR_MAX_ZOOM)
                 .append(",\"attribution\":").append(q(MapLimits.ATTRIBUTION)).append("}");
         if (p.sat) sb.append(',').append(satSource());
-        else if (dem) sb.append(',').append(demSource());
-        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN, SRC_ROUTE, SRC_WMA, SRC_CONTOURS})
+        if (theme == Theme.COUNTY) sb.append(',').append(countySource(countyMaxZoom));
+        if (!p.sat && dem) sb.append(',').append(demSource());
+        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN, SRC_ROUTE, SRC_WMA, SRC_CONTOURS, SRC_TRAIL, SRC_WET, SRC_NHD})
             sb.append(',').append(q(g)).append(":{\"type\":\"geojson\",\"data\":").append(MapGeoJson.EMPTY).append('}');
         sb.append("},\"layers\":[").append(b.layers).append("]}");
         return sb.toString();
+    }
+
+    /** The county photos: a raster source whose address carries MapLibre's bbox token, limited to the county's box. */
+    private static String countySource(int maxZoom) {
+        double[] bb = CountyAerial.bounds();
+        return q(SRC_COUNTY) + ":{\"type\":\"raster\",\"tiles\":[" + q(CountyAerial.tileTemplate()) + "],\"tileSize\":256,\"minzoom\":" + CountyAerial.MIN_SOURCE_ZOOM + ",\"maxzoom\":"
+                + Math.max(10, Math.min(CountyAerial.VIEW_MAX_ZOOM, maxZoom)) + ",\"bounds\":[" + num(bb[0]) + "," + num(bb[1]) + "," + num(bb[2]) + "," + num(bb[3])
+                + "],\"attribution\":" + q(CountyAerial.ATTRIBUTION) + "}";
+    }
+
+    /** The style the county photo download reads: only that source and one layer, so only county tiles are fetched, down to maxZoom. */
+    public static String buildCountyDownload(int maxZoom) {
+        return "{\"version\":8,\"name\":\"Jeep Dash county download\",\"sources\":{" + countySource(maxZoom) + "},\"layers\":["
+                + "{\"id\":\"imagery-county\",\"type\":\"raster\",\"source\":\"" + SRC_COUNTY + "\"}]}";
     }
 
     private static String satSource() {

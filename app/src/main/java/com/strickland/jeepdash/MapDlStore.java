@@ -62,6 +62,8 @@ final class MapDlStore {
         final List<String> routeNames = new ArrayList<>();
         final Map<MapDl.Layer, LayerRec> layers = new LinkedHashMap<>();
         double contourFt = 2;
+        /** Deepest zoom of the county aerial download (0 when the area has none). */
+        int countyZoom;
         long saved;
 
         LayerRec layer(MapDl.Layer l) { return layers.get(l); }
@@ -154,7 +156,7 @@ final class MapDlStore {
     private static JSONObject toJson(Rec r) throws JSONException {
         JSONObject o = new JSONObject();
         o.put("id", r.id).put("name", r.name).put("note", r.note).put("s", r.south).put("w", r.west).put("n", r.north).put("e", r.east)
-                .put("hidden", r.hidden).put("wifi", r.wifiOnly).put("created", r.created).put("updated", r.updated).put("sig", r.indexSig).put("ft", r.contourFt);
+                .put("hidden", r.hidden).put("wifi", r.wifiOnly).put("created", r.created).put("updated", r.updated).put("sig", r.indexSig).put("ft", r.contourFt).put("cz", r.countyZoom);
         JSONArray parts = new JSONArray();
         for (PartDef p : r.parts) {
             JSONObject po = new JSONObject();
@@ -189,6 +191,7 @@ final class MapDlStore {
         r.updated = o.optLong("updated");
         r.indexSig = o.optString("sig", "");
         r.contourFt = o.optDouble("ft", 2);
+        r.countyZoom = o.optInt("cz", 0);
         JSONArray parts = o.optJSONArray("parts");
         for (int i = 0; parts != null && i < parts.length(); i++) {
             JSONObject po = parts.getJSONObject(i);

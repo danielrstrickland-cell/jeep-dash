@@ -86,6 +86,8 @@ public class MaintenanceActivity extends GlassActivity {
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
         render();
+        String pdf = getIntent().getStringExtra("open_pdf");         // the Map tab's FWC brochure
+        if (pdf != null) { tab = 3; render(); manual.openLink("pdf:" + pdf); }
     }
 
     @Override

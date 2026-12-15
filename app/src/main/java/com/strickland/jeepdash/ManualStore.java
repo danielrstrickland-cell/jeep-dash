@@ -184,6 +184,25 @@ final class ManualStore {
             pdf.delete();
             return "Could not copy " + name + ": " + e.getMessage();
         }
+        return indexPdf(id, name, pdf, progress);
+    }
+
+    /** Adds a PDF file already on the tablet (the FWC brochure) as a manual with this name, indexed like any other. Blocking. Returns an error line or null. */
+    String importPdfFile(File src, String name, Progress progress) {
+        String id = "m" + System.currentTimeMillis();
+        File pdf = pdfFile(id);
+        try (InputStream in = new java.io.FileInputStream(src); OutputStream out = new FileOutputStream(pdf)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (IOException | RuntimeException e) {
+            pdf.delete();
+            return "Could not copy " + name + ": " + e.getMessage();
+        }
+        return indexPdf(id, name, pdf, progress);
+    }
+
+    private String indexPdf(String id, String name, File pdf, Progress progress) {
         List<String> pages = new ArrayList<>();
         int total;
         try {

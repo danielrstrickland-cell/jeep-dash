@@ -81,7 +81,7 @@ public class MapTest {
             Map<String, Object> st = parse(MapStyle.build(t, true));
             Map<String, Object> sources = (Map<String, Object>) st.get("sources");
             List<Object> layers = (List<Object>) st.get("layers");
-            boolean sat = t == MapStyle.Theme.SATELLITE;
+            boolean sat = t == MapStyle.Theme.SATELLITE || t == MapStyle.Theme.COUNTY;
             T.ok(layers.size() > (sat ? 60 : 100), t + " has the detail layers: " + layers.size());
             Set<String> ids = new HashSet<>();
             Set<String> allowed = new HashSet<>(Arrays.asList(MapStyle.SOURCE_LAYERS));

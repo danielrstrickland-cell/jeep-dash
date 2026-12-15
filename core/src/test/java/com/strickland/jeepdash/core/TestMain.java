@@ -117,6 +117,7 @@ public final class TestMain {
             MapR2Test.class,
             NavTest.class,
             MapDlTest.class,
+            MapExtrasTest.class,
             ButlerTest.class,
             SettingsTest.class,
             HomeGlassTest.class,

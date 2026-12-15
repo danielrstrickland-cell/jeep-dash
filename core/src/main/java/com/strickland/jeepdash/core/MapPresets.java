@@ -46,7 +46,7 @@ public final class MapPresets {
      * box was not checked against PAD-US or FWC from the build machine, which cannot reach them).
      */
     public static final Preset CORBETT = new Preset("corbett", "J.W. Corbett WMA",
-            "Everything: map, trails, satellite, terrain, routing, public land, FWC data, contours", 26.78, -80.53, 26.95, -80.27, true);
+            "Everything: map, trails, satellite, county aerials, terrain, routing, public land, FWC data, contours, Florida Trail, wetlands, water lines, area info", 26.78, -80.53, 26.95, -80.27, true);
 
     /** Contour interval used for the Corbett pack (feet): the country is flat. */
     public static final double CORBETT_CONTOUR_FT = 2;
