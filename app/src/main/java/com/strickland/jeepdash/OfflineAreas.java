@@ -140,6 +140,18 @@ final class OfflineAreas {
                 List<Row> fresh = new ArrayList<>();
                 if (regions != null) {
                     for (OfflineRegion r : regions) {
+                        // dash-266 and earlier gave the downloader a file:// style it cannot fetch, so those parts never got a tile:
+                        // drop them so Download starts them again with a style the downloader can read
+                        String su = r.getDefinition() == null ? null : r.getDefinition().getStyleURL();
+                        if (su != null && su.startsWith("file://")) {
+                            Diag.warn("MAPDL", "removed a part that could never download (old style address); download the area again");
+                            r.setDownloadState(OfflineRegion.STATE_INACTIVE);
+                            r.delete(new OfflineRegion.OfflineRegionDeleteCallback() {
+                                @Override public void onDelete() { }
+                                @Override public void onError(String error) { }
+                            });
+                            continue;
+                        }
                         Row old = find(r.getId());
                         Row row = old != null ? old : new Row(r, meta(r));
                         if (old == null) watch(row);
