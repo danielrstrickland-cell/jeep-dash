@@ -74,9 +74,10 @@ public final class Catalog {
                 null, null, 0, 5, 1));
         add(new Param("knock_v", "Knock sensor", "V", new int[]{0x1f}, (a, b) -> a * VOLT,
                 null, null, 0, 5, 2));
-        // Transmission temperature, SCI F4 id 9b. UNVERIFIED scaling: the same decode as coolant (C = A - 64) is a
-        // best guess. The raw byte is logged beside it (trans_temp_raw) so it can be checked against real drives.
-        add(new Param(TRANS_TEMP, "Trans temp", "°F", new int[]{0x9b}, (a, b) -> cToF(a - 64),
+        // Transmission temperature, SCI F4 id 9b (RAM $4A0). Not a sensor: the 1997 trans has none, and the
+        // disassembly (jeep-tune docs/findings/sci-decode-2.md) shows the computer models it from coolant through
+        // table 0xA36A, C = A - 64 (likely). Shown as an estimate; the raw byte is logged as trans_temp_raw.
+        add(new Param(TRANS_TEMP, "Trans temp (est.)", "°F", new int[]{0x9b}, (a, b) -> cToF(a - 64),
                 null, null, 80, 280, 1));
 
         // From the tablet's GPS and accelerometer (see Motion); the dongle is never asked for these.

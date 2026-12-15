@@ -9,13 +9,13 @@ import java.util.Set;
  * Overheat guard (Jeep only, reads only). Watches the coolant and warns once per event when it passes
  * {@link #HOT_F}, or when it climbs faster than {@link #CLIMB_F_PER_MIN} once above {@link #CLIMB_FROM_F} while the
  * Jeep idles or is stopped (the sign of a fan that is not running: the fan fuse blew once and the engine reached
- * 253F rising about 12F a minute at idle). Also warns when the transmission temperature passes
- * {@link #TRANS_F}; that reading's scaling is unverified (see {@link Catalog#TRANS_TEMP}).
+ * 253F rising about 12F a minute at idle).
+ * (The Jeep's trans temp reading is the computer's estimate from coolant, so it gets no alert of its own.)
  * Each warning is raised once and is armed again only after the reading has dropped well clear of it, so it does
  * not nag. The link service's ticker calls {@link #sample}; the dash shows {@link #line} while a warning stands.
  */
 public final class OverheatGuard {
-    public static final double HOT_F = 225, CLIMB_FROM_F = 200, CLIMB_F_PER_MIN = 6, TRANS_F = 240;
+    public static final double HOT_F = 225, CLIMB_FROM_F = 200, CLIMB_F_PER_MIN = 6;
     /** A warning is armed again once the reading is this far below its mark. */
     public static final double REARM_BELOW_F = 10;
     /** A reading must hold over its mark this long before it counts (one odd byte is not an overheat). */
@@ -25,7 +25,7 @@ public final class OverheatGuard {
     /** At or under this road speed (mph) and under {@link #IDLE_RPM} the Jeep counts as idling or stopped. */
     public static final double STOPPED_MPH = 3, IDLE_RPM = 1500;
 
-    public enum Kind { HOT, CLIMBING, TRANS }
+    public enum Kind { HOT, CLIMBING }
 
     public static final class Alert {
         public final Kind kind;
@@ -40,11 +40,11 @@ public final class OverheatGuard {
 
     private final ArrayDeque<S> hist = new ArrayDeque<>();
     private long lastCoolantAt = Long.MIN_VALUE;
-    private long hotSince = -1, transSince = -1;
-    private boolean hotRaised, climbRaised, transRaised;
+    private long hotSince = -1;
+    private boolean hotRaised, climbRaised;
     private String line = "";
 
-    /** What to read: the coolant, and road speed and engine speed to tell idling (trans temp only if it is shown). */
+    /** What to read: the coolant, and road speed and engine speed to tell idling . */
     public static Set<String> withInputs(Set<String> ids) {
         Set<String> out = new LinkedHashSet<>(ids);
         out.add("coolant");
@@ -100,21 +100,6 @@ public final class OverheatGuard {
             if (climbRaised && standing.length() == 0)
                 standing.append(String.format(Locale.US, "Coolant climbing fast: is the fan running? (%.0fF)", coolant));
         }
-
-        Double trans = v.get(Catalog.TRANS_TEMP, now);
-        if (trans != null && trans >= TRANS_F) {
-            if (transSince < 0) transSince = now;
-            if (!transRaised && now - transSince >= HOLD_MS) {
-                transRaised = true;
-                if (out == null) out = new Alert(Kind.TRANS, String.format(Locale.US,
-                        "Transmission hot: %.0fF. Ease off or stop and let it cool.", trans));
-            }
-        } else {
-            transSince = -1;
-            if (trans == null || trans < TRANS_F - REARM_BELOW_F) transRaised = false;
-        }
-        if (transRaised && trans != null && standing.length() == 0)
-            standing.append(String.format(Locale.US, "Transmission hot: %.0fF", trans));
 
         line = standing.toString();
         return out;

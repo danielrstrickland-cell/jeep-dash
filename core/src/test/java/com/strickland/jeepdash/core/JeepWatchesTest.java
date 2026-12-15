@@ -114,18 +114,15 @@ public class JeepWatchesTest {
         T.eq(2, alerts, "a new event warns again");
     }
 
-    public static void transTempOver240WarnsOnce() {
+    public static void transTempGetsNoAlertOfItsOwn() {
         OverheatGuard g = new OverheatGuard();
         LiveValues v = new LiveValues();
-        int n = 0;
         for (int s = 0; s < 40; s++) {
             long t = s * 1000L;
             put(v, t, 190, 2000, 40);
-            v.put("trans_temp", 200 + 2.5 * s, t);          // crosses 240F at 16 s
-            OverheatGuard.Alert a = g.sample(v, t);
-            if (a != null) { n++; T.eq(OverheatGuard.Kind.TRANS, a.kind, "trans"); T.ok(a.message.contains("Transmission hot"), a.message); }
+            v.put("trans_temp", 200 + 2.5 * s, t);          // the computer's estimate passes 240F: no alert
+            T.eq(null, g.sample(v, t), "no trans alert");
         }
-        T.eq(1, n, "once");
         T.ok(OverheatGuard.withInputs(Collections.emptySet()).containsAll(Arrays.asList("coolant", "speed", "rpm")), "inputs");
     }
 
