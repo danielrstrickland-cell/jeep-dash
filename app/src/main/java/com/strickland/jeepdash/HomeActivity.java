@@ -219,6 +219,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
 
     @Override
     protected void onResume() {
+        lastKey = null;                                   // palette or tiles may have changed while away
         super.onResume();
         HomePalette now = HomePalette.forLook(look());
         if (now != pal) build();             // the look was changed on the dash
@@ -270,11 +271,19 @@ public class HomeActivity extends Activity implements ServiceConnection {
         return null;
     }
 
+    private String lastKey;
+
     private void refresh() {
         clock.setText(" · " + android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
         Double speed = val("speed"), rpm = val("rpm"), cool = val("coolant"), volts = val("batt_v", "dongle_v"), trim = val("ltft", "ltft_b1");
         Integer codes = CodeHistoryStore.countSince(this, System.currentTimeMillis() - 30L * 86400000L);
         Double oil = Catalog.vehicle() == Vehicle.JEEP ? MaintStore.get(this).oilLeft() : null;
+        // Light on the tablet's graphics chip: rebuild and redraw only when something shown has changed.
+        String key = speed + "|" + rpm + "|" + cool + "|" + volts + "|" + trim + "|" + codes + "|" + oil + "|"
+                + (service == null ? null : service.status().name()) + "|" + manualPages + "|" + OfflineAll.running()
+                + "|" + CharmDownloadService.active();
+        if (key.equals(lastKey)) { refreshTail(); return; }
+        lastKey = key;
 
         strip.removeAllViews();
         for (HomeStrip.Item it : HomeStrip.values(speed, rpm, cool, volts, trim)) strip.addView(stat(it.value, it.label, it.bad ? pal.bad : pal.text), statParams());
@@ -299,15 +308,23 @@ public class HomeActivity extends Activity implements ServiceConnection {
         if (oilHint != null) hints.put(HomeTiles.MAINT, oilHint);
         if (Catalog.vehicle() == Vehicle.JEEP && manualPages >= 0) hints.put(HomeTiles.MANUAL, HomeStrip.manualHint(manualPages, CharmDownloadService.active()));
         tiles.hints(hints);
+        refreshTail();
+    }
 
+    /** The offline progress line and the music strip: cheap text updates, each only set when it changed. */
+    private void refreshTail() {
         boolean running = OfflineAll.running();
-        offlineBtn.setText(running ? "Downloading… (tap to stop)" : "Download everything for offline");
-        offlineLine.setText(running ? OfflineAll.progress() : offlineText);
+        setIfChanged(offlineBtn, running ? "Downloading… (tap to stop)" : "Download everything for offline");
+        setIfChanged(offlineLine, running ? OfflineAll.progress() : offlineText);
         if (!running && offlineTick++ % 30 == 0) refreshOfflineText();
         refreshMusic();
     }
 
     private int offlineTick;
+
+    private static void setIfChanged(TextView v, CharSequence t) {
+        if (t == null ? v.getText().length() != 0 : !t.toString().contentEquals(v.getText())) v.setText(t);
+    }
 
     /** The "Offline ready" line reads the manual index, so it is worked out off the main thread. */
     private void refreshOfflineText() {
@@ -340,11 +357,11 @@ public class HomeActivity extends Activity implements ServiceConnection {
         if (!music.hasSession()) { nowBar.setVisibility(View.GONE); return; }
         nowBar.setVisibility(View.VISIBLE);
         String t = music.title();
-        nowTitle.setText((music.playing() ? "Now playing · " : "Paused · ") + (t == null ? "" : t));
+        setIfChanged(nowTitle, (music.playing() ? "Now playing · " : "Paused · ") + (t == null ? "" : t));
         String a = music.artist();
         long pos = music.positionMs();
         String time = pos < 0 ? "" : String.format(Locale.US, "%d:%02d", pos / 60000, pos / 1000 % 60);
-        nowSub.setText((a == null ? "" : a) + (time.isEmpty() ? "" : " · " + time));
+        setIfChanged(nowSub, (a == null ? "" : a) + (time.isEmpty() ? "" : " · " + time));
     }
 
     private void offlineTapped() {
@@ -380,7 +397,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
 
         void set(List<HomeTiles.Tile> l) { list = l; requestLayout(); invalidate(); }
 
-        void hints(Map<String, String> h) { sub = new HashMap<>(h); invalidate(); }
+        void hints(Map<String, String> h) { if (h.equals(sub)) return; sub = new HashMap<>(h); invalidate(); }
 
         @Override
         protected void onSizeChanged(int w, int h, int ow, int oh) {
