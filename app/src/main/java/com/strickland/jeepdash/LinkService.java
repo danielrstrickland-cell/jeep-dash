@@ -126,6 +126,9 @@ public class LinkService extends Service {
     /** True while Jeep Tune has the dongle: nothing here may talk to it. */
     static boolean tunePaused() { return GATE.isPaused(); }
 
+    /** The running service, or null: for the navigation, which outlives any one screen. */
+    static LinkService running() { return instance; }
+
     static void onTuneBusy(boolean busy) {
         GATE.onBusy(busy);
         LinkService s = instance;

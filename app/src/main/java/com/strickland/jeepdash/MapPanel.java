@@ -41,6 +41,10 @@ import com.strickland.jeepdash.core.LiveValues;
 import com.strickland.jeepdash.core.MapGeoJson;
 import com.strickland.jeepdash.core.MapLimits;
 import com.strickland.jeepdash.core.MapParts;
+import com.strickland.jeepdash.core.MapPerf;
+import com.strickland.jeepdash.core.NavRoute;
+import com.strickland.jeepdash.core.NavTracker;
+import com.strickland.jeepdash.core.RouteSegments;
 import com.strickland.jeepdash.core.MapStyle;
 import com.strickland.jeepdash.core.SegmentColors;
 import com.strickland.jeepdash.core.TrailLog;
@@ -56,7 +60,9 @@ import java.util.Locale;
  * (heading up from the GPS bearing, or north up), the current drive's way back dots, the drive logs that have positions drawn in
  * a color per segment, and the download area flow. Only what the GPS and the logs recorded is shown; with no fix everything says "--".
  * Release 2 adds home-area presets, a satellite view (USGS imagery with roads and names on top), the public land overlay (PAD-US),
- * saved spots (long-press) and an offline search over the downloaded areas. Routing and the turn banner are later releases.
+ * saved spots (long-press) and an offline search over the downloaded areas. Release 3 adds offline routing (BRouter; Car and Jeep 4WD
+ * profiles), the green turn banner with spoken directions, "Route back the way I came" along this drive's recorded path, the routing
+ * data download, and the drawing budget of core MapPerf. The route itself lives in {@link Nav}, which outlives this screen.
  */
 final class MapPanel extends FrameLayout implements MapSurface.Events {
     interface Host {
@@ -64,6 +70,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         Activity activity();
     }
 
+    private static final int TURN_GREEN = 0xf01b7a3d, TURN_EDGE = 0xff3ddc84, ROUTE_PURPLE = 0xffa855f7;
     private static final int PANEL = 0xe6101826, EDGE = 0xff263450, CHIP = 0xff1b2740, CHIP_ON = 0xff1f4e8c, ON_EDGE = 0xff5aa0ff, TEXT = 0xfff0f3fa,
             DIM = 0xff8d98ad, AMBER = 0xfff5a623, GOOD = 0xff3ddc84, BAD = 0xffff6b5e;
     private static final String P_THEME = "map_topo", P_TRAILS = "map_trails", P_METRIC = "map_metric", P_UP = "map_headingup", P_BACK = "map_wayback",
@@ -104,6 +111,15 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private boolean withSat;
     private long satTiles;
 
+    // navigation (the route itself is in Nav)
+    private final Nav nav;
+    private LinearLayout turnBanner;
+    private TextView turnHead, turnText, navLeft, navStatus;
+    private int navVersion = -1, navFrom = -1;
+    private double navPushedAlong = -1e9;
+    private String routeMsg = "";
+    private static boolean voiceNoteShown;
+
     private boolean trails = true, headingUp = true, follow = true, showBack = true, downloadMode;
     private SegmentColors.Metric metric = SegmentColors.Metric.SPEED;
     private DrivePositions.Track drive;
@@ -137,6 +153,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         publicLand = prefs.getBoolean(P_PUBLIC, true);
         spots = new SpotStore(ctx);
         searchDb = new SearchDb(ctx);
+        nav = Nav.get(ctx);
         trails = prefs.getBoolean(P_TRAILS, true);
         headingUp = prefs.getBoolean(P_UP, true);
         showBack = prefs.getBoolean(P_BACK, true);
@@ -182,6 +199,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         reloadPublic();
         surface.setSpots(spots.list());
         offline.refresh();
+        navVersion = -1;
         if (!ticking) {
             ticking = true;
             main.post(this::loop);
@@ -209,7 +227,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         applyView();
         surface.setSpots(spots.list());
         reloadPublic();
-        surface.setDrive(drive == null ? MapGeoJson.EMPTY : MapGeoJson.segments(drive, MapDrives.values(drive, metric), metric));
+        surface.setDrive(drive == null ? MapGeoJson.EMPTY : MapGeoJson.segments(drive, MapDrives.values(drive, metric), metric, MapPerf.SIMPLIFY_DRIVE_M));
+        navVersion = -1;
     }
 
     @Override public void onDrag() {
@@ -255,7 +274,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             surface.setMe(lat, lon, Double.isNaN(lastBearing) ? 0 : lastBearing);
             if (follow && surface.ready()) {
                 if (haveCentered) followZoom = surface.zoom();
-                surface.center(lat, lon, headingUp ? lastBearing : Double.NaN, followZoom, haveCentered);
+                surface.center(lat, lon, headingUp ? lastBearing : Double.NaN, followZoom, haveCentered, force || !haveCentered);
                 haveCentered = true;
             }
             if (now - lastSavedPos > 30000) { lastSavedPos = now; savePosition(); }
@@ -266,13 +285,13 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         // the way back dots
         TrailLog wb = s.wayBack();
         int n = wb.size();
-        if (showBack && (n != backCount || force) && now - lastBackPush > 1500) {
+        if (showBack && n != backCount && (force || backCount < 0 || now - lastBackPush > MapPerf.BACK_PUSH_MS)) {
             lastBackPush = now;
             backCount = n;
             List<TrailLog.Point> pts = wb.points();
             double[] la = new double[pts.size()], lo = new double[pts.size()];
             for (int i = 0; i < la.length; i++) { la[i] = pts.get(i).lat; lo[i] = pts.get(i).lon; }
-            surface.setWayBack(MapGeoJson.line(la, lo, la.length));
+            surface.setWayBack(MapGeoJson.line(la, lo, la.length, MapPerf.SIMPLIFY_BACK_M));      // thinned on the CPU first
         } else if (!showBack && backCount != -2) {
             backCount = -2;
             surface.setWayBack(MapGeoJson.EMPTY);
@@ -280,7 +299,11 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
         // the readout bar: only real readings, "--" otherwise
         Double mph = v.get("speed", now);
-        if (mph == null) mph = v.get("gps_mph", now);
+        Double gpsMph = v.get("gps_mph", now);
+        if (mph == null) mph = gpsMph;
+        // frame budget: the full rate only while the Jeep moves (or a finger is on the map), the low rate standing still
+        surface.setMoving(mph != null && mph > MapPerf.STILL_MPH || gpsMph != null && gpsMph > MapPerf.STILL_MPH);
+        syncNav();
         double ft = wb.altitudeFt();
         Double alt = v.get(DrivePositions.ALT, now);
         if (Double.isNaN(ft) && alt != null) ft = alt * 3.28084;
@@ -295,6 +318,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         readVal[5].setTextColor(cool != null && cool >= 225 ? BAD : cool != null && cool >= 210 ? AMBER : TEXT);
 
         // what is wrong, in words
+        banner.setTranslationY(turnBanner.getVisibility() == VISIBLE ? turnBanner.getHeight() + px(8) : 0);
         if (!GpsFeed.usable(ctx)) {
             banner.setText("Location is off for Jeep Dash: tap here to allow it (the arrow, heading and way back need the GPS).");
             banner.setVisibility(VISIBLE);
@@ -415,6 +439,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         });
         left.addView(wayBtn, gap(8));
         left.addView(button("☰  Drives", this::showDrives), gap(8));
+        left.addView(button("↩  Route back", this::routeBack), gap(8));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(210), -2, Gravity.TOP | Gravity.START);
         lp.setMargins(px(12), px(12), 0, 0);
         addView(left, lp);
@@ -444,8 +469,10 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private void rebuildView() {
         if (searchMode) { rebuildSearch(); return; }
         rightCol.removeAllViews();
+        View nc = navCard();
+        if (nc != null) rightCol.addView(nc, gap(0));
         View pc = pinCard();
-        if (pc != null) rightCol.addView(pc, gap(0));
+        if (pc != null) rightCol.addView(pc, gap(nc == null ? 0 : 10));
         viewCard = card();
         viewCard.addView(label("VIEW"));
         LinearLayout r1 = row();
@@ -524,7 +551,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         } else {
             viewCard.addView(text("Drives: pick a logged drive to color it by this reading.", 12, DIM, false), gap(8));
         }
-        rightCol.addView(viewCard, gap(0));
+        rightCol.addView(viewCard, gap(nc == null && pc == null ? 0 : 10));
     }
 
     private int[] gradientColors() {
@@ -575,6 +602,28 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         bl.topMargin = px(12);
         addView(banner, bl);
 
+        // the turn banner (green, as in the approved mockup): the next maneuver and how far, then the street
+        turnBanner = new LinearLayout(ctx);
+        turnBanner.setOrientation(LinearLayout.VERTICAL);
+        turnBanner.setGravity(Gravity.CENTER_HORIZONTAL);
+        GradientDrawable tb = new GradientDrawable();
+        tb.setColor(TURN_GREEN);
+        tb.setCornerRadius(16 * dp);
+        tb.setStroke(Math.round(2 * dp), TURN_EDGE);
+        turnBanner.setBackground(tb);
+        turnBanner.setPadding(px(22), px(8), px(22), px(10));
+        turnHead = text("", 34, Color.WHITE, true);
+        turnHead.setGravity(Gravity.CENTER);
+        turnText = text("", 19, Color.WHITE, false);
+        turnText.setGravity(Gravity.CENTER);
+        turnBanner.addView(turnHead);
+        turnBanner.addView(turnText);
+        turnBanner.setVisibility(GONE);
+        turnBanner.setOnClickListener(v -> showSteps());
+        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(px(520), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        tl.topMargin = px(12);
+        addView(turnBanner, tl);
+
         attribution = text(MapLimits.ATTRIBUTION + " · " + MapLimits.DEM_ATTRIBUTION, 11, 0xffd7deec, false);     // always on screen
         attribution.setPadding(px(8), px(3), px(8), px(3));
         attribution.setBackgroundColor(0x99000000);
@@ -615,7 +664,214 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private void updateAttribution() {
         String t = viewMode == ViewMode.SATELLITE ? MapLimits.SAT_ATTRIBUTION + " · " + MapLimits.ATTRIBUTION : MapLimits.ATTRIBUTION + " · " + MapLimits.DEM_ATTRIBUTION;
         if (publicLand) t += " · " + PadUs.ATTRIBUTION;
+        if (nav.active() && nav.route().kind != NavRoute.Kind.BACK) t += " · Routing: BRouter";
         attribution.setText(t);
+    }
+
+    // ---------------- navigation ----------------
+
+    /** Routes from the Jeep's position to a place. It needs a position to start from (the last fix will do). */
+    private void startRoute(double lat, double lon, String name, NavRoute.Kind kind) {
+        if (Double.isNaN(lastLat)) {
+            Toast.makeText(ctx, "The route starts where the Jeep is: waiting for the first GPS fix.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (downloadMode) leaveDownload();
+        nav.routeTo(lastLat, lastLon, haveFix ? lastBearing : Double.NaN, lat, lon, name, kind);
+        follow = true;
+        haveCentered = false;
+        refreshButtons();
+        update(true);
+    }
+
+    private void routeBack() {
+        if (downloadMode) leaveDownload();
+        if (nav.routeBack()) {
+            follow = true;
+            haveCentered = false;
+            refreshButtons();
+        }
+        update(true);
+    }
+
+    /** Twice a second: the route line when the route changed or the Jeep got on, the banner, what is left. */
+    private void syncNav() {
+        boolean changed = nav.version() != navVersion;
+        NavRoute r = nav.route();
+        NavTracker t = nav.tracker();
+        if (changed) {
+            navVersion = nav.version();
+            navFrom = -1;
+            navPushedAlong = -1e9;
+            if (r == null) surface.setRoute(MapGeoJson.EMPTY);
+            updateAttribution();
+            if (!downloadMode) rebuildView();
+            String note = nav.voiceNote();
+            if (r != null && !note.isEmpty() && !voiceNoteShown) {
+                voiceNoteShown = true;                      // said once
+                Toast.makeText(ctx, note, Toast.LENGTH_LONG).show();
+            }
+        }
+        if (r == null) {
+            turnBanner.setVisibility(GONE);
+            if (navStatus != null) navStatus.setText(statusLine());
+            return;
+        }
+        // the purple line: all of it at first, then from where the Jeep is, re-sent only every MapPerf.ROUTE_PUSH_M of progress
+        int from = t != null && t.matched() ? t.segment() : 0;
+        double along = t != null && t.matched() ? t.alongM() : 0;
+        if (navFrom < 0 || along - navPushedAlong >= MapPerf.ROUTE_PUSH_M && from != navFrom) {
+            navFrom = from;
+            navPushedAlong = along;
+            surface.setRoute(MapGeoJson.route(r, from, MapPerf.SIMPLIFY_ROUTE_M));
+        }
+        String head = nav.bannerHead(), body = nav.bannerText();
+        if (!head.contentEquals(turnHead.getText())) turnHead.setText(head);
+        if (!body.contentEquals(turnText.getText())) turnText.setText(body);
+        turnBanner.setVisibility(VISIBLE);
+        if (navLeft != null) {
+            String left = nav.remainingText();
+            if (!left.contentEquals(navLeft.getText())) navLeft.setText(left);
+        }
+        if (navStatus != null) {
+            String st = statusLine();
+            if (!st.contentEquals(navStatus.getText())) { navStatus.setText(st); navStatus.setVisibility(st.isEmpty() ? GONE : VISIBLE); }
+        }
+    }
+
+    private String statusLine() {
+        String s = nav.status();
+        if (!routeMsg.isEmpty()) s = s.isEmpty() ? routeMsg : s + "\n" + routeMsg;
+        return s;
+    }
+
+    /** The ROUTE card at the top of the right panel: where to, what is left, Steps, Mute, End. Null when there is nothing to show. */
+    private View navCard() {
+        navLeft = null;
+        navStatus = null;
+        final NavRoute r = nav.route();
+        if (r == null && !nav.busy() && nav.status().isEmpty() && routeMsg.isEmpty()) return null;
+        LinearLayout c = card();
+        c.addView(label("ROUTE"));
+        if (r != null) {
+            TextView to = text(r.kind == NavRoute.Kind.BACK ? "Back the way I came" : r.destName.isEmpty() ? "To the pin" : "To " + r.destName, 16, TEXT, true);
+            c.addView(to);
+            TextView info = text(nav.routeInfo(), 13, ROUTE_PURPLE, false);
+            c.addView(info, gap(2));
+            navLeft = text(nav.remainingText(), 15, TEXT, false);
+            c.addView(navLeft, gap(4));
+        }
+        navStatus = text(statusLine(), 13, AMBER, false);
+        navStatus.setVisibility(statusLine().isEmpty() ? GONE : VISIBLE);
+        c.addView(navStatus, gap(4));
+        LinearLayout b = row();
+        LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
+        g.leftMargin = px(8);
+        if (r != null) {
+            b.addView(button("Steps", this::showSteps));
+            b.addView(button(nav.muted() ? "Voice off" : "Voice on", () -> { nav.setMuted(!nav.muted()); rebuildView(); }), g);
+            LinearLayout.LayoutParams g2 = new LinearLayout.LayoutParams(-2, -2);
+            g2.leftMargin = px(8);
+            b.addView(button("End", () -> { nav.stop(); syncNav(); }), g2);
+        } else {
+            final List<String> need = neededRouting();
+            if (nav.status().contains("Routing data") && !RouteData.downloading() && !need.isEmpty())
+                b.addView(button("Get routing data", () -> fetchRouting(need)));
+            if (nav.busy()) b.addView(button("Cancel", () -> { nav.stop(); syncNav(); }));
+            else b.addView(button("OK", () -> { routeMsg = ""; nav.clearStatus(); syncNav(); rebuildView(); }), b.getChildCount() == 0 ? new LinearLayout.LayoutParams(-2, -2) : g);
+        }
+        c.addView(b, gap(8));
+        return c;
+    }
+
+    /** The routing files not on the tablet yet for: the drawn area (or, with none drawn, the home presets) and the square the Jeep is in. */
+    private List<String> neededRouting() {
+        List<String> need = new ArrayList<>();
+        if (shape != null) need.addAll(RouteData.missing(ctx, shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon()));
+        else for (MapPresets.Preset pr : MapPresets.all()) for (String n : RouteData.missing(ctx, pr.south, pr.west, pr.north, pr.east)) if (!need.contains(n)) need.add(n);
+        if (!Double.isNaN(lastLat)) {
+            String here = RouteSegments.name(lastLat, lastLon);
+            if (!RouteData.has(ctx, here) && !need.contains(here)) need.add(here);
+        }
+        return need;
+    }
+
+    /** Every step of the route, with the distance from its start. */
+    private void showSteps() {
+        NavRoute r = nav.route();
+        if (r == null) return;
+        NavTracker t = nav.tracker();
+        int nextIdx = t == null ? 0 : t.nextIndex();
+        LinearLayout list = new LinearLayout(ctx);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(px(14), px(6), px(14), px(6));
+        if (!nav.voiceNote().isEmpty()) list.addView(text(nav.voiceNote(), 12, Color.DKGRAY, false));
+        for (int i = 0; i < r.steps.size(); i++) {
+            NavRoute.Step st = r.steps.get(i);
+            TextView row = text(st.turn.arrow + "  " + st.text(), 16, i < nextIdx ? Color.GRAY : Color.BLACK, i == nextIdx);
+            row.setPadding(0, px(8), 0, 0);
+            list.addView(row);
+            list.addView(text("at " + MapSearch.distanceText(st.atM) + (i == nextIdx && t != null && t.matched() ? "  ·  in " + MapSearch.distanceText(t.toNextM()) : ""), 12, Color.GRAY, false));
+        }
+        ScrollView sv = new ScrollView(ctx);
+        sv.addView(list);
+        new AlertDialog.Builder(ctx).setTitle(nav.routeInfo()).setView(sv).setPositiveButton("Close", null).show();
+    }
+
+    // ---------------- routing data (BRouter segment files) ----------------
+
+    /** The ROUTING DATA card of the download panel: what is on the tablet, what this area needs, and the button that fetches it. */
+    private View routingCard() {
+        LinearLayout c = card();
+        c.addView(label("ROUTING DATA (FOR ROUTE HERE)"));
+        java.util.List<java.io.File> have = RouteData.files(ctx);
+        if (have.isEmpty()) c.addView(text("None on the tablet yet. Routes are worked out on the tablet from these files, with no connection.", 13, DIM, false));
+        for (java.io.File f : have) c.addView(sizeLine("✓ " + f.getName().replace(RouteSegments.SUFFIX, ""), OfflineAreas.sizeText(f.length())), gap(2));
+        final List<String> need = neededRouting();
+        if (!routeMsg.isEmpty()) c.addView(text(routeMsg, 13, AMBER, false), gap(6));
+        if (RouteData.downloading()) {
+            c.addView(button("Stop the routing download", RouteData::cancel), gap(8));
+        } else if (!need.isEmpty()) {
+            c.addView(text((shape != null ? "This area" : "The home area (Delray Beach to Jupiter, Port St. Lucie)") + " needs " + android.text.TextUtils.join(", ", need)
+                    + ". Each file is one 5 by 5 degree square of roads and trails (a few hundred MB), fetched once from brouter.de.", 12, DIM, false), gap(6));
+            c.addView(button("Get routing data (" + need.size() + " file" + (need.size() > 1 ? "s" : "") + ")", () -> fetchRouting(need)), gap(8));
+        } else if (!have.isEmpty()) {
+            c.addView(text("Everything " + (shape != null ? "this area" : "the home area") + " needs is on the tablet.", 12, GOOD, false), gap(6));
+        }
+        if (!have.isEmpty() && !RouteData.downloading())
+            c.addView(button("Delete routing data", () -> new AlertDialog.Builder(ctx).setTitle("Delete the routing data?")
+                    .setMessage("Frees " + OfflineAreas.sizeText(RouteData.bytes(ctx)) + ". Route here stops working until it is fetched again; the map and the way back are not affected.")
+                    .setPositiveButton("Delete", (d, w) -> { RouteData.deleteAll(ctx); routeMsg = ""; if (downloadMode) rebuildDownload(); }).setNegativeButton("Keep", null).show()), gap(8));
+        c.addView(text(RouteSegments.ATTRIBUTION, 11, DIM, false), gap(8));
+        return c;
+    }
+
+    private long lastRouteMsgAt;
+
+    /** Fetches routing segment files on a background thread, with the Wi-Fi rule of the map downloads. */
+    private void fetchRouting(final List<String> names) {
+        if (names == null || names.isEmpty() || RouteData.downloading()) return;
+        if (names.size() > RouteSegments.MAX_FILES) {
+            routeMsg = "That area spans " + names.size() + " routing files: draw a smaller one.";
+            if (downloadMode) rebuildDownload();
+            return;
+        }
+        final boolean wifiOnly = prefs.getBoolean(P_WIFI, true);
+        final List<String> mine = new ArrayList<>(names);
+        routeMsg = "Routing data: starting...";
+        if (downloadMode) rebuildDownload(); else rebuildView();
+        new Thread(() -> {
+            final String err = RouteData.download(ctx, mine, wifiOnly, (name, done, total) -> main.post(() -> {
+                routeMsg = "Routing data " + name + ": " + OfflineAreas.sizeText(done) + (total > 0 ? " of " + OfflineAreas.sizeText(total) + String.format(Locale.US, " (%.0f%%)", done * 100.0 / total) : "");
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (downloadMode && now - lastRouteMsgAt > 1000) { lastRouteMsgAt = now; rebuildDownload(); }
+            }));
+            main.post(() -> {
+                routeMsg = err == null ? "Routing data saved: Route here now works with no connection." : err;
+                if (!started) return;
+                if (downloadMode) rebuildDownload(); else rebuildView();
+            });
+        }, "map-routing-data").start();
     }
 
     // ---------------- drives ----------------
@@ -681,7 +937,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private void showDrive() {
         if (drive == null) return;
         driveNote = MapDrives.has(drive, metric) ? "" : "This log recorded no " + metric.label.toLowerCase(Locale.US) + " readings: shown gray.";
-        surface.setDrive(MapGeoJson.segments(drive, MapDrives.values(drive, metric), metric));
+        surface.setDrive(MapGeoJson.segments(drive, MapDrives.values(drive, metric), metric, MapPerf.SIMPLIFY_DRIVE_M));
     }
 
     // ---------------- download ----------------
@@ -845,6 +1101,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         if (!dlMessage.isEmpty()) dlCard.addView(text(dlMessage, 13, AMBER, false), gap(8));
         dlCard.addView(button("Done", this::leaveDownload), gap(8));
         rightCol.addView(dlCard, gap(0));
+        rightCol.addView(routingCard(), gap(10));
 
         savedCard = card();
         savedCard.addView(label(String.format(Locale.US, "ON THE TABLET · %.1f GB FREE", MapKit.freeBytes(ctx) / (double) (1L << 30))));
@@ -892,7 +1149,11 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             dlMessage = "";
             String why = offline.blocker();
             offline.startPart(areaId, areaName.isEmpty() ? "Area" : areaName, next + 1, total, plan.parts.get(next), withSat);
-            if (why == null && next == 0) fetchPublic(areaId, shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon());
+            if (why == null && next == 0) {
+                fetchPublic(areaId, shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon());
+                // the routing data for the squares this area touches comes with the area's first part
+                fetchRouting(RouteData.missing(ctx, shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon()));
+            }
         });
         b.setGravity(Gravity.CENTER);
         b.setTextColor(TEXT);
@@ -989,8 +1250,11 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     @Override public void onLongPress(double lat, double lon) {
         if (downloadMode || lasso.getVisibility() == VISIBLE) return;
-        Spot s = spots.create(lat, lon);
-        spotForm(s, true);
+        final String[] items = {"Save a spot here", "Route here (Car)", "Route here (Jeep 4WD)"};
+        new AlertDialog.Builder(ctx).setTitle(String.format(Locale.US, "%.5f, %.5f", lat, lon)).setItems(items, (d, which) -> {
+            if (which == 0) spotForm(spots.create(lat, lon), true);
+            else startRoute(lat, lon, "the dropped pin", which == 1 ? NavRoute.Kind.CAR : NavRoute.Kind.JEEP);
+        }).setNegativeButton("Close", null).show();
     }
 
     @Override public void onMapTap(double lat, double lon, PointF screen) {
@@ -1025,8 +1289,10 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     private void rebuildSearch() {
         rightCol.removeAllViews();
+        View nc = navCard();
+        if (nc != null) rightCol.addView(nc, gap(0));
         View pc = pinCard();
-        if (pc != null) rightCol.addView(pc, gap(0));
+        if (pc != null) rightCol.addView(pc, gap(nc == null ? 0 : 10));
         LinearLayout c = card();
         c.addView(label("SEARCH (WORKS OFFLINE)"));
         final EditText in = new EditText(ctx);
@@ -1055,7 +1321,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         resultsBox.setOrientation(LinearLayout.VERTICAL);
         c.addView(resultsBox, gap(4));
         c.addView(button("Close search", this::toggleSearch), gap(8));
-        rightCol.addView(c, gap(pc == null ? 0 : 10));
+        rightCol.addView(c, gap(pc == null && nc == null ? 0 : 10));
         renderResults();
     }
 
@@ -1148,6 +1414,12 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         g.leftMargin = px(8);
         r.addView(button("Clear pin", () -> { pin = null; surface.clearPin(); rebuildView(); }), g);
         c.addView(r, gap(8));
+        LinearLayout r2 = row();
+        r2.addView(button("Route: Car", () -> startRoute(h.lat, h.lon, h.name, NavRoute.Kind.CAR)));
+        LinearLayout.LayoutParams g2 = new LinearLayout.LayoutParams(-2, -2);
+        g2.leftMargin = px(8);
+        r2.addView(button("Route: Jeep 4WD", () -> startRoute(h.lat, h.lon, h.name, NavRoute.Kind.JEEP)), g2);
+        c.addView(r2, gap(8));
         return c;
     }
 
@@ -1314,11 +1586,14 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     }
 
     private void spotMenu(final Spot s) {
-        final String[] items = {"Go to", "Edit", "Delete"};
-        new AlertDialog.Builder(ctx).setTitle(s.title() + " · " + s.category.label).setMessage(s.note == null ? "" : s.note)
+        // (a dialog shows either a message or a list, so the note goes into the title line)
+        final String[] items = {"Go to", "Route here (Car)", "Route here (Jeep 4WD)", "Edit", "Delete"};
+        new AlertDialog.Builder(ctx).setTitle(s.title() + " · " + s.category.label + (s.note == null || s.note.isEmpty() ? "" : " · " + s.note))
                 .setItems(items, (d, which) -> {
                     if (which == 0) goToSpot(s);
-                    else if (which == 1) spotForm(s, false);
+                    else if (which == 1) startRoute(s.lat, s.lon, s.title(), NavRoute.Kind.CAR);
+                    else if (which == 2) startRoute(s.lat, s.lon, s.title(), NavRoute.Kind.JEEP);
+                    else if (which == 3) spotForm(s, false);
                     else confirmDelete(s);
                 }).setNegativeButton("Close", null).show();
     }
