@@ -960,6 +960,37 @@ public class LinkService extends Service {
 
     public LiveValues values() { return values; }
 
+    // ---------------- position: drive logs, the Map tab and the map gauge ----------------
+
+    private GpsFeed posFeed;
+    private final java.util.Set<String> posOwners = new java.util.HashSet<>();
+    private volatile com.strickland.jeepdash.core.TrailLog wayBack = new com.strickland.jeepdash.core.TrailLog();
+
+    /** The current drive's GPS path (new at each drive log start), for the Map's way back line. */
+    public com.strickland.jeepdash.core.TrailLog wayBack() { return wayBack; }
+
+    /**
+     * Keeps the tablet's GPS running for the position values (gps_lat, gps_lon, gps_alt_m, gps_bearing) while any owner
+     * ("log", "map", "gauge") wants it. False when there is no location permission or no GPS (the values then stay blank).
+     */
+    public synchronized boolean wantPosition(String owner, boolean on) {
+        if (on) posOwners.add(owner);
+        else posOwners.remove(owner);
+        if (posOwners.isEmpty()) {
+            if (posFeed != null) posFeed.stop();
+            posFeed = null;
+            return false;
+        }
+        if (posFeed == null) {
+            GpsFeed f = new GpsFeed();
+            if (!f.start(this, values, l -> wayBack.fix(l.getTime() > 0 ? l.getTime() : System.currentTimeMillis(), l.getLatitude(), l.getLongitude(),
+                    l.hasAltitude() ? l.getAltitude() : Double.NaN, l.hasAccuracy() ? l.getAccuracy() : Double.NaN,
+                    l.hasSpeed() ? l.getSpeed() : Double.NaN, Double.NaN, Double.NaN))) return false;
+            posFeed = f;
+        }
+        return true;
+    }
+
     public Status status() { return status; }
 
     public String statusDetail() { return detail; }
@@ -2363,7 +2394,13 @@ public class LinkService extends Service {
         try {
             List<String> ids = new ArrayList<>();
             for (Param p : Catalog.all()) ids.add(p.id);
+            // the position goes at the end, after every existing column, so nothing that reads a log by column name changes
+            if (jeep()) for (String id : com.strickland.jeepdash.core.DrivePositions.IDS) ids.add(id);
             log = DriveLogStore.open(this, ids);
+            if (log != null && jeep()) {
+                wayBack = new com.strickland.jeepdash.core.TrailLog();        // a new drive: a new way back
+                wantPosition("log", true);
+            }
             logStartMs = t;
             tripMaxCoolantF = Double.NaN;
             logStartWallMs = System.currentTimeMillis();
@@ -2394,6 +2431,7 @@ public class LinkService extends Service {
         DriveLogWriter l = log;
         log = null;
         if (l == null) return;
+        wantPosition("log", false);
         try { l.close(); } catch (IOException ignored) { }
         // a readable name: when it started and how long it ran
         android.net.Uri u = DriveLogStore.openUri();

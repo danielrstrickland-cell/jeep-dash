@@ -272,4 +272,41 @@ public class MapTest {
         T.eq("--", MapGeoJson.compass(Double.NaN), "none");
         T.eq("2.2 mi", MapGeoJson.miles(3540), "miles");
     }
+
+    public static void tuneLogWithGpsSpeedAppendsPositionColumns() throws Exception {
+        java.io.StringWriter out = new java.io.StringWriter();
+        java.util.Set<String> tablet = new HashSet<>(Arrays.asList("gps_mph", "gps_accuracy_m", "gps_lat", "gps_lon", "gps_alt_m", "gps_bearing"));
+        TuneLog log = new TuneLog(out, LogProfile.byId("cruise"), 0, Catalog::byId, tablet);
+        LiveValues v = new LiveValues();
+        v.put("rpm", 1800, 1000);
+        v.put("gps_lat", 29.5, 1000);
+        v.put("gps_lon", -82.25, 1000);
+        T.ok(log.row(1000, 1000, v), "row");
+        log.flush();
+        String[] lines = out.toString().split("\n");
+        String header = lines[lines.length - 2], row = lines[lines.length - 1];
+        T.ok(header.endsWith(",gps_lat,gps_lon,gps_alt_m,gps_bearing"), "position columns last: " + header);
+        T.ok(row.endsWith(",29.5,-82.25,,"), "position values, blanks for the rest: " + row);
+        java.io.StringWriter plain = new java.io.StringWriter();
+        new TuneLog(plain, LogProfile.byId("cruise"), 0, Catalog::byId, new HashSet<String>(Arrays.asList("gps_mph", "gps_accuracy_m")));
+        T.ok(!plain.toString().contains("gps_lat"), "without the position ids nothing changes");
+    }
+
+    public static void driveLogCsvKeepsOldColumnsAndAppendsPositions() throws Exception {
+        java.io.StringWriter w = new java.io.StringWriter();
+        java.util.List<String> ids = new ArrayList<>(Arrays.asList("rpm", "coolant"));
+        ids.addAll(Arrays.asList(DrivePositions.IDS));
+        DriveLogWriter dl = new DriveLogWriter(w, ids);
+        LiveValues v = new LiveValues();
+        v.put("rpm", 900, 1000);
+        v.put("gps_lat", 29.123456789, 1000);
+        v.put("gps_lon", -82.5, 1000);
+        v.put("gps_alt_m", 31.5, 1000);
+        dl.row(1000, 1000, v);
+        dl.flush();
+        T.eq("time_ms,vehicle,rpm,coolant,gps_lat,gps_lon,gps_alt_m,gps_bearing\n1000,Jeep,900.0,,29.123456789,-82.5,31.5,\n", w.toString(), "old columns first, position last");
+        DrivePositions.Track t = DrivePositions.parse(w.toString(), Arrays.asList("rpm"));
+        T.eq(1, t.size(), "and it reads back");
+        T.near(29.123456789, t.lat(0), 1e-12, "lat survives");
+    }
 }

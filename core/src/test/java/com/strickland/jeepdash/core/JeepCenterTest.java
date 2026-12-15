@@ -222,7 +222,9 @@ public class JeepCenterTest {
     }
 
     public static void tabsPerVehicle() {
-        T.eq(9, CenterTabs.forVehicle(Vehicle.JEEP).size(), "Jeep has all");
+        T.eq(10, CenterTabs.forVehicle(Vehicle.JEEP).size(), "Jeep has all");
+        T.ok(CenterTabs.forVehicle(Vehicle.JEEP).contains(CenterTabs.Tab.MAP) && !CenterTabs.forVehicle(Vehicle.SILVERADO).contains(CenterTabs.Tab.MAP)
+                && !CenterTabs.forVehicle(Vehicle.PORSCHE).contains(CenterTabs.Tab.MAP), "the Map tab is Jeep only");
         T.ok(!CenterTabs.forVehicle(Vehicle.PORSCHE).contains(CenterTabs.Tab.MAINTENANCE), "no maintenance on the Cayenne");
         T.ok(CenterTabs.forVehicle(Vehicle.SILVERADO).contains(CenterTabs.Tab.LOGS), "logs on every vehicle");
     }
