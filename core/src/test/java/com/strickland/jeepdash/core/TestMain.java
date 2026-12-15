@@ -7,6 +7,7 @@ import java.lang.reflect.Modifier;
 /** Runs every public static void no-arg method (not starting with "_") of the listed test classes. */
 public final class TestMain {
     static final Class<?>[] CLASSES = {
+            CommuteTest.class,
             XtoolFrameTest.class,
             HomeTest.class,
             OfflineStatusTest.class,
