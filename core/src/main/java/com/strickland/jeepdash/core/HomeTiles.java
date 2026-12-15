@@ -114,6 +114,40 @@ public final class HomeTiles {
         return out;
     }
 
+    /** The tiles not in the hidden list (comma ids), in the given order. */
+    public static List<Tile> visible(List<Tile> tiles, String hidden) {
+        List<String> h = parseOrder(hidden);
+        List<Tile> out = new ArrayList<>();
+        for (Tile t : tiles) if (!h.contains(t.id)) out.add(t);
+        return out;
+    }
+
+    /** The tiles in the hidden list that this car offers, in the given order. */
+    public static List<Tile> hiddenOf(List<Tile> tiles, String hidden) {
+        List<String> h = parseOrder(hidden);
+        List<Tile> out = new ArrayList<>();
+        for (Tile t : tiles) if (h.contains(t.id)) out.add(t);
+        return out;
+    }
+
+    /** The hidden list with {@code id} added ({@code hide} true) or taken out. */
+    public static String setHidden(String hidden, String id, boolean hide) {
+        List<String> h = parseOrder(hidden);
+        h.remove(id);
+        if (hide) h.add(id);
+        return String.join(",", h);
+    }
+
+    /**
+     * Moves visible tile {@code from} to visible position {@code to} and returns the full saved order: the visible tiles in
+     * their new order, then the hidden ones (so an app added back lands at the end).
+     */
+    public static String moveVisible(List<Tile> ordered, String hidden, int from, int to) {
+        List<Tile> v = move(visible(ordered, hidden), from, to);
+        v.addAll(hiddenOf(ordered, hidden));
+        return formatOrder(v);
+    }
+
     /** The Jeep Center tab a tile opens (null when the tile opens its own screen). */
     public static CenterTabs.Tab centerTab(String id) {
         switch (id) {

@@ -220,7 +220,7 @@ final class HomeGlassUi {
         private final Ink ink;
         private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG), box = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF r = new RectF();
-        boolean badge;
+        boolean badge, minus, plus;
 
         AppIcon(Context c, String id, Ink ink) {
             super(c);
@@ -240,7 +240,22 @@ final class HomeGlassUi {
             edge.setColor(ink.day ? 0x1E7882C8 : 0x14FFFFFF);
             c.drawRoundRect(r, rad, rad, edge);
             line.setColor(ink.day ? 0xFF3A3E5C : 0xFFD8D8DE);
-            HomeIcons.draw(c, id, cx, cy, s * 0.44f, line);
+            if (plus) {
+                line.setStyle(Paint.Style.STROKE);
+                line.setStrokeWidth(2 * d);
+                line.setStrokeCap(Paint.Cap.ROUND);
+                c.drawLine(cx - s * 0.16f, cy, cx + s * 0.16f, cy, line);
+                c.drawLine(cx, cy - s * 0.16f, cx, cy + s * 0.16f, line);
+            } else {
+                HomeIcons.draw(c, id, cx, cy, s * 0.44f, line);
+            }
+            if (minus) {
+                float mx = r.left + s * 0.12f, my = r.top + s * 0.12f, mr = s * 0.13f;
+                box.setColor(ink.day ? 0xFF8A8FA8 : 0xFF3A3A44);
+                c.drawCircle(mx, my, mr, box);
+                box.setColor(0xFFFFFFFF);
+                c.drawRect(mx - mr * 0.5f, my - d, mx + mr * 0.5f, my + d, box);
+            }
             if (badge) {
                 box.setColor(ink.bad);
                 c.drawCircle(r.right - s * 0.14f, r.top + s * 0.14f, s * 0.07f, box);
