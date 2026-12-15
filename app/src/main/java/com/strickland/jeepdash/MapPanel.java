@@ -145,6 +145,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private double lastLat = Double.NaN, lastLon = Double.NaN, lastBearing = Double.NaN, followZoom = DEFAULT_FOLLOW_ZOOM;
     private boolean rebuildPosted;
     private boolean haveFix, started, ticking, askedPermission, positionOn, haveCentered;
+    private final com.strickland.jeepdash.core.DotFilter dot = new com.strickland.jeepdash.core.DotFilter();
+    private double dotRawLat = Double.NaN, dotRawLon = Double.NaN;
     private int backCount = -1;
     private long lastBackPush, lastOfflineTick, lastSavedPos;
 
@@ -316,10 +318,21 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             lastLat = lat;
             lastLon = lon;
             if (brg != null) lastBearing = brg;
-            surface.setMe(lat, lon, Double.isNaN(lastBearing) ? 0 : lastBearing);
+            // the dot: lightly smoothed, and on the route line while one is followed (display only; logs keep raw fixes)
+            if (lat != dotRawLat || lon != dotRawLon) {
+                dotRawLat = lat;
+                dotRawLon = lon;
+                Double acc = v.get("gps_accuracy_m", now), gmph = v.get("gps_mph", now);
+                dot.fix(now, lat, lon, acc == null ? Double.NaN : acc, gmph == null ? Double.NaN : gmph / 2.23694,
+                        brg == null ? Double.NaN : brg);
+            }
+            dot.snap(nav.active() ? nav.tracker() : null);
+            double dLat = dot.has() ? dot.lat() : lat, dLon = dot.has() ? dot.lon() : lon;
+            double dBrg = dot.snapped() && !Double.isNaN(dot.bearing()) ? dot.bearing() : lastBearing;
+            surface.setMe(dLat, dLon, Double.isNaN(dBrg) ? 0 : dBrg);
             if (follow && surface.ready()) {
                 if (haveCentered) followZoom = surface.zoom();
-                surface.center(lat, lon, headingUp ? lastBearing : Double.NaN, followZoom, haveCentered, force || !haveCentered);
+                surface.center(dLat, dLon, headingUp ? dBrg : Double.NaN, followZoom, haveCentered, force || !haveCentered);
                 haveCentered = true;
             }
             if (now - lastSavedPos > 30000) { lastSavedPos = now; savePosition(); }

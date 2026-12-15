@@ -123,6 +123,7 @@ public final class TestMain {
             MapExtrasTest.class,
             CorbettMapTest.class,
             MapR5Test.class,
+            DotFilterTest.class,
             ButlerTest.class,
             SettingsTest.class,
             HomeGlassTest.class,
