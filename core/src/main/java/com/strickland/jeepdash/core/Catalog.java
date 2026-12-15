@@ -13,7 +13,7 @@ public final class Catalog {
     private static double cToF(double c) { return c * 9 / 5 + 32; }
 
     /** Jeep ids for the transmission temperature (SCI F4 9b), its raw byte for the log, and the dongle's socket volts. */
-    public static final String TRANS_TEMP = "trans_temp", TRANS_TEMP_RAW = "trans_temp_raw", SOCKET_V = "socket_v";
+    public static final String SOCKET_V = "socket_v";
 
     private static final Map<String, Param> BY_ID = new LinkedHashMap<>();
 
@@ -74,11 +74,6 @@ public final class Catalog {
                 null, null, 0, 5, 1));
         add(new Param("knock_v", "Knock sensor", "V", new int[]{0x1f}, (a, b) -> a * VOLT,
                 null, null, 0, 5, 2));
-        // Transmission temperature, SCI F4 id 9b (RAM $4A0). Not a sensor: the 1997 trans has none, and the
-        // disassembly (jeep-tune docs/findings/sci-decode-2.md) shows the computer models it from coolant through
-        // table 0xA36A, C = A - 64 (likely). Shown as an estimate; the raw byte is logged as trans_temp_raw.
-        add(new Param(TRANS_TEMP, "Trans temp (est.)", "°F", new int[]{0x9b}, (a, b) -> cToF(a - 64),
-                null, null, 80, 280, 1));
 
         // From the tablet's GPS and accelerometer (see Motion); the dongle is never asked for these.
         add(Param.tablet("gps_mph", "GPS speed", "mph", 0, 110));
@@ -112,7 +107,6 @@ public final class Catalog {
         // The dongle's own read of the voltage at the OBD socket (60 20), not the engine computer's: works with the
         // key off (see PollRunner). The raw trans temp byte is only there to be written to the drive log.
         add(Param.tablet(SOCKET_V, "Socket volts", "V", 6, 16));
-        add(Param.tablet(TRANS_TEMP_RAW, "Trans temp raw byte", "raw", 0, 255));
     }
 
     /**
@@ -121,7 +115,7 @@ public final class Catalog {
      */
     public static final java.util.Set<String> SCREEN_MADE = java.util.Collections.unmodifiableSet(
             new java.util.HashSet<>(java.util.Arrays.asList("roll", "pitch", "normal", "tablet_temp", "tablet_batt",
-                    "tablet_heat", "tablet_ma", SOCKET_V, TRANS_TEMP_RAW)));
+                    "tablet_heat", "tablet_ma", SOCKET_V)));
 
     // Which vehicle the app is set up for. Chosen once in SETUP and applied when the app starts, so every screen
     // and the link service agree; the Jeep is the default.

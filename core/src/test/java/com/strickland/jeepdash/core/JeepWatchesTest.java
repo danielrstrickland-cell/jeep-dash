@@ -4,23 +4,12 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.TimeZone;
 
-/** Trans temp, overheat guard, socket volts, code history and charging check (Jeep only, reads only). */
+/** Overheat guard, socket volts, code history and charging check (Jeep only, reads only). */
 public class JeepWatchesTest {
 
-    // ---------- trans temp ----------
-
-    public static void transTempDecodesLikeCoolantAndLogsItsRawByte() throws Exception {
-        Param p = Catalog.byId("trans_temp");
-        T.ok(p != null && !p.tablet && !p.slow(), "a Jeep-line value");
-        T.eq("°F", p.unit, "shown in F");
-        T.eq(0x9b, p.sciIds[0], "SCI id 9b");
-        T.near(177.8, p.decode(Source.SCI, Hex.bytes("9b 91")), 0.1, "same decode as coolant (unverified)");
-        PollRunnerTest.Rig r = PollRunnerTest.Rig.real("trans_temp");
-        r.steps(3);
-        T.near(Catalog.byId("coolant").decode(Source.SCI, Hex.bytes("16 95")), r.values.get("trans_temp", 0), 0.001, "decoded");
-        T.near(0x95, r.values.get("trans_temp_raw", 0), 0.001, "raw byte kept for the drive log");
-        T.ok(Catalog.byId("trans_temp_raw").tablet, "raw byte is never requested");
-        T.ok(Catalog.SCREEN_MADE.contains("trans_temp_raw") && Catalog.SCREEN_MADE.contains("socket_v"), "no tablet sensors for them");
+    public static void noTransTempOnTheJeep() {
+        T.ok(Catalog.jeep("trans_temp") == null, "the computer's trans temp is an estimate from coolant, not a reading");
+        T.ok(Catalog.SCREEN_MADE.contains("socket_v"), "socket volts is the dongle's own reading");
     }
 
     // ---------- overheat guard ----------
@@ -112,18 +101,6 @@ public class JeepWatchesTest {
         for (int s = 20; s < 40; s++) { put(v, s * 1000L, 200, 720, 0); T.eq(null, g.sample(v, s * 1000L), "cooling"); }
         for (int s = 40; s < 50; s++) { put(v, s * 1000L, 230, 720, 0); if (g.sample(v, s * 1000L) != null) alerts++; }
         T.eq(2, alerts, "a new event warns again");
-    }
-
-    public static void transTempGetsNoAlertOfItsOwn() {
-        OverheatGuard g = new OverheatGuard();
-        LiveValues v = new LiveValues();
-        for (int s = 0; s < 40; s++) {
-            long t = s * 1000L;
-            put(v, t, 190, 2000, 40);
-            v.put("trans_temp", 200 + 2.5 * s, t);          // the computer's estimate passes 240F: no alert
-            T.eq(null, g.sample(v, t), "no trans alert");
-        }
-        T.ok(OverheatGuard.withInputs(Collections.emptySet()).containsAll(Arrays.asList("coolant", "speed", "rpm")), "inputs");
     }
 
     // ---------- socket volts ----------

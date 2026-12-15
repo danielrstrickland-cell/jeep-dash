@@ -513,7 +513,6 @@ public final class PollRunner implements Poller {
 
     /** The transmission temperature's raw byte goes in beside it, so its (unverified) scaling can be checked from the log. */
     private void rawTrans(Param p, byte raw) {
-        if (Catalog.TRANS_TEMP.equals(p.id)) values.put(Catalog.TRANS_TEMP_RAW, raw & 0xff, clock.getAsLong());
     }
 
     private void good(int readings) {
