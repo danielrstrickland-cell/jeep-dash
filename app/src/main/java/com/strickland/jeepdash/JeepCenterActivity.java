@@ -285,6 +285,24 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         if (map != null && t != CenterTabs.Tab.MAP) { map.destroy(); mapHolder.removeAllViews(); map = null; }     // the map's GL surface is freed off its tab
         scroll.setVisibility(t == CenterTabs.Tab.MAP ? View.GONE : View.VISIBLE);
         mapHolder.setVisibility(t == CenterTabs.Tab.MAP ? View.VISIBLE : View.GONE);
+        try {
+            buildTab(t);
+        } catch (RuntimeException e) {                       // a broken tab must never close Jeep Center
+            Diag.error("CENTER", "tab " + t.title + " failed: " + e);
+            android.util.Log.e("JeepCenter", "tab " + t.title + " failed", e);
+            if (map != null) { try { map.destroy(); } catch (RuntimeException ignored) { } map = null; }
+            mapHolder.removeAllViews();
+            if (t != CenterTabs.Tab.LIVE) {
+                Toast.makeText(this, t.title + " hit an error and was closed. It's in the crash log.", Toast.LENGTH_LONG).show();
+                select(CenterTabs.Tab.LIVE);
+                return;
+            }
+        }
+        pushReads();
+        scroll.scrollTo(0, 0);
+    }
+
+    private void buildTab(CenterTabs.Tab t) {
         switch (t) {
             case LIVE: buildLive(); break;
             case SYSTEM: systemHolder = new LinearLayout(this); systemHolder.setOrientation(LinearLayout.VERTICAL); body.addView(systemHolder); refreshSystem(); break;
@@ -298,8 +316,6 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
             case MAP: openMap(); break;
             default: break;
         }
-        pushReads();
-        scroll.scrollTo(0, 0);
     }
 
     private void openMap() {

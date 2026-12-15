@@ -425,7 +425,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         followBtn.setText(!follow ? "◎  Follow (tap to re-center)" : headingUp ? "◎  Follow · heading up" : "◎  Follow · north up");
         followBtn.setTextColor(follow ? TEXT : AMBER);
         wayBtn.setText("↺  Way back " + (showBack ? "on" : "off"));
-        recenter.setVisibility(!follow && !downloadMode ? VISIBLE : GONE);
+        if (recenter != null) recenter.setVisibility(!follow && !downloadMode ? VISIBLE : GONE);   // built later, in buildBottom
     }
 
     private void buildRight() {
