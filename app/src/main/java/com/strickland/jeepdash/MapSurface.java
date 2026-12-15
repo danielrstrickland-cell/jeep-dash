@@ -52,6 +52,8 @@ final class MapSurface extends FrameLayout {
     private Style style;
     private Events events;
     private MapStyle.Theme theme = MapStyle.Theme.DARK;
+    private boolean wma = true, contours = true;
+    private String wmaJson = MapGeoJson.EMPTY, contourJson = MapGeoJson.EMPTY;
     private boolean highlight = true, publicLand = true, started, destroyed, interactive = true;
     private String driveJson = MapGeoJson.EMPTY, backJson = MapGeoJson.EMPTY, meJson = MapGeoJson.EMPTY, areaJson = MapGeoJson.EMPTY,
             publicJson = MapGeoJson.EMPTY, spotsJson = MapGeoJson.EMPTY, pinJson = MapGeoJson.EMPTY, routeJson = MapGeoJson.EMPTY;
@@ -240,6 +242,28 @@ final class MapSurface extends FrameLayout {
 
     void setPublicData(String geojson) { publicJson = geojson; push(MapStyle.SRC_PUBLIC, geojson); }
 
+    /** FWC wildlife area overlay (the WMA info chip) on or off. */
+    void setWma(boolean on) {
+        wma = on;
+        setPrefixVisible(MapStyle.WMA_PREFIX, on);
+    }
+
+    void setWmaData(String geojson) { wmaJson = geojson; push(MapStyle.SRC_WMA, geojson); }
+
+    /** Contour lines (the Contours chip) on or off. */
+    void setContours(boolean on) {
+        contours = on;
+        setPrefixVisible(MapStyle.CONTOUR_PREFIX, on);
+    }
+
+    void setContourData(String geojson) { contourJson = geojson; push(MapStyle.SRC_CONTOURS, geojson); }
+
+    private void setPrefixVisible(String prefix, boolean on) {
+        if (style == null) return;
+        for (Layer l : style.getLayers())
+            if (l.getId().startsWith(prefix)) l.setProperties(PropertyFactory.visibility(on ? Property.VISIBLE : Property.NONE));
+    }
+
     void setSpots(java.util.List<com.strickland.jeepdash.core.Spot> spots) { spotsJson = MapGeoJson.spots(spots); push(MapStyle.SRC_SPOTS, spotsJson); }
 
     void setPin(double lat, double lon, String label) { pinJson = MapGeoJson.pin(lat, lon, label); push(MapStyle.SRC_PIN, pinJson); }
@@ -265,12 +289,14 @@ final class MapSurface extends FrameLayout {
         if (map == null || destroyed) return;
         style = null;
         sent.clear();
-        map.setStyle(new Style.Builder().fromJson(MapStyle.build(theme, highlight, publicLand)), s -> {
+        map.setStyle(new Style.Builder().fromJson(MapStyle.build(theme, highlight, publicLand, wma, contours, true)), s -> {
             if (destroyed) return;
             style = s;
             s.addImage(MapStyle.ARROW_IMAGE, MapKit.arrow(getResources().getDisplayMetrics().density));
             s.addImage(MapStyle.HATCH_IMAGE, MapKit.hatch(getResources().getDisplayMetrics().density));
             push(MapStyle.SRC_PUBLIC, publicJson);
+            push(MapStyle.SRC_WMA, wmaJson);
+            push(MapStyle.SRC_CONTOURS, contourJson);
             push(MapStyle.SRC_SPOTS, spotsJson);
             push(MapStyle.SRC_PIN, pinJson);
             push(MapStyle.SRC_DRIVE, driveJson);

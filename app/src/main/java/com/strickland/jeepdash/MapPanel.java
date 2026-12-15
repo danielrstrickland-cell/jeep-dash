@@ -27,7 +27,10 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.strickland.jeepdash.core.Catalog;
+import com.strickland.jeepdash.core.DownloadPolicy;
 import com.strickland.jeepdash.core.DrivePositions;
+import com.strickland.jeepdash.core.Fwc;
+import com.strickland.jeepdash.core.MapDl;
 import com.strickland.jeepdash.core.Gpx;
 import com.strickland.jeepdash.core.HoloFace;
 import com.strickland.jeepdash.core.LogNames;
@@ -75,7 +78,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             DIM = 0xff8d98ad, AMBER = 0xfff5a623, GOOD = 0xff3ddc84, BAD = 0xffff6b5e;
     private static final String P_THEME = "map_topo", P_TRAILS = "map_trails", P_METRIC = "map_metric", P_UP = "map_headingup", P_BACK = "map_wayback",
             P_LAT = "map_last_lat", P_LON = "map_last_lon", P_WIFI = "map_wifi_only", P_VIEW = "map_view", P_PUBLIC = "map_public",
-            P_INDEX = "map_index_sig";
+            P_WMA = "map_wma", P_CONTOURS = "map_contours";
     private static final int REQ_CAMERA = 4471, REQ_GALLERY = 4472;
     private enum ViewMode { THEME, TOPO, SATELLITE }
     private static final double DEFAULT_FOLLOW_ZOOM = 16;
@@ -108,8 +111,9 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private MapSearch.Hit pin;
     private SpotForm form;
     private Uri cameraUri;
-    private boolean withSat;
+    private boolean withSat, withRouting = true, withWma, withContours, wmaOn = true, contoursOn = true, hasWma, hasContours, wasActive;
     private long satTiles;
+    private final Runnable dlListener = this::onDownloadsChanged;
 
     // navigation (the route itself is in Nav)
     private final Nav nav;
@@ -151,6 +155,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             viewMode = ViewMode.THEME;
         }
         publicLand = prefs.getBoolean(P_PUBLIC, true);
+        wmaOn = prefs.getBoolean(P_WMA, true);
+        contoursOn = prefs.getBoolean(P_CONTOURS, true);
         spots = new SpotStore(ctx);
         searchDb = new SearchDb(ctx);
         nav = Nav.get(ctx);
@@ -170,7 +176,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         addView(surface, new LayoutParams(-1, -1));
         lasso = new LassoView(ctx);
         addView(lasso, new LayoutParams(-1, -1));
-        offline = new OfflineAreas(ctx);
+        offline = OfflineAreas.shared(ctx);
         offline.setWifiOnly(prefs.getBoolean(P_WIFI, true));
         offline.setListener(new OfflineAreas.Listener() {
             @Override public void onChanged() {
@@ -199,6 +205,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         reloadPublic();
         surface.setSpots(spots.list());
         offline.refresh();
+        DownloadService.addListener(dlListener);
+        wasActive = DownloadService.active();
         navVersion = -1;
         if (!ticking) {
             ticking = true;
@@ -211,6 +219,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         started = false;
         ticking = false;
         main.removeCallbacksAndMessages(null);
+        DownloadService.removeListener(dlListener);
+        rebuildPosted = false;
         savePosition();
         LinkService s = host.service();
         if (s != null && positionOn) s.wantPosition("map", false);
@@ -220,6 +230,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     void destroy() {
         stop();
+        offline.setListener(null);
         surface.destroy();
     }
 
@@ -328,10 +339,6 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             banner.setVisibility(VISIBLE);
         } else {
             banner.setVisibility(GONE);
-        }
-        if (downloadMode && now - lastOfflineTick > 2000) {
-            lastOfflineTick = now;
-            offline.tick();
         }
     }
 
@@ -504,6 +511,24 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             rebuildView();
         }), g3);
         viewCard.addView(r2);
+        LinearLayout r2b = row();
+        r2b.addView(chip("WMA info", wmaOn, () -> {
+            wmaOn = !wmaOn;
+            prefs.edit().putBoolean(P_WMA, wmaOn).apply();
+            surface.setWma(wmaOn);
+            updateAttribution();
+            if (wmaOn && !hasWma) Toast.makeText(ctx, "No FWC wildlife area data yet: download the J.W. Corbett WMA preset (or tick the FWC box) in Download area.", Toast.LENGTH_LONG).show();
+            rebuildView();
+        }));
+        r2b.addView(chip("Contours", contoursOn, () -> {
+            contoursOn = !contoursOn;
+            prefs.edit().putBoolean(P_CONTOURS, contoursOn).apply();
+            surface.setContours(contoursOn);
+            updateAttribution();
+            if (contoursOn && !hasContours) Toast.makeText(ctx, "No contour lines yet: tick Contour lines when you download an area.", Toast.LENGTH_LONG).show();
+            rebuildView();
+        }), g3);
+        viewCard.addView(r2b, gap(6));
         viewCard.addView(label("COLOR DRIVE BY"));
         LinearLayout r3 = row(), r4 = row();
         SegmentColors.Metric[] all = SegmentColors.Metric.values();
@@ -658,12 +683,16 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         surface.setTheme(viewMode == ViewMode.SATELLITE ? MapStyle.Theme.SATELLITE : viewMode == ViewMode.TOPO ? MapStyle.Theme.TOPO : lookTheme());
         surface.setHighlight(trails);
         surface.setPublicLand(publicLand);
+        surface.setWma(wmaOn);
+        surface.setContours(contoursOn);
         updateAttribution();
     }
 
     private void updateAttribution() {
         String t = viewMode == ViewMode.SATELLITE ? MapLimits.SAT_ATTRIBUTION + " · " + MapLimits.ATTRIBUTION : MapLimits.ATTRIBUTION + " · " + MapLimits.DEM_ATTRIBUTION;
         if (publicLand) t += " · " + PadUs.ATTRIBUTION;
+        if (wmaOn && hasWma) t += " · FWC";
+        if (contoursOn && hasContours) t += " · Contours: AWS Terrain Tiles";
         if (nav.active() && nav.route().kind != NavRoute.Kind.BACK) t += " · Routing: BRouter";
         attribution.setText(t);
     }
@@ -775,7 +804,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             b.addView(button("End", () -> { nav.stop(); syncNav(); }), g2);
         } else {
             final List<String> need = neededRouting();
-            if (nav.status().contains("Routing data") && !RouteData.downloading() && !need.isEmpty())
+            if (nav.status().contains("Routing data") && !DownloadService.isQueued(MapJob.jobId(MapDlStore.HIDDEN_ROUTING)) && !need.isEmpty())
                 b.addView(button("Get routing data", () -> fetchRouting(need)));
             if (nav.busy()) b.addView(button("Cancel", () -> { nav.stop(); syncNav(); }));
             else b.addView(button("OK", () -> { routeMsg = ""; nav.clearStatus(); syncNav(); rebuildView(); }), b.getChildCount() == 0 ? new LinearLayout.LayoutParams(-2, -2) : g);
@@ -829,16 +858,21 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         for (java.io.File f : have) c.addView(sizeLine("✓ " + f.getName().replace(RouteSegments.SUFFIX, ""), OfflineAreas.sizeText(f.length())), gap(2));
         final List<String> need = neededRouting();
         if (!routeMsg.isEmpty()) c.addView(text(routeMsg, 13, AMBER, false), gap(6));
-        if (RouteData.downloading()) {
-            c.addView(button("Stop the routing download", RouteData::cancel), gap(8));
+        MapDlStore.Rec hr = MapDlStore.get(ctx, MapDlStore.HIDDEN_ROUTING);
+        MapDlStore.LayerRec hl = hr == null ? null : hr.layer(MapDl.Layer.ROUTING);
+        boolean queued = DownloadService.isQueued(MapJob.jobId(MapDlStore.HIDDEN_ROUTING));
+        if (hl != null && (queued || hl.state == MapDl.State.FAILED))
+            c.addView(text(hl.line(), 13, stateColor(hl.state), false), gap(6));
+        if (queued) {
+            c.addView(text("Downloading in the background (see the card at the top).", 12, DIM, false), gap(6));
         } else if (!need.isEmpty()) {
             c.addView(text((shape != null ? "This area" : "The home area (Delray Beach to Jupiter, Port St. Lucie)") + " needs " + android.text.TextUtils.join(", ", need)
                     + ". Each file is one 5 by 5 degree square of roads and trails (a few hundred MB), fetched once from brouter.de.", 12, DIM, false), gap(6));
-            c.addView(button("Get routing data (" + need.size() + " file" + (need.size() > 1 ? "s" : "") + ")", () -> fetchRouting(need)), gap(8));
+            c.addView(button((hl != null && hl.state == MapDl.State.FAILED ? "Retry routing data (" : "Get routing data (") + need.size() + " file" + (need.size() > 1 ? "s" : "") + ")", () -> fetchRouting(need)), gap(8));
         } else if (!have.isEmpty()) {
             c.addView(text("Everything " + (shape != null ? "this area" : "the home area") + " needs is on the tablet.", 12, GOOD, false), gap(6));
         }
-        if (!have.isEmpty() && !RouteData.downloading())
+        if (!have.isEmpty() && !queued)
             c.addView(button("Delete routing data", () -> new AlertDialog.Builder(ctx).setTitle("Delete the routing data?")
                     .setMessage("Frees " + OfflineAreas.sizeText(RouteData.bytes(ctx)) + ". Route here stops working until it is fetched again; the map and the way back are not affected.")
                     .setPositiveButton("Delete", (d, w) -> { RouteData.deleteAll(ctx); routeMsg = ""; if (downloadMode) rebuildDownload(); }).setNegativeButton("Keep", null).show()), gap(8));
@@ -846,32 +880,30 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         return c;
     }
 
-    private long lastRouteMsgAt;
-
-    /** Fetches routing segment files on a background thread, with the Wi-Fi rule of the map downloads. */
+    /** Queues routing segment files in the download service, with the Wi-Fi rule of the map downloads. */
     private void fetchRouting(final List<String> names) {
-        if (names == null || names.isEmpty() || RouteData.downloading()) return;
+        if (names == null || names.isEmpty() || DownloadService.isQueued(MapJob.jobId(MapDlStore.HIDDEN_ROUTING))) return;
         if (names.size() > RouteSegments.MAX_FILES) {
             routeMsg = "That area spans " + names.size() + " routing files: draw a smaller one.";
             if (downloadMode) rebuildDownload();
             return;
         }
-        final boolean wifiOnly = prefs.getBoolean(P_WIFI, true);
-        final List<String> mine = new ArrayList<>(names);
-        routeMsg = "Routing data: starting...";
+        MapDlStore.Rec r = MapDlStore.get(ctx, MapDlStore.HIDDEN_ROUTING);
+        if (r == null) {
+            r = new MapDlStore.Rec();
+            r.id = MapDlStore.HIDDEN_ROUTING;
+            r.name = "Routing data";
+            r.hidden = true;
+            r.created = System.currentTimeMillis();
+            r.add(MapDl.Layer.ROUTING);
+        }
+        r.wifiOnly = prefs.getBoolean(P_WIFI, true);
+        r.routeNames.clear();
+        r.routeNames.addAll(names);
+        r.reset(MapDl.Layer.ROUTING);
+        routeMsg = "";
+        MapJob.enqueue(ctx, r);
         if (downloadMode) rebuildDownload(); else rebuildView();
-        new Thread(() -> {
-            final String err = RouteData.download(ctx, mine, wifiOnly, (name, done, total) -> main.post(() -> {
-                routeMsg = "Routing data " + name + ": " + OfflineAreas.sizeText(done) + (total > 0 ? " of " + OfflineAreas.sizeText(total) + String.format(Locale.US, " (%.0f%%)", done * 100.0 / total) : "");
-                long now = android.os.SystemClock.elapsedRealtime();
-                if (downloadMode && now - lastRouteMsgAt > 1000) { lastRouteMsgAt = now; rebuildDownload(); }
-            }));
-            main.post(() -> {
-                routeMsg = err == null ? "Routing data saved: Route here now works with no connection." : err;
-                if (!started) return;
-                if (downloadMode) rebuildDownload(); else rebuildView();
-            });
-        }, "map-routing-data").start();
     }
 
     // ---------------- drives ----------------
@@ -989,6 +1021,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private void usePreset(MapPresets.Preset pr) {
         lasso.end();
         areaName = pr.name;
+        if (pr.fullPack) { withSat = true; withRouting = true; withWma = true; withContours = true; }       // one tap: every layer
         planShape(pr.poly());
         surface.fit(pr.south, pr.west, pr.north, pr.east, px(70));
     }
@@ -1022,9 +1055,62 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         }, "map-plan").start();
     }
 
+    /** The panel's own look for one state of a layer. */
+    private int stateColor(MapDl.State s) {
+        switch (s) {
+            case DONE: return GOOD;
+            case FAILED: return BAD;
+            case SKIPPED: return DIM;
+            case RUNNING: return TEXT;
+            default: return AMBER;
+        }
+    }
+
+    /** The queued-or-running download at the top of the download column: what the service is doing, Pause / Resume / Stop, the battery tip. */
+    private View dlStatusCard() {
+        DownloadService.State st = DownloadService.state;
+        boolean mine = DownloadService.currentId != null && DownloadService.currentId.startsWith(MapJob.KIND + ":");
+        if (!mine || st == DownloadService.State.IDLE) return null;
+        LinearLayout c = card();
+        c.addView(label("DOWNLOAD IN THE BACKGROUND"));
+        String head;
+        int col = AMBER;
+        switch (st) {
+            case RUNNING: head = "Downloading"; col = GOOD; break;
+            case QUEUED: head = "Starting"; break;
+            case WAITING_WIFI: head = "Waiting for Wi-Fi"; break;
+            case BACKOFF: head = "Server is busy, waiting to retry"; break;
+            case PAUSED: head = "Paused"; break;
+            case LOW_STORAGE: case ERROR: case TIMED_OUT: head = DownloadService.message.isEmpty() ? "Stopped" : DownloadService.message; col = BAD; break;
+            default: head = "Finished"; col = GOOD;
+        }
+        c.addView(text(head, 15, col, true));
+        if (!DownloadService.line.isEmpty()) c.addView(text(DownloadService.line, 13, TEXT, false), gap(2));
+        if (DownloadService.active())
+            c.addView(text("It keeps going with the screen off or the app closed, as long as the tablet stays on Wi-Fi. The notification shows the progress.", 12, DIM, false), gap(4));
+        LinearLayout b = row();
+        LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
+        g.leftMargin = px(8);
+        if (DownloadService.active()) {
+            b.addView(button("Pause", () -> { DownloadService.pause(ctx); rebuildDownload(); }));
+            b.addView(button("Stop", () -> { DownloadService.stop(ctx); rebuildDownload(); }), g);
+        } else if (st == DownloadService.State.PAUSED || st == DownloadService.State.ERROR || st == DownloadService.State.LOW_STORAGE || st == DownloadService.State.TIMED_OUT) {
+            b.addView(button("Resume", () -> { DownloadService.resume(ctx); rebuildDownload(); }));
+            b.addView(button("Stop", () -> { DownloadService.stop(ctx); rebuildDownload(); }), g);
+        }
+        if (b.getChildCount() > 0) c.addView(b, gap(8));
+        if (DownloadService.batteryTipDue(ctx)) {
+            c.addView(text(DownloadPolicy.BATTERY_TIP, 12, AMBER, false), gap(8));
+            c.addView(button("Allow background", () -> { DownloadService.askBatteryExemption(ctx); rebuildDownload(); }), gap(4));
+        }
+        return c;
+    }
+
     /** The right column while downloading: this area, then what is already on the tablet. */
     private void rebuildDownload() {
         rightCol.removeAllViews();
+        View status = dlStatusCard();
+        if (status != null) rightCol.addView(status, gap(0));
         dlCard = card();
         dlCard.addView(label("DOWNLOAD THIS AREA"));
         LinearLayout modes = row();
@@ -1060,21 +1146,29 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
                 dlCard.addView(sizeLine("✓ Roads, trails, buildings, names", String.format(Locale.US, "about %.0f MB", vecMb)), gap(8));
                 dlCard.addView(sizeLine("✓ Terrain shading", String.format(Locale.US, "about %.0f MB", demMb)), gap(2));
                 dlCard.addView(sizeLine("✓ Public land (USGS PAD-US)", "small"), gap(2));
+                dlCard.addView(sizeLine("✓ Search index (built from the map)", "small"), gap(2));
                 double satMb = satTiles * MapLimits.SAT_TILE_KB / 1024.0;
-                CheckBox sat = new CheckBox(ctx);
-                sat.setText(String.format(Locale.US, "Satellite imagery (USGS, US only): about %s", satMb >= 1024 ? String.format(Locale.US, "%.1f GB", satMb / 1024) : Math.round(satMb) + " MB"));
-                sat.setTextColor(TEXT);
-                sat.setTextSize(14);
-                sat.setChecked(withSat);
-                sat.setOnCheckedChangeListener((bv, on) -> withSat = on);
-                dlCard.addView(sat, gap(2));
-                dlCard.addView(text(String.format(Locale.US, "Imagery is off unless ticked. %,d tiles to zoom %d, fetched on Wi-Fi at a gentle pace (3 at a time) from a free government service.",
+                dlCard.addView(box(String.format(Locale.US, "Satellite imagery (USGS, US only): about %s", satMb >= 1024 ? String.format(Locale.US, "%.1f GB", satMb / 1024) : Math.round(satMb) + " MB"),
+                        withSat, on -> withSat = on), gap(2));
+                final List<String> routeNames = RouteSegments.names(shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon());
+                final List<String> routeMissing = RouteData.missing(ctx, shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon());
+                boolean routeOk = routeNames.size() <= RouteSegments.MAX_FILES;
+                dlCard.addView(box(routeOk ? (routeMissing.isEmpty() ? "Routing data for Route here: already on the tablet"
+                                : "Routing data for Route here: " + routeMissing.size() + " file" + (routeMissing.size() > 1 ? "s" : "") + ", a few hundred MB each (brouter.de)")
+                                : "Routing data: this area spans " + routeNames.size() + " files, too many",
+                        withRouting && routeOk, on -> withRouting = on), gap(2));
+                dlCard.addView(box("Wildlife management area data (FWC, Florida only): boundaries and entrances, small", withWma, on -> withWma = on), gap(2));
+                final boolean contourOk = ContourStore.fits(shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon());
+                dlCard.addView(box(contourOk ? "Contour lines every " + Math.round(MapPresets.CORBETT_CONTOUR_FT) + " ft (made on the tablet from terrain data, about 40 tiles)"
+                        : "Contour lines: this area is too big for them (draw a smaller one)", withContours && contourOk, on -> withContours = on), gap(2));
+                if (!contourOk) withContours = false;
+                dlCard.addView(text(String.format(Locale.US, "Imagery is off unless ticked. %,d tiles to zoom %d, fetched at a gentle pace (3 at a time) from a free government service.",
                         satTiles, MapLimits.SAT_MAX_ZOOM), 12, DIM, false), gap(2));
-                dlCard.addView(text(String.format(Locale.US, "%,d map tiles (z%d to z%d). Sizes are estimates; the real size shows when each part is done.",
+                dlCard.addView(text(String.format(Locale.US, "%,d map tiles (z%d to z%d). Sizes are estimates; the real size shows when each layer is done.",
                         vt, MapLimits.VECTOR_MIN_ZOOM, MapLimits.VECTOR_MAX_ZOOM), 12, DIM, false), gap(6));
                 dlCard.addView(text("The free map server allows " + MapLimits.SERVER_MAX_TILES + " tiles and " + Math.round(MapLimits.SERVER_MAX_MB)
                         + " MB per download, so big areas split into parts" + (plan.parts.size() > 1 ? " (" + plan.parts.size() + " here)" : "")
-                        + ". Tap Start for each part; Wi-Fi only, pausable.", 12, DIM, false), gap(6));
+                        + ". One tap downloads every part and layer one after the other, in the background, Wi-Fi only unless you untick it.", 12, DIM, false), gap(6));
                 EditText name = new EditText(ctx);
                 name.setText(areaName);
                 name.setHint("Name");
@@ -1094,22 +1188,41 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
                 wifi.setChecked(prefs.getBoolean(P_WIFI, true));
                 wifi.setOnCheckedChangeListener((b, on) -> { prefs.edit().putBoolean(P_WIFI, on).apply(); offline.setWifiOnly(on); });
                 dlCard.addView(wifi, gap(2));
-                dlCard.addView(startButton(), gap(8));
+                dlCard.addView(downloadButton(), gap(8));
             }
             dlCard.addView(button("Draw again", this::beginDraw), gap(8));
         }
         if (!dlMessage.isEmpty()) dlCard.addView(text(dlMessage, 13, AMBER, false), gap(8));
         dlCard.addView(button("Done", this::leaveDownload), gap(8));
-        rightCol.addView(dlCard, gap(0));
+        rightCol.addView(dlCard, gap(status == null ? 0 : 10));
         rightCol.addView(routingCard(), gap(10));
 
         savedCard = card();
-        savedCard.addView(label(String.format(Locale.US, "ON THE TABLET · %.1f GB FREE", MapKit.freeBytes(ctx) / (double) (1L << 30))));
+        savedCard.addView(label(String.format(Locale.US, "DOWNLOADED AREAS · %.1f GB FREE", MapKit.freeBytes(ctx) / (double) (1L << 30))));
         List<OfflineAreas.Area> areas = offline.areas();
-        if (areas.isEmpty()) savedCard.addView(text("Nothing downloaded yet.", 14, DIM, false));
-        for (OfflineAreas.Area a : areas) savedCard.addView(areaRow(a), gap(6));
-        if (!areas.isEmpty()) savedCard.addView(text("Tap one to view, update or delete.", 12, DIM, false), gap(8));
+        List<MapDlStore.Rec> recs = new ArrayList<>();
+        for (MapDlStore.Rec r : MapDlStore.all(ctx)) if (!r.hidden) recs.add(r);
+        if (areas.isEmpty() && recs.isEmpty()) savedCard.addView(text("Nothing downloaded yet.", 14, DIM, false));
+        java.util.Set<String> shown = new java.util.HashSet<>();
+        for (MapDlStore.Rec r : recs) {
+            shown.add(r.id);
+            OfflineAreas.Area found = null;
+            for (OfflineAreas.Area a : areas) if (a.id.equals(r.id)) found = a;
+            savedCard.addView(areaCard(r, found), gap(10));
+        }
+        for (OfflineAreas.Area a : areas) if (!shown.contains(a.id)) savedCard.addView(areaCard(null, a), gap(10));
+        if (!areas.isEmpty() || !recs.isEmpty()) savedCard.addView(text("Tap an area's name for more: view, update, delete.", 12, DIM, false), gap(8));
         rightCol.addView(savedCard, gap(10));
+    }
+
+    private CheckBox box(String label, boolean on, java.util.function.Consumer<Boolean> change) {
+        CheckBox b = new CheckBox(ctx);
+        b.setText(label);
+        b.setTextColor(TEXT);
+        b.setTextSize(14);
+        b.setChecked(on);
+        b.setOnCheckedChangeListener((v, now) -> change.accept(now));
+        return b;
     }
 
     private View sizeLine(String left, String right) {
@@ -1119,42 +1232,10 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         return r;
     }
 
-    /** The button that starts the next part (one at a time), or shows the one running. */
-    private View startButton() {
-        List<OfflineAreas.Row> mine = new ArrayList<>();
-        for (OfflineAreas.Area a : offline.areas()) if (a.id.equals(areaId)) mine.addAll(a.parts);
-        int startedParts = mine.size(), total = plan.parts.size();
-        boolean running = false;
-        double pct = 0;
-        int complete = 0;
-        for (OfflineAreas.Row r : mine) {
-            if (r.complete) complete++;
-            else { running = true; pct = r.percent(); }
-        }
-        final int next = startedParts;
-        if (startedParts >= total && complete >= total) return text("✓ All " + total + " part" + (total > 1 ? "s" : "") + " downloaded", 16, GOOD, true);
-        if (running) {
-            final OfflineAreas.Row cur = mine.get(mine.size() - 1);
-            final List<OfflineAreas.Row> same = new ArrayList<>();
-            for (OfflineAreas.Area a : offline.areas()) if (a.id.equals(areaId)) for (OfflineAreas.Row r : a.allRows()) if (r.part == cur.part && !r.complete) same.add(r);
-            return button(cur.active ? String.format(Locale.US, "Part %d of %d: %.0f%%  (tap to pause)", startedParts, total, pct)
-                    : String.format(Locale.US, "Part %d of %d paused at %.0f%%  (tap to resume)", startedParts, total, pct), () -> {
-                for (OfflineAreas.Row r : same) {
-                    if (cur.active) { if (r.active) offline.pause(r); }
-                    else offline.resume(r);
-                }
-            });
-        }
-        TextView b = button("Start part " + (next + 1) + " of " + total, () -> {
-            dlMessage = "";
-            String why = offline.blocker();
-            offline.startPart(areaId, areaName.isEmpty() ? "Area" : areaName, next + 1, total, plan.parts.get(next), withSat);
-            if (why == null && next == 0) {
-                fetchPublic(areaId, shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon());
-                // the routing data for the squares this area touches comes with the area's first part
-                fetchRouting(RouteData.missing(ctx, shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon()));
-            }
-        });
+    /** The one button that queues the whole area with the layers ticked: it downloads in the background service. */
+    private View downloadButton() {
+        final boolean queued = areaId != null && DownloadService.isQueued(MapJob.jobId(areaId));
+        TextView b = button(queued ? "✓ Downloading in the background" : "Download " + (areaName.isEmpty() ? "this area" : areaName), this::startDownload);
         b.setGravity(Gravity.CENTER);
         b.setTextColor(TEXT);
         GradientDrawable bg = new GradientDrawable();
@@ -1165,33 +1246,142 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         return b;
     }
 
-    private View areaRow(final OfflineAreas.Area a) {
-        LinearLayout r = row();
-        TextView name = text(a.name + (a.expectedParts() > 1 ? " · " + a.completeParts() + " of " + a.expectedParts() + " parts" : "")
-                + (a.hasSat() ? " · satellite" + (a.completeSat() < a.sat.size() ? " " + a.completeSat() + "/" + a.sat.size() : "") : "")
-                + (PublicLand.has(ctx, a.id) ? " · public land" : ""), 14, TEXT, false);
-        r.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
-        String st;
-        int col;
-        if (a.anyError()) { st = "error"; col = BAD; }
-        else if (a.anyActive()) {
-            double pct = 0;
-            for (OfflineAreas.Row p : a.parts) if (p.active) pct = p.percent();
-            st = String.format(Locale.US, "%.0f%%", pct);
-            col = AMBER;
-        } else if (a.completeParts() >= a.expectedParts()) { st = "ready · " + OfflineAreas.sizeText(a.bytes()); col = GOOD; }
-        else { st = "paused · " + OfflineAreas.sizeText(a.bytes()); col = AMBER; }
-        r.addView(text(st, 14, col, false));
-        r.setOnClickListener(v -> areaMenu(a));
-        return r;
+    private void startDownload() {
+        if (shape == null || plan == null || plan.tooBig || areaId == null) return;
+        if (DownloadService.isQueued(MapJob.jobId(areaId))) return;
+        if (MapKit.freeBytes(ctx) < MapLimits.MIN_FREE_BYTES) {
+            dlMessage = "Less than 1 GB free on this tablet: delete something first.";
+            Diag.warn(MapDl.LOG_TAG, MapDl.ev(areaName, null, "refused", MapDl.STORAGE_LOW));
+            rebuildDownload();
+            return;
+        }
+        final MapDlStore.Rec r = new MapDlStore.Rec();
+        r.id = areaId;
+        r.name = areaName.isEmpty() ? "Area" : areaName;
+        r.south = shape.minLat(); r.west = shape.minLon(); r.north = shape.maxLat(); r.east = shape.maxLon();
+        r.created = System.currentTimeMillis();
+        r.wifiOnly = prefs.getBoolean(P_WIFI, true);
+        r.contourFt = MapPresets.CORBETT_CONTOUR_FT;
+        long vecB = 0, demB = 0, satB = 0;
+        for (MapParts.Part p : plan.parts) {
+            MapDlStore.PartDef pd = new MapDlStore.PartDef();
+            pd.lat = p.poly.lat.clone();
+            pd.lon = p.poly.lon.clone();
+            pd.estMb = p.estMb();
+            pd.vectorMb = p.vectorMb();
+            pd.satTiles = MapTiles.tiles(p.poly, 0, MapLimits.SAT_MAX_ZOOM);
+            r.parts.add(pd);
+            vecB += Math.round(pd.vectorMb * 1048576);
+            demB += Math.round((pd.estMb - pd.vectorMb) * 1048576);
+            satB += Math.round(pd.satTiles * MapLimits.SAT_TILE_KB * 1024);
+        }
+        List<String> routeNames = RouteSegments.names(r.south, r.west, r.north, r.east);
+        boolean routing = withRouting && routeNames.size() <= RouteSegments.MAX_FILES;
+        boolean contours = withContours && ContourStore.fits(r.south, r.west, r.north, r.east);
+        for (MapDl.Layer l : MapDl.plan(withSat, routing, withWma, contours)) r.add(l);
+        if (routing) r.routeNames.addAll(routeNames);
+        r.layer(MapDl.Layer.MAP).estBytes = vecB;
+        r.layer(MapDl.Layer.TERRAIN).estBytes = demB;
+        if (withSat) r.layer(MapDl.Layer.SATELLITE).estBytes = satB;
+        dlMessage = "";
+        MapJob.enqueue(ctx, r);
+        dlMessage = r.name + " is downloading in the background. Watch it under Downloaded areas, or in the notification.";
+        rebuildDownload();
+    }
+
+    /** One downloaded (or downloading) area: name, size, last update, one line per layer, and its buttons. */
+    private View areaCard(final MapDlStore.Rec r, final OfflineAreas.Area a) {
+        LinearLayout c = new LinearLayout(ctx);
+        c.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xff131c2e);
+        bg.setCornerRadius(10 * dp);
+        bg.setStroke(Math.round(dp), EDGE);
+        c.setBackground(bg);
+        c.setPadding(px(10), px(8), px(10), px(8));
+        final String name = r != null ? r.name : a.name;
+        final String id = r != null ? r.id : a.id;
+        long bytes = (a == null ? 0 : a.bytes()) + PublicLand.file(ctx, id).length() + FwcStore.bytes(ctx, id) + ContourStore.bytes(ctx, id);
+        LinearLayout head = row();
+        TextView nm = text(name, 16, TEXT, true);
+        head.addView(nm, new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(text(OfflineAreas.sizeText(bytes), 14, TEXT, false));
+        nm.setOnClickListener(v -> { if (a != null) areaMenu(a); else Toast.makeText(ctx, "Nothing is stored for this area yet.", Toast.LENGTH_SHORT).show(); });
+        c.addView(head);
+        long when = r != null ? r.updated : 0;
+        c.addView(text("Last update: " + (when > 0 ? MapDl.date(when) : "unknown (downloaded before the log kept dates)")
+                + (a != null && a.expectedParts() > 1 ? " · " + a.completeParts() + " of " + a.expectedParts() + " parts" : ""), 12, DIM, false), gap(1));
+        if (a != null && (r == null || r.parts.isEmpty())) {       // downloaded before layers were tracked
+            for (String line : legacyLines(a, r != null && r.has(MapDl.Layer.PUBLIC))) c.addView(text(line, 13, TEXT, false), gap(3));
+        }
+        if (r != null) {
+            for (MapDlStore.LayerRec l : r.layers.values()) {
+                TextView t = text(l.line(), 13, stateColor(l.state), false);
+                c.addView(t, gap(3));
+            }
+        }
+        LinearLayout b = row();
+        LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
+        g.leftMargin = px(8);
+        b.addView(button("Offline check", () -> offlineCheck(r, a, name)));
+        if (r != null && (r.anyOpen() || r.anyFailed()) && !DownloadService.isQueued(MapJob.jobId(r.id)))
+            b.addView(button(r.anyFailed() ? "Retry" : "Continue", () -> { MapJob.enqueue(ctx, r); rebuildDownload(); }), g);
+        HorizontalScrollView hs = new HorizontalScrollView(ctx);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.addView(b);
+        c.addView(hs, gap(8));
+        return c;
+    }
+
+    /** Lines for an area downloaded before layers were tracked: from what MapLibre says about its regions. */
+    private List<String> legacyLines(OfflineAreas.Area a, boolean skipPublic) {
+        List<String> out = new ArrayList<>();
+        long mapB = 0, satB = 0, demB = 0;
+        for (OfflineAreas.Row r : a.parts) mapB += r.bytes;
+        for (OfflineAreas.Row r : a.sat) satB += r.bytes;
+        for (OfflineAreas.Row r : a.dem) demB += r.bytes;
+        boolean mapDone = a.completeParts() >= a.expectedParts();
+        out.add(MapDl.line(MapDl.Layer.MAP, mapDone ? MapDl.State.DONE : a.anyError() ? MapDl.State.FAILED : a.anyActive() ? MapDl.State.RUNNING : MapDl.State.PAUSED, mapB, 0, 0, -1,
+                a.anyError() ? "see Offline check" : "", a.expectedParts() > 1 ? a.completeParts() + " of " + a.expectedParts() + " parts" : ""));
+        if (!a.dem.isEmpty()) out.add(MapDl.line(MapDl.Layer.TERRAIN, MapDl.State.DONE, demB, 0, 0, -1, "", ""));
+        else out.add("Terrain: included in the map download");
+        if (a.hasSat()) out.add(MapDl.line(MapDl.Layer.SATELLITE, a.completeSat() >= a.sat.size() ? MapDl.State.DONE : MapDl.State.PAUSED, satB, 0, 0, -1, "", a.completeSat() + "/" + a.sat.size() + " parts"));
+        if (!skipPublic) out.add(PublicLand.has(ctx, a.id) ? MapDl.line(MapDl.Layer.PUBLIC, MapDl.State.DONE, PublicLand.file(ctx, a.id).length(), 0, 0, -1, "", "")
+                : "Public land: not downloaded");
+        return out;
+    }
+
+    /** Offline check: what MapLibre really has stored for the area, plus the files the other layers keep. Shown and written to the MAPDL log. */
+    private void offlineCheck(final MapDlStore.Rec r, final OfflineAreas.Area a, final String name) {
+        final String id = r != null ? r.id : a.id;
+        final StringBuilder extra = new StringBuilder("\n\nOther layers on the tablet:");
+        extra.append("\nPublic land: ").append(PublicLand.has(ctx, id) ? "stored, " + OfflineAreas.sizeText(Math.max(1, PublicLand.file(ctx, id).length())) : "none");
+        extra.append("\nFWC wildlife area data: ").append(FwcStore.has(ctx, id) ? "stored, " + OfflineAreas.sizeText(Math.max(1, FwcStore.bytes(ctx, id))) : "none");
+        extra.append("\nContours: ").append(ContourStore.has(ctx, id) ? "stored, " + OfflineAreas.sizeText(Math.max(1, ContourStore.bytes(ctx, id))) : "none");
+        if (r != null && !r.routeNames.isEmpty()) {
+            int have = 0;
+            for (String n : r.routeNames) if (RouteData.has(ctx, n)) have++;
+            extra.append("\nRouting data: ").append(have).append(" of ").append(r.routeNames.size()).append(" files on the tablet");
+        }
+        extra.append("\nSearch index: ").append(searchDb.ready() ? "built" : "not built");
+        Diag.info(MapDl.LOG_TAG, MapDl.ev(name, null, "offline check", extra.toString().replace('\n', ';')));
+        if (a == null) {
+            new AlertDialog.Builder(ctx).setTitle("Offline check: " + name).setMessage("No map tiles are stored for this area yet." + extra).setPositiveButton("Close", null).show();
+            return;
+        }
+        offline.check(a, text -> new AlertDialog.Builder(ctx).setTitle("Offline check: " + name).setMessage(text + extra).setPositiveButton("Close", null).show());
     }
 
     private void areaMenu(final OfflineAreas.Area a) {
+        final MapDlStore.Rec rec = MapDlStore.get(ctx, a.id);
         List<String> items = new ArrayList<>();
         items.add("View on the map");
         items.add("Update (re-check for newer map data)");
-        for (OfflineAreas.Row r : a.allRows()) if (!r.complete) items.add((r.active ? "Pause " : "Resume ") + (r.sat() ? "satellite " : "") + "part " + r.part);
+        if (rec == null || rec.parts.isEmpty())      // an area the download service manages is paused and resumed from the notification or the card at the top
+            for (OfflineAreas.Row r : a.allRows()) if (!r.complete) items.add((r.active ? "Pause " : "Resume ") + (r.sat() ? "satellite " : r.dem() ? "terrain " : "") + "part " + r.part);
         items.add("Fetch public land again");
+        if (rec != null && rec.has(MapDl.Layer.WMA)) items.add("Fetch FWC data again");
+        if (rec != null && rec.has(MapDl.Layer.CONTOURS)) items.add("Make contours again");
         items.add("Rebuild search index");
         items.add("Delete");
         final String[] arr = items.toArray(new String[0]);
@@ -1201,49 +1391,116 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
                 double[] b = OfflineAreas.bounds(a);
                 if (b != null) { leaveDownload(); follow = false; refreshButtons(); surface.fit(b[1], b[0], b[3], b[2], px(60)); }
             } else if (s.startsWith("Update")) {
-                for (OfflineAreas.Row r : a.allRows()) offline.update(r);
-                double[] bb = OfflineAreas.bounds(a);
-                if (bb != null) fetchPublic(a.id, bb[1], bb[0], bb[3], bb[2]);
+                if (rec != null && !rec.parts.isEmpty()) {
+                    offline.invalidateAll(a, () -> {
+                        for (MapDl.Layer l : new MapDl.Layer[]{MapDl.Layer.MAP, MapDl.Layer.TERRAIN, MapDl.Layer.SATELLITE, MapDl.Layer.PUBLIC, MapDl.Layer.WMA, MapDl.Layer.SEARCH}) rec.reset(l);
+                        MapJob.enqueue(ctx, rec);
+                        rebuildDownload();
+                    });
+                } else {
+                    for (OfflineAreas.Row r : a.allRows()) offline.update(r);
+                    requeue(a, MapDl.Layer.PUBLIC);
+                }
             } else if (s.startsWith("Fetch public")) {
-                double[] bb = OfflineAreas.bounds(a);
-                if (bb != null) fetchPublic(a.id, bb[1], bb[0], bb[3], bb[2]);
+                requeue(a, MapDl.Layer.PUBLIC);
+            } else if (s.startsWith("Fetch FWC")) {
+                requeue(a, MapDl.Layer.WMA);
+            } else if (s.startsWith("Make contours")) {
+                requeue(a, MapDl.Layer.CONTOURS);
             } else if (s.startsWith("Rebuild search")) {
-                prefs.edit().remove(P_INDEX).putString(P_INDEX, "x").apply();
+                prefs.edit().putString(MapDlStore.P_INDEX, "x").apply();
                 checkIndex();
             } else if (s.startsWith("Pause")) {
                 String want = s.substring(6);
-                for (OfflineAreas.Row r : a.allRows()) if (r.active && want.equals((r.sat() ? "satellite " : "") + "part " + r.part)) offline.pause(r);
+                for (OfflineAreas.Row r : a.allRows()) if (r.active && want.equals((r.sat() ? "satellite " : r.dem() ? "terrain " : "") + "part " + r.part)) offline.pause(r);
             } else if (s.startsWith("Resume")) {
                 String want = s.substring(7);
-                for (OfflineAreas.Row r : a.allRows()) if (!r.complete && !r.active && want.equals((r.sat() ? "satellite " : "") + "part " + r.part)) { offline.resume(r); break; }
+                for (OfflineAreas.Row r : a.allRows()) if (!r.complete && !r.active && want.equals((r.sat() ? "satellite " : r.dem() ? "terrain " : "") + "part " + r.part)) { offline.resume(r); break; }
             } else {
                 new AlertDialog.Builder(ctx).setTitle("Delete " + a.name + "?").setMessage("Frees " + OfflineAreas.sizeText(a.bytes()) + ". The map still works online.")
-                        .setPositiveButton("Delete", (dd, w) -> { offline.delete(a); PublicLand.delete(ctx, a.id); reloadPublic(); }).setNegativeButton("Keep", null).show();
+                        .setPositiveButton("Delete", (dd, w) -> deleteArea(a)).setNegativeButton("Keep", null).show();
             }
         }).setNegativeButton("Close", null).show();
     }
 
-    // ---------------- public land (PAD-US) ----------------
-
-    /** Fetches this area's public land polygons on a background thread (needs a network once), stores them, and redraws the overlay. */
-    private void fetchPublic(final String id, final double south, final double west, final double north, final double east) {
-        dlMessage = "Fetching public land...";
-        if (downloadMode) rebuildDownload();
-        new Thread(() -> {
-            final String err = PublicLand.fetch(ctx, id, south, west, north, east, t -> main.post(() -> { dlMessage = t; if (downloadMode) rebuildDownload(); }));
-            main.post(() -> {
-                dlMessage = err == null ? "Public land saved for offline use." : "Public land: " + err + ". The map itself is not affected; use Fetch public land again in the area's menu.";
-                if (downloadMode) rebuildDownload();
-                reloadPublic();
-            });
-        }, "map-public").start();
+    private void deleteArea(OfflineAreas.Area a) {
+        Diag.info(MapDl.LOG_TAG, MapDl.ev(a.name, null, "delete", OfflineAreas.sizeText(a.bytes())));
+        offline.delete(a);
+        PublicLand.delete(ctx, a.id);
+        FwcStore.delete(ctx, a.id);
+        ContourStore.delete(ctx, a.id);
+        MapDlStore.delete(ctx, a.id);
+        reloadPublic();
+        rebuildDownload();
     }
 
+    /** Runs one layer of a stored area again through the download service. */
+    private void requeue(OfflineAreas.Area a, MapDl.Layer layer) {
+        MapDlStore.Rec rec = MapDlStore.get(ctx, a.id);
+        if (rec == null) {      // an area from before layers were tracked: make a small record for the one layer
+            rec = new MapDlStore.Rec();
+            rec.id = a.id;
+            rec.name = a.name;
+            double[] b = OfflineAreas.bounds(a);
+            if (b == null) { Toast.makeText(ctx, "Cannot tell where this area is.", Toast.LENGTH_LONG).show(); return; }
+            rec.west = b[0]; rec.south = b[1]; rec.east = b[2]; rec.north = b[3];
+            rec.created = System.currentTimeMillis();
+            rec.wifiOnly = prefs.getBoolean(P_WIFI, true);
+        }
+        rec.add(layer);
+        rec.reset(layer);
+        MapJob.enqueue(ctx, rec);
+        rebuildDownload();
+    }
+
+
+    // ---------------- overlays loaded from the tablet ----------------
+
+    /** Loads the stored overlays (public land, FWC wildlife area data, contour lines) off the main thread and hands them to the map. */
     private void reloadPublic() {
         new Thread(() -> {
-            final String g = PublicLand.merged(ctx);
-            main.post(() -> surface.setPublicData(g));
-        }, "map-public-load").start();
+            final String g = PublicLand.merged(ctx), w = FwcStore.merged(ctx), c = ContourStore.merged(ctx);
+            main.post(() -> {
+                hasWma = !w.equals(MapGeoJson.EMPTY);
+                hasContours = !c.equals(MapGeoJson.EMPTY);
+                surface.setPublicData(g);
+                surface.setWmaData(w);
+                surface.setContourData(c);
+                updateAttribution();
+            });
+        }, "map-overlays-load").start();
+    }
+
+    /** The download service changed something (progress, a state, a layer done). Main thread, at most twice a second. */
+    private void onDownloadsChanged() {
+        boolean act = DownloadService.active();
+        if (wasActive && !act) {            // a download ended: show what it brought and index the new map
+            reloadPublic();
+            checkIndex();
+        }
+        wasActive = act;
+        boolean idx = DownloadService.isQueued(MapJob.jobId(MapDlStore.HIDDEN_INDEX));
+        if (idx != indexing) { indexing = idx; indexNote = idx ? "Building the search index from the downloaded map..." : ""; if (searchMode) renderResults(); }
+        if (downloadMode && !rebuildPosted) {
+            rebuildPosted = true;
+            main.postDelayed(() -> { rebuildPosted = false; if (downloadMode) rebuildDownload(); }, 400);
+        }
+    }
+
+    private String[] wmaKeys() {
+        java.util.List<String> k = new ArrayList<>();
+        k.add(Fwc.PROP_DS);
+        for (Fwc.Dataset d : Fwc.DATASETS) for (String[] f : d.fields) if (!k.contains(f[0])) k.add(f[0]);
+        return k.toArray(new String[0]);
+    }
+
+    /** A tap on FWC wildlife area data: the attributes the dataset has, its dates, and the note to check FWC's current regulations. */
+    private void showWma(final java.util.Map<String, String> w) {
+        Fwc.Dataset d = Fwc.dataset(w.get(Fwc.PROP_DS));
+        if (d == null) return;
+        String fetched = FwcStore.fetchedDate(ctx, d.id), edited = FwcStore.editedDate(ctx, d.id);
+        String body = Fwc.describe(d, w::get, fetched) + (edited.isEmpty() ? "" : "\nService last edited: " + edited) + "\n\n" + Fwc.ATTRIBUTION + ".";
+        new AlertDialog.Builder(ctx).setTitle("Wildlife management area").setMessage(body).setPositiveButton("Close", null).show();
     }
 
     // ---------------- touches on the map ----------------
@@ -1263,6 +1520,12 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         if (sp != null && sp.get("id") != null) {
             Spot s = spots.find(sp.get("id"));
             if (s != null) { spotMenu(s); return; }
+        }
+        if (wmaOn && hasWma) {
+            String[] keys = wmaKeys();
+            java.util.Map<String, String> w = surface.featureAt(screen, px(22), keys, "wma-entrance");
+            if (w == null) w = surface.featureAt(screen, 1, keys, "wma-fill");
+            if (w != null && w.get(Fwc.PROP_DS) != null) { showWma(w); return; }
         }
         if (publicLand) {
             java.util.Map<String, String> pl = surface.featureAt(screen, 1, new String[]{"Unit_Nm", "Mang_Name", "Pub_Access", "Des_Tp"}, "pub-fill");
@@ -1423,40 +1686,26 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         return c;
     }
 
-    /** Rebuilds the search index when the set of finished downloads changed (from the tiles MapLibre stored; nothing is downloaded again). */
+    /** Queues a search index rebuild (in the download service) when the set of finished map parts changed since the index was built. */
     private void checkIndex() {
-        if (indexing) return;
-        StringBuilder sb = new StringBuilder();
-        for (OfflineAreas.Area a : offline.areas()) for (OfflineAreas.Row r : a.parts) if (r.complete) sb.append(r.region.getId()).append(',');
-        final String sig = sb.toString();
-        if (sig.equals(prefs.getString(P_INDEX, ""))) return;
+        final String sig = MapDlStore.indexSig(offline.areas());
+        if (sig.isEmpty() || sig.equals(prefs.getString(MapDlStore.P_INDEX, ""))) return;
+        if (DownloadService.active() || DownloadService.isQueued(MapJob.jobId(MapDlStore.HIDDEN_INDEX))) return;      // a running download builds the index when it ends
+        MapDlStore.Rec r = MapDlStore.get(ctx, MapDlStore.HIDDEN_INDEX);
+        if (r == null) {
+            r = new MapDlStore.Rec();
+            r.id = MapDlStore.HIDDEN_INDEX;
+            r.name = "Search index";
+            r.hidden = true;
+            r.created = System.currentTimeMillis();
+            r.add(MapDl.Layer.SEARCH);
+        }
+        r.wifiOnly = false;
+        r.reset(MapDl.Layer.SEARCH);
         indexing = true;
-        indexError = false;
         indexNote = "Building the search index from the downloaded map...";
         if (searchMode) renderResults();
-        new Thread(() -> {
-            final String err = searchDb.rebuild((done, total) -> main.post(() -> {
-                indexNote = "Building the search index: " + done + " of " + total + " map tiles";
-                if (searchMode) renderResults();
-            }));
-            main.post(() -> {
-                indexing = false;
-                if (err == null) {
-                    prefs.edit().putString(P_INDEX, sig).apply();
-                } else {
-                    indexError = true;
-                    indexNote = err + " (open the area's menu and pick Rebuild search index to try again)";
-                    if (err.toLowerCase(Locale.US).contains("lock") && started) {
-                        indexError = false;
-                        main.postDelayed(this::checkIndex, 8000);     // MapLibre is still writing: try again shortly
-                    } else {
-                        prefs.edit().putString(P_INDEX, sig).apply();
-                    }
-                }
-                if (searchMode) { renderResults(); runSearch(); }
-                else if (started) checkIndex();
-            });
-        }, "map-index").start();
+        MapJob.enqueue(ctx, r);
     }
 
     // ---------------- saved spots ----------------

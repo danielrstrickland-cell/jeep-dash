@@ -48,6 +48,9 @@ public final class DownloadPolicy {
     /** What the notification says when Android's daily limit for background downloads ended the service. */
     public static final String TIMEOUT_NOTE = "Manual download paused (Android's 6-hour daily limit). Tap to continue.";
 
+    /** The same for any other job (the map): its title and what to do. */
+    public static String timeoutNote(String title) { return title + " download paused (Android's 6-hour daily limit). Tap to continue."; }
+
     /** The charm box prompt for the battery setting. */
     public static final String BATTERY_TIP = "For downloads with the screen off, allow Jeep Dash to run in the background.";
 }

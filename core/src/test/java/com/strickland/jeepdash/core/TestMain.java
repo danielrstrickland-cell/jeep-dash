@@ -113,6 +113,7 @@ public final class TestMain {
             MapTest.class,
             MapR2Test.class,
             NavTest.class,
+            MapDlTest.class,
     };
 
     public static void main(String[] args) {

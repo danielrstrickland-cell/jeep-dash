@@ -2,6 +2,7 @@ package com.strickland.jeepdash;
 
 import android.content.Context;
 
+import com.strickland.jeepdash.core.MapDl;
 import com.strickland.jeepdash.core.MapLimits;
 import com.strickland.jeepdash.core.RouteSegments;
 
@@ -127,11 +128,8 @@ final class RouteData {
         void on(String name, long done, long total);
     }
 
-    private static volatile boolean cancel;
-    private static volatile boolean running;
-
-    static boolean downloading() { return running; }
-    static void cancel() { cancel = true; }
+    /** What download() returns when it was told to stop. */
+    static final String STOPPED = "stopped";
 
     private static OkHttpClient client(Context c) {
         final String ua = MapLimits.userAgent(MapKit.versionName(c));
@@ -140,47 +138,43 @@ final class RouteData {
     }
 
     /**
-     * Fetches the named segment files one after the other, then the server's tag table. Returns null when all are on the tablet, or a
-     * sentence saying what stopped it (what was fetched so far is kept, and the next try carries on from there). Background thread.
+     * Fetches the named segment files one after the other, then the server's tag table. Returns null when all are on the tablet,
+     * {@link #STOPPED} when stop turned true, or the reason in plain words ("no Wi-Fi", "server said 404 ...": what was fetched so far is
+     * kept, and the next try carries on from there). Runs in the download service's thread.
      */
-    static String download(Context c, List<String> names, boolean wifiOnly, Progress progress) {
-        if (running) return "Routing data is already downloading.";
-        running = true;
-        cancel = false;
-        try {
-            OkHttpClient http = client(c);
-            for (String name : names) {
-                if (has(c, name)) continue;
-                String err = fetch(c, http, RouteSegments.url(name), segment(c, name), name + RouteSegments.SUFFIX, wifiOnly, progress, true);
-                if (err != null) return err;
-            }
-            // the tag table that goes with what the server has now; without it the app's own copy is used
-            String err = fetch(c, http, RouteSegments.LOOKUPS_URL, new File(profileDir(c), SERVER_TABLE), "tag table", wifiOnly, progress, false);
-            if (err != null) Diag.warn("MAP", "routing tag table not fetched (" + err + "): the app's own copy is used");
-            Diag.info("MAP", "routing data on the tablet: " + files(c).size() + " file(s), " + OfflineAreas.sizeText(bytes(c)));
-            return null;
-        } finally {
-            running = false;
+    static String download(Context c, List<String> names, boolean wifiOnly, java.util.function.BooleanSupplier stop, Progress progress) {
+        OkHttpClient http = client(c);
+        for (String name : names) {
+            if (has(c, name)) continue;
+            String err = fetch(c, http, RouteSegments.url(name), segment(c, name), name + RouteSegments.SUFFIX, wifiOnly, stop, progress, true);
+            if (err != null) return err;
         }
+        // the tag table that goes with what the server has now; without it the app's own copy is used
+        String err = fetch(c, http, RouteSegments.LOOKUPS_URL, new File(profileDir(c), SERVER_TABLE), "tag table", wifiOnly, stop, progress, false);
+        if (STOPPED.equals(err)) return err;
+        if (err != null) Diag.warn("MAP", "routing tag table not fetched (" + err + "): the app's own copy is used");
+        Diag.info("MAP", "routing data on the tablet: " + files(c).size() + " file(s), " + OfflineAreas.sizeText(bytes(c)));
+        return null;
     }
 
-    private static String fetch(Context c, OkHttpClient http, String url, File dest, String label, boolean wifiOnly, Progress progress, boolean segment) {
+    private static String fetch(Context c, OkHttpClient http, String url, File dest, String label, boolean wifiOnly,
+                                java.util.function.BooleanSupplier stop, Progress progress, boolean segment) {
         File part = new File(dest.getParentFile(), dest.getName() + ".part");
         for (int attempt = 0; attempt < 4; attempt++) {
-            if (cancel) return "Routing data download stopped. Tap Routing data to carry on.";
-            if (!MapKit.online(c)) return "No network: routing data needs a connection once.";
-            if (wifiOnly && !MapKit.onWifi(c)) return "Wi-Fi only is on and this is not Wi-Fi: routing data is waiting.";
-            if (segment && MapKit.freeBytes(c) < MapLimits.MIN_FREE_BYTES) return "Less than 1 GB free on this tablet: routing data was not fetched.";
+            if (stop.getAsBoolean()) return STOPPED;
+            if (!MapKit.online(c)) return MapDl.NO_NETWORK;
+            if (wifiOnly && !MapKit.onWifi(c)) return MapDl.NO_WIFI;
+            if (segment && MapKit.freeBytes(c) < MapLimits.MIN_FREE_BYTES) return MapDl.STORAGE_LOW;
             long have = segment && part.isFile() ? part.length() : 0;
             Request.Builder rq = new Request.Builder().url(url);
             if (have > 0) rq.header("Range", "bytes=" + have + "-");
             try (Response r = http.newCall(rq.build()).execute()) {
-                if (r.code() == 404) return segment ? "The routing server has no file " + label + " (open sea, or a name it does not know)." : "not on the server";
+                if (r.code() == 404) return segment ? MapDl.http(404) + ": the routing server has no file " + label + " (open sea, or a name it does not know)" : MapDl.http(404);
                 if (r.code() == 416) { //noinspection ResultOfMethodCallIgnored
                     part.delete();
                     continue;
                 }
-                if (!r.isSuccessful() || r.body() == null) throw new IOException("the server answered " + r.code());
+                if (!r.isSuccessful() || r.body() == null) throw new IOException(MapDl.http(r.code()));
                 boolean append = have > 0 && r.code() == 206;
                 long len = r.body().contentLength(), total = len > 0 ? len + (append ? have : 0) : 0, done = append ? have : 0;
                 long lastSaid = 0;
@@ -188,7 +182,7 @@ final class RouteData {
                     byte[] buf = new byte[65536];
                     int n;
                     while ((n = in.read(buf)) > 0) {
-                        if (cancel) return "Routing data download stopped. Tap Routing data to carry on.";
+                        if (stop.getAsBoolean()) return STOPPED;
                         out.write(buf, 0, n);
                         done += n;
                         long now = android.os.SystemClock.elapsedRealtime();
@@ -198,7 +192,7 @@ final class RouteData {
                 if (total > 0 && done < total) throw new IOException("the connection dropped at " + OfflineAreas.sizeText(done));
                 if (segment && segmentVersion(part) < 0) { //noinspection ResultOfMethodCallIgnored
                     part.delete();
-                    return "What the routing server sent for " + label + " is not a routing file.";
+                    return "what the routing server sent for " + label + " is not a routing file";
                 }
                 if (!segment) {
                     byte[] b = read(part);
@@ -209,16 +203,16 @@ final class RouteData {
                 }
                 //noinspection ResultOfMethodCallIgnored
                 dest.delete();
-                if (!part.renameTo(dest)) return "Could not save " + label + " on the tablet.";
+                if (!part.renameTo(dest)) return "could not save " + label + " on the tablet";
                 if (progress != null) progress.on(label, done, done);
                 return null;
             } catch (IOException | RuntimeException e) {
                 Diag.warn("MAP", "routing data " + label + " attempt " + (attempt + 1) + ": " + e);
-                if (attempt == 3) return "Routing data " + label + ": " + (e.getMessage() == null ? "the download failed" : e.getMessage()) + ". Tap Routing data to carry on from where it stopped.";
-                try { Thread.sleep(1500L * (attempt + 1)); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); return "Routing data download stopped."; }
+                if (attempt == 3) return MapNet.reason(e) + " (" + label + "; it carries on from where it stopped)";
+                try { Thread.sleep(1500L * (attempt + 1)); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); return STOPPED; }
             }
         }
-        return "Routing data " + label + ": the download failed.";
+        return "the download of " + label + " failed";
     }
 
     /** Removes every segment file (the area list's "Delete routing data"). */

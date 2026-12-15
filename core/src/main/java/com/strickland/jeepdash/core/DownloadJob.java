@@ -29,6 +29,9 @@ public interface DownloadJob {
     /** Writes the place down (called on pause, stop, Android's time limit and after the last step). Must be quick. */
     void save();
 
+    /** The notification's line for a step; null (the default) uses the usual "Title: 1 of 9 · detail" text. */
+    default String statusLine(Step st) { return null; }
+
     /** What the service gives a job: the stop flag. */
     interface Control {
         boolean cancelled();

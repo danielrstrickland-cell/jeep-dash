@@ -87,6 +87,22 @@ final class MapKit {
         return "file://" + f.getAbsolutePath();
     }
 
+    /** The map download style without terrain (terrain has its own download), as a file:// address. */
+    static String vecDownloadStyleUrl(Context c) throws IOException { return styleFile(c, "download-style-vec.json", MapStyle.buildVectorDownload()); }
+
+    /** The terrain download style (elevation tiles only), as a file:// address. */
+    static String demDownloadStyleUrl(Context c) throws IOException { return styleFile(c, "download-style-dem.json", MapStyle.buildTerrainDownload()); }
+
+    private static String styleFile(Context c, String name, String json) throws IOException {
+        File dir = new File(c.getFilesDir(), "map");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no folder " + dir);
+        File f = new File(dir, name);
+        try (FileOutputStream o = new FileOutputStream(f)) {
+            o.write(json.getBytes(StandardCharsets.UTF_8));
+        }
+        return "file://" + f.getAbsolutePath();
+    }
+
     /** The satellite download style (imagery only), as a file:// address. */
     static String satDownloadStyleUrl(Context c) throws IOException {
         File dir = new File(c.getFilesDir(), "map");
