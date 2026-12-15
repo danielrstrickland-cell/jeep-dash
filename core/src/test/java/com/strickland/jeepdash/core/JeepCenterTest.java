@@ -222,7 +222,7 @@ public class JeepCenterTest {
     }
 
     public static void tabsPerVehicle() {
-        T.eq(java.util.Arrays.asList(CenterTabs.Tab.LIVE, CenterTabs.Tab.SYSTEM, CenterTabs.Tab.MAP), CenterTabs.forVehicle(Vehicle.JEEP), "Jeep Center: Live, System, Map (until the map has a screen)");
+        T.eq(java.util.Arrays.asList(CenterTabs.Tab.LIVE, CenterTabs.Tab.SYSTEM), CenterTabs.forVehicle(Vehicle.JEEP), "Jeep Center: Live, System (the Map is its own screen)");
         T.eq(java.util.Arrays.asList(CenterTabs.Tab.LIVE, CenterTabs.Tab.SYSTEM), CenterTabs.forVehicle(Vehicle.SILVERADO), "Silverado Center: Live, System");
         T.eq(java.util.Arrays.asList(CenterTabs.Tab.LIVE, CenterTabs.Tab.SYSTEM), CenterTabs.forVehicle(Vehicle.PORSCHE), "Cayenne Center: Live, System");
     }

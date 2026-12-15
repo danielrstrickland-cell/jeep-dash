@@ -95,8 +95,6 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
     private LinearLayout tabBar, body, actions;
     private TextView liveChip, rawBtn, freezeBtn, recBtn;
     private ScrollView scroll;
-    private FrameLayout mapHolder;            // the Map tab: a full-screen map instead of the scrolling body
-    private MapPanel map;
 
     private boolean raw, frozen, extraMarkPending;
     private final CenterHistory history = new CenterHistory();
@@ -125,6 +123,11 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        if (CenterTabs.Tab.MAP.name().equals(getIntent().getStringExtra(HomeNav.EXTRA_TAB))) {      // the Map has its own screen now: old links land there
+            startActivity(new Intent(this, MapActivity.class).putExtra(HomeNav.FROM_HOME, getIntent().getBooleanExtra(HomeNav.FROM_HOME, false)));
+            finish();
+            return;
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(Color.BLACK);
         getWindow().setNavigationBarColor(Color.BLACK);
@@ -145,26 +148,12 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         leavingForChild = false;
         bound = bindService(new Intent(this, LinkService.class), this, Context.BIND_AUTO_CREATE);
         main.post(this::tick);
-        if (map != null) map.start();
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (map != null) map.onActivityResult(requestCode, resultCode, data);
-    }
-
-    @Override
-    protected void onDestroy() {
-        if (map != null) { map.destroy(); map = null; }
-        super.onDestroy();
     }
 
     @Override
     protected void onStop() {
         main.removeCallbacksAndMessages(null);
         stopRec();
-        if (map != null) map.stop();
         if (service != null && !leavingForChild) service.setActiveParams(new LinkedHashSet<>(Arrays.asList("rpm", "batt_v", "coolant")));
         service = null;
         if (bound) {
@@ -260,9 +249,6 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         body.setPadding(0, px(8), 0, px(8));
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        mapHolder = new FrameLayout(this);
-        mapHolder.setVisibility(View.GONE);
-        root.addView(mapHolder, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         return root;
     }
 
@@ -279,16 +265,11 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         systemText = null;
         systemHolder = null;
         logsHolder = null;
-        if (map != null && t != CenterTabs.Tab.MAP) { map.destroy(); mapHolder.removeAllViews(); map = null; }     // the map's GL surface is freed off its tab
-        scroll.setVisibility(t == CenterTabs.Tab.MAP ? View.GONE : View.VISIBLE);
-        mapHolder.setVisibility(t == CenterTabs.Tab.MAP ? View.VISIBLE : View.GONE);
         try {
             buildTab(t);
         } catch (RuntimeException e) {                       // a broken tab must never close Jeep Center
             Diag.error("CENTER", "tab " + t.title + " failed: " + e);
             android.util.Log.e("JeepCenter", "tab " + t.title + " failed", e);
-            if (map != null) { try { map.destroy(); } catch (RuntimeException ignored) { } map = null; }
-            mapHolder.removeAllViews();
             if (t != CenterTabs.Tab.LIVE) {
                 Toast.makeText(this, t.title + " hit an error and was closed. It's in the crash log.", Toast.LENGTH_LONG).show();
                 select(CenterTabs.Tab.LIVE);
@@ -309,19 +290,8 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
             case LOGS: buildLogs(); break;
             case MAINTENANCE: openMaintenance(0); break;
             case MANUAL: openMaintenance(3); break;
-            case MAP: openMap(); break;
             default: break;
         }
-    }
-
-    private void openMap() {
-        if (map != null) return;
-        map = new MapPanel(new MapPanel.Host() {
-            @Override public LinkService service() { return service; }
-            @Override public Activity activity() { return JeepCenterActivity.this; }
-        });
-        mapHolder.addView(map, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        map.start();
     }
 
     private void openMaintenance(int tabIndex) {

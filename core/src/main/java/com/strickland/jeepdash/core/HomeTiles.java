@@ -51,7 +51,7 @@ public final class HomeTiles {
     /**
      * The tiles this car has, in the default order. Codes and Logs are every car's; Lab, Maintenance and Manual are the Jeep's;
      * the Sound hub is not the Silverado's; Engine tools are the Jeep's; Reports are the Jeep's and the Cayenne's.
-     * The Map tile is there when the car has the Jeep Center's Map tab (the Jeep, which still has it as a Center tab), or when a separate map screen is passed in ({@code mapAvailable}).
+     * The Map tile (its own screen, MapActivity) is the Jeep's, or any car's when {@code mapAvailable} is passed in.
      */
     public static List<Tile> forVehicle(Vehicle v, boolean mapAvailable) {
         List<Tile> out = new ArrayList<>();
@@ -147,11 +147,10 @@ public final class HomeTiles {
         return formatOrder(v);
     }
 
-    /** The Jeep Center tab a tile opens (null when the tile opens its own screen; only Center and Map are Center tabs now). */
+    /** The Jeep Center tab a tile opens (null when the tile opens its own screen; only Center is a Center tab now). */
     public static CenterTabs.Tab centerTab(String id) {
         switch (id) {
             case CENTER: return CenterTabs.Tab.LIVE;
-            case MAP: return CenterTabs.Tab.MAP;
             default: return null;
         }
     }

@@ -60,7 +60,7 @@ final class OfflineAll {
             out.add(OfflineStatus.diagrams(Math.max(0, have), total));
         }
         out.add(OfflineStatus.milkdrop(MilkDrop.packInstalled(c)));
-        boolean mapHere = com.strickland.jeepdash.core.CenterTabs.forVehicle(Catalog.vehicle()).contains(com.strickland.jeepdash.core.CenterTabs.Tab.MAP);
+        boolean mapHere = Catalog.vehicle() == Vehicle.JEEP;
         out.add(OfflineStatus.map(mapHere, m != null && m.available(), m != null && m.downloaded(c)));
         return out;
     }

@@ -57,6 +57,7 @@ final class HomeNav {
         if (a instanceof SoundActivity) return HomeTiles.SOUND;
         if (a instanceof SettingsActivity) return HomeTiles.SETTINGS;
         if (a instanceof JeepCenterActivity) return HomeTiles.CENTER;
+        if (a instanceof MapActivity) return HomeTiles.MAP;
         if (a instanceof EngineTestsActivity) return HomeTiles.TESTS;
         if (a instanceof DriveReportActivity) return HomeTiles.REPORTS;
         if (a instanceof CodesActivity) return HomeTiles.CODES;
@@ -93,6 +94,7 @@ final class HomeNav {
             case HomeTiles.MAINT: i = new Intent(a, MaintenanceActivity.class).putExtra("tab", 0); break;
             case HomeTiles.MANUAL: i = new Intent(a, MaintenanceActivity.class).putExtra("tab", 3); break;
             case HomeTiles.SETTINGS: i = new Intent(a, SettingsActivity.class); break;
+            case HomeTiles.MAP: i = new Intent(a, MapActivity.class); break;
             default: {
                 CenterTabs.Tab t = HomeTiles.centerTab(id);
                 if (t == null) return;

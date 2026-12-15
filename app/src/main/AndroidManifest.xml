@@ -60,6 +60,11 @@
             android:launchMode="singleTask"
             android:screenOrientation="sensorLandscape" />
         <activity
+            android:name=".MapActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:screenOrientation="sensorLandscape" />
+        <activity
             android:name=".JeepCenterActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false"
