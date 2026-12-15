@@ -30,6 +30,9 @@ public final class PollRunner implements Poller {
     /** A socket reading outside this is a misread, not a battery. */
     static final double MIN_SOCKET_V = 6, MAX_SOCKET_V = 20;
 
+    /** One extra Jeep-line read (a misfire cylinder, the switch byte) goes out this often, one frame at a time. */
+    static final long EXTRA_EVERY_MS = 1000;
+
     private final DongleSession session;
     private final PollScheduler sched;
     private final LiveValues values;
@@ -47,6 +50,9 @@ public final class PollRunner implements Poller {
     private int fastSuspect, fastReads, fastMisses, goodStreak;
     private boolean wantSocket;                     // the Socket volts gauge is on the list
     private long nextSocketMs;
+    private java.util.List<String> extraFrames = java.util.Collections.emptyList();   // misfire and switch reads wanted, in turn
+    private int extraIdx;
+    private long nextExtraMs;
 
     public PollRunner(DongleSession session, PollScheduler sched, LiveValues values, LongSupplier clock) {
         this.session = session;
@@ -140,8 +146,30 @@ public final class PollRunner implements Poller {
         boolean wasWanting = wantSocket;
         wantSocket = paramIds.contains(Catalog.SOCKET_V);
         if (wantSocket && !wasWanting) nextSocketMs = Long.MIN_VALUE;
+        extraFrames = extraFor(paramIds);
+        extraIdx = 0;
         sched.setActive(paramIds);
         applyStaleTimes();
+    }
+
+    /**
+     * The extra reads the gauges on screen need, in the order they go out: the misfire count and the eight cylinders
+     * when a misfire gauge is on, the switch byte when the Switches gauge is on (after every second misfire frame,
+     * since it changes faster). Nothing is read for a gauge that is not on screen.
+     */
+    static java.util.List<String> extraFor(Collection<String> ids) {
+        boolean misfire = false, switches = ids.contains(Switches.PANEL) || ids.contains(Switches.RAW);
+        for (String id : ids) if (Misfire.owns(id)) misfire = true;
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (misfire) {
+            int n = 0;
+            for (String f : Misfire.frames()) {
+                out.add(f);
+                if (switches && ++n % 2 == 0) out.add(Switches.FRAME);
+            }
+        }
+        if (switches && !misfire) out.add(Switches.FRAME);
+        return out;
     }
 
     /** Values on the visited line keep their last reading from one visit to the next. */
@@ -154,6 +182,13 @@ public final class PollRunner implements Poller {
             values.setStaleMs(e.getKey(), Math.max(LiveValues.STALE_MS, 2 * e.getValue() * per));
         for (String id : sched.slowIds()) values.setStaleMs(id, sched.otherEveryMs() + SLOW_EXTRA_MS);
         if (wantSocket) values.setStaleMs(Catalog.SOCKET_V, 3 * SOCKET_EVERY_MS);
+        if (!extraFrames.isEmpty()) {
+            long sweep = (extraFrames.size() + 1) * EXTRA_EVERY_MS;
+            for (String id : Misfire.IDS) values.setStaleMs(id, Math.max(Misfire.STALE_MS, 3 * sweep));
+            values.setStaleMs(Misfire.CYLS, Math.max(Misfire.STALE_MS, 3 * sweep));
+            values.setStaleMs(Misfire.RAW, Math.max(Misfire.STALE_MS, 3 * sweep));
+            values.setStaleMs(Switches.RAW, Math.max(Switches.STALE_MS, 3 * sweep));
+        }
     }
 
     /**
@@ -191,6 +226,12 @@ public final class PollRunner implements Poller {
             nextSocketMs = clock.getAsLong() + SOCKET_EVERY_MS;
             readSocketVolts();
             return PollScheduler.Kind.READ_SOCKET;
+        }
+        if (!extraFrames.isEmpty() && onLine == Source.SCI && sched.primary() == Source.SCI && answering
+                && clock.getAsLong() >= nextExtraMs) {
+            nextExtraMs = clock.getAsLong() + EXTRA_EVERY_MS;
+            readExtra();
+            return PollScheduler.Kind.READ_EXTRA;
         }
         PollScheduler.Step s = sched.next(clock.getAsLong());
         switch (s.kind) {
@@ -254,6 +295,20 @@ public final class PollRunner implements Poller {
         Double volts = TruckTest.volts(reply);
         if (volts == null || volts < MIN_SOCKET_V || volts > MAX_SOCKET_V) return;
         values.put(Catalog.SOCKET_V, volts, clock.getAsLong());
+    }
+
+    /**
+     * One of the extra read-only Jeep-line requests ({@link Protocols#EXTRA_READS}) at the slow speed, like the code
+     * reads. The reply is decoded by {@link Misfire} or {@link Switches}; the raw bytes are in the trace. An
+     * unanswered or odd reply is not a miss of the engine computer (these are slow, optional reads) and changes nothing.
+     */
+    private void readExtra() throws IOException {
+        String frame = extraFrames.get(extraIdx++ % extraFrames.size());
+        setup(Protocols.SCI_SLOW);
+        byte[] reply = exchange(Hex.bytes(frame), true, readMs).data;
+        long now = clock.getAsLong();
+        boolean ok = frame.equals(Switches.FRAME) ? Switches.apply(reply, values, now) : Misfire.apply(frame, reply, values, now);
+        if (!ok && reply != null) note("-- extra read: unexpected reply to " + frame);
     }
 
     /**

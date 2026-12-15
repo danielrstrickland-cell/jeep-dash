@@ -449,6 +449,11 @@ public final class HoloTheme implements Theme {
     }
 
     private void content(Canvas c, GaugeSpec g, Param pr, Double value, Double shown, Double partner, boolean flash, boolean editing) {
+        if (PanelPainter.is(pr)) {                     // misfire strip, switch lamps, drive trends, text gauges
+            frame(c, g, flash ? RED : CYAN, editing);
+            PanelPainter.body(c, g.x, g.y, g.x + g.w, g.y + g.h, pr, PANEL, editing);
+            return;
+        }
         switch (g.type) {
             case ARC_LEFT: case ARC_RIGHT: arc(c, g, pr, value, shown, flash); break;
             case HEX: hex(c, g, pr, value, shown, flash); break;
@@ -795,5 +800,13 @@ public final class HoloTheme implements Theme {
         d.face = raj;
         d.titleFace = rajB;
         return d;
+    }
+
+    /** The hologram's panels: cyan light on the hologram frame, stacked light segments, square lamps, glow. */
+    private static final PanelPainter.Look PANEL = new PanelPainter.Look();
+    static {
+        PANEL.ink = CYAN; PANEL.dim = 0xff6fb6cc; PANEL.good = 0xff46ffb0; PANEL.warn = AMBER; PANEL.bad = RED; PANEL.off = 0xff0f2a38;
+        PANEL.face = Art.COND; PANEL.title = Art.COND; PANEL.glow = true; PANEL.segmented = true; PANEL.roundLamps = false;
+        PANEL.corner = 0; PANEL.letterSpacing = 0.14f;
     }
 }

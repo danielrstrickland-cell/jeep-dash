@@ -189,6 +189,11 @@ public final class WatchTheme implements Theme {
 
     @Override
     public void drawGauge(Canvas c, GaugeSpec g, Param p, Double value, Double shown, boolean flashOn, boolean editing) {
+        if (PanelPainter.is(p)) {                      // misfire strip, switch lamps, drive trends, text gauges
+            plate(c, g, flashOn);
+            PanelPainter.body(c, g.x, g.y, g.x + g.w, g.y + g.h, p, PANEL, editing);
+            return;
+        }
         Double partner = partnerValue;
         partnerValue = null;
         if (g.type == GaugeType.DIGITAL) window(c, g, p, value, partner, flashOn);
@@ -1074,4 +1079,25 @@ public final class WatchTheme implements Theme {
 
     @Override
     public MusicPainter.Dress musicDress() { return chromeLook.musicDress(); }
+
+    /** The watch look's panels: a dark enamel plate in a steel rim, ivory condensed figures, thin hairline sparkline. */
+    private static final PanelPainter.Look PANEL = new PanelPainter.Look();
+    static {
+        PANEL.ink = WHITE; PANEL.dim = GREY; PANEL.good = 0xff7fc79a; PANEL.warn = 0xffe0b25a; PANEL.bad = RED; PANEL.off = 0xff2a2c30;
+        PANEL.face = Art.COND; PANEL.title = Art.COND; PANEL.letterSpacing = 0.1f; PANEL.corner = 3; PANEL.filled = false;
+    }
+
+    private void plate(Canvas c, GaugeSpec g, boolean flash) {
+        float round = Math.min(16, Math.min(g.w, g.h) * 0.12f);
+        pt.reset();
+        pt.setAntiAlias(true);
+        pt.setColor(0xf007080a);
+        c.drawRoundRect(g.x, g.y, g.x + g.w, g.y + g.h, round, round, pt);
+        pt.setStyle(Paint.Style.STROKE);
+        pt.setStrokeWidth(2.2f);
+        pt.setShader(new LinearGradient(g.x, g.y, g.x + g.w, g.y + g.h, STEEL, null, Shader.TileMode.CLAMP));
+        if (flash) { pt.setShader(null); pt.setColor(RED); }
+        c.drawRoundRect(g.x + 1, g.y + 1, g.x + g.w - 1, g.y + g.h - 1, round, round, pt);
+        pt.reset();
+    }
 }

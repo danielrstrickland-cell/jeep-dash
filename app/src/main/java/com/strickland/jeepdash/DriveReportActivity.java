@@ -17,7 +17,10 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.DriveReport;
+import com.strickland.jeepdash.core.JeepDriveReport;
+import com.strickland.jeepdash.core.Vehicle;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -36,6 +39,8 @@ public class DriveReportActivity extends Activity {
             TAB_ON = Color.rgb(50, 90, 160);
 
     private List<DriveReport> drives;
+    private List<JeepDriveReport> jdrives;
+    private boolean jeep;
     private LinearLayout body;
     private boolean trends;
     private TextView tabLast, tabTrends;
@@ -46,7 +51,9 @@ public class DriveReportActivity extends Activity {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         dp = getResources().getDisplayMetrics().density;
+        jeep = Catalog.vehicle() == Vehicle.JEEP;
         drives = DriveReport.parseAll(getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).getString(LinkService.DRIVE_REPORTS_PREF, ""));
+        jdrives = JeepDriveReport.parseAll(getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).getString(LinkService.JEEP_DRIVE_REPORTS_PREF, ""));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -59,7 +66,7 @@ public class DriveReportActivity extends Activity {
         TextView back = pill("Back", false);
         back.setOnClickListener(v -> finish());
         bar.addView(back);
-        TextView title = text("Cayenne drive report", 20, TEXT, true);
+        TextView title = text(jeep ? "Jeep drive report" : "Cayenne drive report", 20, TEXT, true);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setPadding(px(14), 0, px(8), 0);
@@ -120,6 +127,14 @@ public class DriveReportActivity extends Activity {
         paint(tabLast, !trends);
         paint(tabTrends, trends);
         body.removeAllViews();
+        if (jeep) {
+            if (jdrives.isEmpty()) {
+                TextView t = text("No drives yet. A drive is saved when the key goes off after at least 3 minutes or a mile with the engine running.", 17, MUTED, false);
+                t.setPadding(0, px(20), 0, 0);
+                body.addView(t);
+            } else if (trends) showJeepTrends(); else showJeepLast(jdrives.get(0));
+            return;
+        }
         if (drives.isEmpty()) {
             TextView t = text("No drives yet. A drive is saved when the key goes off after at least 3 minutes or a mile with the engine running.", 17, MUTED, false);
             t.setPadding(0, px(20), 0, 0);
@@ -159,6 +174,73 @@ public class DriveReportActivity extends Activity {
                 {"Bank gap", num(d.bankGap, "%.1f", " %"), Double.isNaN(d.bankGap) ? "n" : Math.abs(d.bankGap) >= DriveReport.BANK_NOTICE ? "w" : "g"},
                 {"Cam gap", num(d.camGap, "%.1f", " deg"), Double.isNaN(d.camGap) ? "n" : d.camGap > 6 ? "w" : "g"},
                 {"Idle seen", Double.isNaN(d.bankGap) ? "no warm idle" : "yes", "n"}});
+    }
+
+    private void showJeepLast(JeepDriveReport d) {
+        TextView head = text(when(d.startMs) + ", " + d.head(), 15, MUTED, false);
+        head.setPadding(0, 0, 0, px(8));
+        body.addView(head);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(wide() ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        body.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        card(row, d.startCoolantF < JeepDriveReport.WARM_F ? "WARM-UP (started " + Math.round(d.startCoolantF) + " F)" : "WARM-UP (warm start)", new String[][]{
+                {"Coolant to 180 F", Double.isNaN(d.warmMin) ? (d.startCoolantF >= JeepDriveReport.WARM_F ? "started warm" : "not reached") : min(d.warmMin), "n"}});
+        card(row, "WARM IDLE", new String[][]{
+                {"Manifold pressure", num(d.idleMap, "%.0f", " kPa"), "n"},
+                {"Long-term fuel trim", num(d.idleLtft, "%+.1f", " %"), Double.isNaN(d.idleLtft) ? "n" : Math.abs(d.idleLtft) > 15 ? "w" : "g"},
+                {"Idle speed steadiness", num(d.idleRpmSd, "%.0f", " rpm SD"), "n"}});
+        card(row, "RUNNING", new String[][]{
+                {"Lowest volts", num(d.minVolts, "%.1f", " V"), Double.isNaN(d.minVolts) ? "n" : d.minVolts < 13 ? "w" : "g"},
+                {"Stalls", String.valueOf(d.stalls), d.stalls == 0 ? "g" : "w"}});
+    }
+
+    private void showJeepTrends() {
+        TextView h = text("Idle fuel trim at warm idle, last " + jdrives.size() + " drives (oldest on the left)", 15, MUTED, false);
+        h.setPadding(0, 0, 0, px(6));
+        body.addView(h);
+        body.addView(new Spark(this, JeepDriveReport.series(jdrives, r -> r.idleLtft), "%+.1f %%"), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(wide() ? 130 : 110)));
+        TextView m = text("Warm idle manifold pressure over the same drives", 15, MUTED, false);
+        m.setPadding(0, px(12), 0, px(6));
+        body.addView(m);
+        body.addView(new Spark(this, JeepDriveReport.series(jdrives, r -> r.idleMap), "%.0f kPa"), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(wide() ? 130 : 110)));
+        TextView n = text("Figures only: the dash does not say what a change means.", 15, MUTED, false);
+        n.setPadding(0, px(12), 0, 0);
+        body.addView(n);
+    }
+
+    /** One figure per drive as a line, oldest on the left; a drive with no reading is a gap. */
+    private final class Spark extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final double[] v;
+        private final String fmt;
+
+        Spark(Context c, double[] v, String fmt) { super(c); this.v = v; this.fmt = fmt; }
+
+        @Override
+        protected void onDraw(Canvas cv) {
+            double lo = Double.POSITIVE_INFINITY, hi = Double.NEGATIVE_INFINITY;
+            for (double x : v) if (!Double.isNaN(x)) { lo = Math.min(lo, x); hi = Math.max(hi, x); }
+            if (lo > hi) return;
+            if (hi - lo < 1) { lo -= 0.5; hi += 0.5; }
+            float w = getWidth(), h = getHeight(), pad = px(6), left = px(70);
+            float step = v.length <= 1 ? 0 : (w - left - pad) / (v.length - 1);
+            p.setTextSize(px(12));
+            p.setColor(MUTED);
+            p.setTextAlign(Paint.Align.LEFT);
+            cv.drawText(String.format(Locale.US, fmt, hi), 0, pad + px(10), p);
+            cv.drawText(String.format(Locale.US, fmt, lo), 0, h - pad, p);
+            p.setStrokeWidth(px(2));
+            float px0 = 0, py0 = 0;
+            boolean have = false;
+            for (int i = 0; i < v.length; i++) {
+                if (Double.isNaN(v[i])) { have = false; continue; }
+                float x = left + i * step, y = (float) (h - pad - (v[i] - lo) / (hi - lo) * (h - 2 * pad));
+                p.setColor(GOOD);
+                if (have) cv.drawLine(px0, py0, x, y, p);
+                cv.drawCircle(x, y, px(4), p);
+                px0 = x; py0 = y; have = true;
+            }
+        }
     }
 
     private void card(LinearLayout row, String title, String[][] lines) {

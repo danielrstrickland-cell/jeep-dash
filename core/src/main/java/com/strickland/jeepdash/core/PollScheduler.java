@@ -26,7 +26,9 @@ public final class PollScheduler {
 
     public enum Kind { SWITCH_TO_SCI, SWITCH_TO_GENERIC, READ_SCI, READ_GENERIC, IDLE,
         /** The dongle's own socket-volts read; PollRunner does it between reads, the scheduler never hands it out. */
-        READ_SOCKET }
+        READ_SOCKET,
+        /** One of the Jeep line's extra reads (misfire counts, switch byte); PollRunner does it between reads. */
+        READ_EXTRA }
 
     public static final class Step {
         public final Kind kind;

@@ -59,6 +59,7 @@ public final class TestMain {
             ActuatorTestsTest.class,
             FastRefreshTest.class,
             GearsTest.class,
+            Release2Test.class,
             KwpCodesTest.class,
             UnitsTest.class,
             NightHoursTest.class,

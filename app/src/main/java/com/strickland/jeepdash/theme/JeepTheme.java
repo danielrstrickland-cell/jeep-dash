@@ -92,6 +92,11 @@ public final class JeepTheme implements Theme {
 
     @Override
     public void drawGauge(Canvas c, GaugeSpec g, Param p, Double value, Double shown, boolean flashOn, boolean editing) {
+        if (PanelPainter.is(p)) {                      // misfire strip, switch lamps, drive trends, text gauges
+            strip(c, g.x, g.y, g.x + g.w, g.y + g.h, flashOn);
+            PanelPainter.body(c, g.x, g.y, g.x + g.w, g.y + g.h, p, PANEL, editing);
+            return;
+        }
         if (g.type == GaugeType.DIAL) dialGauge(c, g, p, value, shown, flashOn);
         else if (g.type == GaugeType.DIGITAL) readout(c, g, p, value, flashOn);
         else bar(c, g, p, value, shown, flashOn);
@@ -311,5 +316,12 @@ public final class JeepTheme implements Theme {
         for (Map.Entry<String, RectF> e : buttons.entrySet())
             if (e.getValue().contains(x, y)) return e.getKey().equals("status2") ? "status" : e.getKey();
         return null;
+    }
+
+    /** The classic cluster's panels: green lit figures on the dark strip, glowing round lamps, solid bars. */
+    private static final PanelPainter.Look PANEL = new PanelPainter.Look();
+    static {
+        PANEL.ink = READOUT; PANEL.dim = 0xff7f9a88; PANEL.good = READOUT; PANEL.warn = 0xffffb347; PANEL.bad = RED; PANEL.off = 0xff1f2a22;
+        PANEL.face = Art.MONO; PANEL.title = Art.COND; PANEL.glow = true; PANEL.letterSpacing = 0.12f; PANEL.corner = 3;
     }
 }

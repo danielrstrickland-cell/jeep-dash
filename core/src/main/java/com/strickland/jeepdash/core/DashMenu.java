@@ -143,6 +143,7 @@ public final class DashMenu {
                     : "Scan all values: " + s.scanProgress));
         if (s.linked && s.vehicle == Vehicle.JEEP) diag.add(new Entry(TESTS, "Engine tests (diagnosis only: injector off, purge, pump)"));
         if (s.vehicle == Vehicle.PORSCHE) diag.add(new Entry(DRIVE_REPORT, "Drive report (warm-up, boost, banks, trends)"));
+        if (s.vehicle == Vehicle.JEEP) diag.add(new Entry(DRIVE_REPORT, "Drive report (warm-up, idle MAP and trim, volts, trends)"));
         diag.add(new Entry(LOGS, "Drive logs"));
         if (s.vehicle != Vehicle.SILVERADO) {                     // the Kenwood stereo link is not for the Silverado
             diag.add(new Entry(LISTEN, "Listen mode (Kenwood stereo Bluetooth)"));

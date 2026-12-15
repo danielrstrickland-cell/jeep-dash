@@ -288,6 +288,11 @@ public final class XpTheme implements Theme {
 
     @Override
     public void drawGauge(Canvas c, GaugeSpec g, Param p, Double value, Double shown, boolean flashOn, boolean editing) {
+        if (PanelPainter.is(p)) {                      // misfire strip, switch lamps, drive trends, text gauges
+            float th0 = window(c, g.x, g.y, g.w, g.h, p.name, flashOn);
+            PanelPainter.body(c, g.x + 3, g.y + 3 + th0, g.x + g.w - 3, g.y + g.h - 3, p, panelLook(), editing);
+            return;
+        }
         float th = window(c, g.x, g.y, g.w, g.h, p.name, flashOn);
         float bx = g.x + 3, by = g.y + 3 + th, bw = g.w - 6, bh = g.h - 6 - th;
         if (bw < 20 || bh < 20) return;
@@ -576,5 +581,20 @@ public final class XpTheme implements Theme {
         for (Map.Entry<String, RectF> e : buttons.entrySet())
             if (e.getValue().contains(x, y)) return e.getKey().equals("status2") ? "status" : e.getKey();
         return null;
+    }
+
+    private PanelPainter.Look xpLook;
+    private Palette xpLookFor;
+
+    /** The window look's panels: its own ink and soft grey on the window body, flat solid bars, green and red lamps. */
+    private PanelPainter.Look panelLook() {
+        if (xpLook == null || xpLookFor != pal) {
+            PanelPainter.Look k = new PanelPainter.Look();
+            k.ink = pal.ink; k.dim = pal.soft; k.good = pal.green; k.warn = 0xffd89a00; k.bad = pal.red; k.off = pal.divider;
+            k.face = Art.MONO; k.title = Art.BOLD; k.caps = false; k.letterSpacing = 0; k.corner = 2;
+            xpLook = k;
+            xpLookFor = pal;
+        }
+        return xpLook;
     }
 }

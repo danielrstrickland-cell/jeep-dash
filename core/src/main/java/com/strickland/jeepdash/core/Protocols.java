@@ -67,6 +67,19 @@ public final class Protocols {
     public static final String[] KWP_SETUP_POST = {
             "60 04 00 05 81 10 f1 3e c0 01 f4 01", "60 06 ff", "60 03 00 32 01 f4 00 37 00 05"};
 
+    /**
+     * The Jeep line's extra read-only requests (docs/sci-decode-2.md): {@code 2e} (count of misfiring cylinders),
+     * {@code 2f 01} to {@code 2f 08} (one cylinder's misfire nibble) and {@code 1a 01} (the main input word). Exactly
+     * these ten frames and nothing else of the family: never 24, 28, 29 or 2c (they write or unlock writes), and no
+     * other 2f or 1a parameter. They are sent at the slow speed, like the code reads.
+     */
+    public static final java.util.Set<String> EXTRA_READS;
+    static {
+        java.util.Set<String> s = new java.util.LinkedHashSet<>(Misfire.frames());
+        s.add(Switches.FRAME);
+        EXTRA_READS = java.util.Collections.unmodifiableSet(s);
+    }
+
     private static final java.util.Set<String> FIXED = new java.util.HashSet<>();
     static {
         String[][] groups = {GENERIC_SETUP_PRE, {GENERIC_INIT, GENERIC_FIRST_QUERY}, GENERIC_SETUP_POST,
@@ -89,6 +102,7 @@ public final class Protocols {
     public static boolean allowed(byte[] inner) {
         if (inner == null || inner.length < 2) return false;
         if (FIXED.contains(Hex.str(inner))) return true;
+        if (EXTRA_READS.contains(Hex.str(inner))) return true;
         if (silveradoLineSetup(inner)) return true;
         if ((inner[0] & 0xff) != 0x61 || (inner[1] & 0xff) != 0x04 || inner.length < 7) return false;
         int n = ((inner[2] & 0xff) << 8) | (inner[3] & 0xff);

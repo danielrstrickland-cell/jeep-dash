@@ -94,6 +94,11 @@ public final class GtTheme implements Theme {
 
     @Override
     public void drawGauge(Canvas c, GaugeSpec g, Param p, Double value, Double shown, boolean flashOn, boolean editing) {
+        if (PanelPainter.is(p)) {                      // misfire strip, switch lamps, drive trends, text gauges
+            glass(c, g, flashOn);
+            PanelPainter.body(c, g.x, g.y, g.x + g.w, g.y + g.h, p, PANEL, editing);
+            return;
+        }
         if (g.type == GaugeType.DIAL) dial(c, g, p, value, shown, flashOn);
         else if (g.type == GaugeType.DIGITAL) tile(c, g, p, value, shown, flashOn);
         else bar(c, g, p, value, shown, flashOn);
@@ -359,5 +364,12 @@ public final class GtTheme implements Theme {
         for (Map.Entry<String, RectF> e : buttons.entrySet())
             if (e.getValue().contains(x, y)) return e.getKey().equals("status2") ? "status" : e.getKey();
         return null;
+    }
+
+    /** The GT look's panels: white lettering on dark glass, slim rounded bars, wide-spaced small capitals. */
+    private static final PanelPainter.Look PANEL = new PanelPainter.Look();
+    static {
+        PANEL.ink = WHITE; PANEL.dim = GREY; PANEL.good = 0xff39c46a; PANEL.warn = 0xfff0b429; PANEL.bad = RED; PANEL.off = DIM;
+        PANEL.face = Art.BOLD; PANEL.title = Art.BOLD; PANEL.letterSpacing = 0.14f; PANEL.corner = 4; PANEL.filled = false;
     }
 }

@@ -180,11 +180,29 @@ public class LinkService extends Service {
     private final com.strickland.jeepdash.core.CayenneWatch cayenne = new com.strickland.jeepdash.core.CayenneWatch();
     private com.strickland.jeepdash.core.DriveReport.Recorder driveRec = new com.strickland.jeepdash.core.DriveReport.Recorder();
     static final String DRIVE_REPORTS_PREF = "drive_reports_p";
+    /** The Jeep's last ten drives (see JeepDriveReport), one line each, newest first. */
+    static final String JEEP_DRIVE_REPORTS_PREF = "drive_reports_j";
+    private com.strickland.jeepdash.core.JeepDriveReport.Recorder jeepRec = new com.strickland.jeepdash.core.JeepDriveReport.Recorder();
+    private volatile java.util.List<com.strickland.jeepdash.core.JeepDriveReport> jeepDrives;
+    private final com.strickland.jeepdash.core.KeyOnCheck keyOn = new com.strickland.jeepdash.core.KeyOnCheck();
+    private boolean engineRunning;
 
     /** Ends the drive being recorded (key off, or a new drive starting) and keeps its summary when it was worth keeping. */
     private void saveDriveReport() {
         com.strickland.jeepdash.core.DriveReport.Recorder rec = driveRec;
         driveRec = new com.strickland.jeepdash.core.DriveReport.Recorder();
+        com.strickland.jeepdash.core.JeepDriveReport.Recorder jrec = jeepRec;
+        jeepRec = new com.strickland.jeepdash.core.JeepDriveReport.Recorder();
+        if (jeep()) {
+            com.strickland.jeepdash.core.JeepDriveReport j = jrec.finish();
+            if (j != null) {
+                android.content.SharedPreferences jp = getSharedPreferences(DashApp.PREFS, MODE_PRIVATE);
+                String text = com.strickland.jeepdash.core.JeepDriveReport.add(jp.getString(JEEP_DRIVE_REPORTS_PREF, ""), j);
+                jp.edit().putString(JEEP_DRIVE_REPORTS_PREF, text).apply();
+                jeepDrives = com.strickland.jeepdash.core.JeepDriveReport.parseAll(text);
+            }
+            return;
+        }
         if (!Catalog.porsche()) return;
         com.strickland.jeepdash.core.DriveReport r = rec.finish();
         if (r == null) return;
@@ -264,6 +282,9 @@ public class LinkService extends Service {
         if (jeep() && !ids.isEmpty()) {                          // overheat guard and charging check watch behind every screen
             ids = com.strickland.jeepdash.core.OverheatGuard.withInputs(ids);
             ids = com.strickland.jeepdash.core.ChargingCheck.withInputs(ids);
+            ids = com.strickland.jeepdash.core.JeepPanels.driveInputs(ids);            // the drive report records every drive
+            ids = com.strickland.jeepdash.core.JeepPanels.inputs(ids);                 // converter and charging gauges
+            ids = com.strickland.jeepdash.core.KeyOnCheck.withInputs(ids, engineRunning);   // the key-on check, engine off only
         }
         // the learning alerts: engine speed, then road speed and coolant near idle, the idle values at warm idle
         if (normal != null) ids = NormalReadings.withInputs(ids, Catalog.vehicle(), learnNearIdle, learnStoppedWarm);
@@ -307,12 +328,30 @@ public class LinkService extends Service {
         String c = charging.sample(values, t);
         if (a != null) { note("-- warning: " + a.message); jeepAlerts.raise(a.message, dashFront); }
         if (c != null) { note("-- warning: " + c); jeepAlerts.raise(c, dashFront); }
+
+        // release 2: the drive report, the key-on check and the panel gauges (all from readings already taken)
+        jeepRec.tick(System.currentTimeMillis(), t, values);
+        String k = keyOn.sample(values, t);
+        if (k != null) note("-- " + k);
+        if (keyOn.needsCodes() && codesJob == null) {
+            askCodes(new CodesJob(false, (codes, o) -> keyOn.codesRead(codes == null ? null : codes.size())));
+        }
+        boolean running = com.strickland.jeepdash.core.KeyOnCheck.engineRunning(values.get("rpm", t));
+        if (running != engineRunning) {
+            engineRunning = running;
+            refreshActive();                    // the key-on inputs are read only while the engine is off
+        }
+        if (jeepDrives == null)
+            jeepDrives = com.strickland.jeepdash.core.JeepDriveReport.parseAll(getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).getString(JEEP_DRIVE_REPORTS_PREF, ""));
+        com.strickland.jeepdash.core.JeepPanels.publish(values, t, gears, jeepDrives, CodeHistoryStore.countSince(this, System.currentTimeMillis() - 30L * 86400000L), keyOn);
     }
 
     /** The Jeep warning standing now, for the dash's notice line ("" when none). */
     String jeepAlertLine() {
         String o = overheat.line();
-        return !o.isEmpty() ? o : charging.line();
+        if (!o.isEmpty()) return o;
+        String c = charging.line();
+        return !c.isEmpty() ? c : keyOn.line(now());
     }
 
     /** Ticker thread: hands carMotion and the gear indicator each new speed reading once, then puts their figures. */

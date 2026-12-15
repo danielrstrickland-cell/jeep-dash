@@ -112,6 +112,37 @@ public final class Gears {
         return rpm - top * mph;
     }
 
+    /** The converter's state: the gear it is in, its slip in percent, and whether the clutch is holding it locked. */
+    public static final class Converter {
+        public final int gear;
+        public final double slipPct;
+        public final boolean locked;
+        Converter(int gear, double slipPct, boolean locked) { this.gear = gear; this.slipPct = slipPct; this.locked = locked; }
+    }
+
+    /** Below this road speed the converter state is not worked out. */
+    public static final double CONVERTER_MIN_MPH = 15;
+    /** Slip at or under this, in third or fourth, counts as locked (reading error and the gearing figure's own error). */
+    public static final double LOCKED_PCT = 2.0;
+
+    /**
+     * How much the converter slips: 1 minus the engine speed the gear would give with no slip over the engine speed
+     * read, from the learned gearing and the gear the readings fit. Null until the car's own gearing is learned
+     * (the stock figure is only a guess and is out by the axle ratio), without a gear that fits, under
+     * {@link #CONVERTER_MIN_MPH}, or without both readings. Locked is only claimed in third or fourth, where the
+     * clutch can lock; the lock figure is the gear's own, so no slip percent is made up.
+     */
+    public synchronized Converter converter(Double rpm, Double mph, long nowMs) {
+        if (!learned || rpm == null || mph == null || mph < CONVERTER_MIN_MPH || rpm < MIN_RPM) return null;
+        Double g = gear(nowMs);
+        if (g == null) return null;
+        int gear = (int) Math.round(g);
+        double expected = perMph(gear) * mph;
+        double slip = (rpm - expected) / rpm * 100;
+        boolean locked = gear >= 3 && slip <= LOCKED_PCT;
+        return new Converter(gear, Math.max(0, slip), locked);
+    }
+
     public synchronized Double gear(long nowMs) {
         return shown == 0 || nowMs - lastMs > STALE_MS ? null : (double) shown;
     }

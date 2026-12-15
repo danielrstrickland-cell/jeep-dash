@@ -15,7 +15,7 @@ import java.util.TimeZone;
 final class CodeHistoryStore {
     private CodeHistoryStore() { }
 
-    private static final String KEY = "code_history";
+    private static final String KEY = "code_history", READ_KEY = "code_history_read";
     private static CodeHistory history;
 
     private static synchronized CodeHistory get(Context c) {
@@ -29,12 +29,20 @@ final class CodeHistoryStore {
         if (codes == null) return;
         CodeHistory h = get(c);
         h.record(codes, System.currentTimeMillis());
-        c.getApplicationContext().getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE).edit().putString(KEY, h.toText()).apply();
+        c.getApplicationContext().getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY, h.toText()).putBoolean(READ_KEY, true).apply();
     }
 
     /** The History section's text, or null when no code has ever been seen. */
     static synchronized String text(Context c) {
         CodeHistory h = get(c);
         return h.isEmpty() ? null : android.text.TextUtils.join("\n", h.lines(TimeZone.getDefault()));
+    }
+
+    /** How many different codes were seen in a read since this wall-clock time; null when the codes were never read. */
+    static synchronized Integer countSince(Context c, long sinceMs) {
+        CodeHistory h = get(c);
+        boolean everRead = !h.isEmpty() || c.getApplicationContext().getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE).getBoolean(READ_KEY, false);
+        return everRead ? h.seenSince(sinceMs) : null;
     }
 }

@@ -162,7 +162,7 @@ public class DashView extends View implements HoloLoop.Layers {
 
     public Layout layout() { return layout; }
 
-    public void setValues(LiveValues v) { values = v; invalidate(); }
+    public void setValues(LiveValues v) { values = v; com.strickland.jeepdash.theme.PanelPainter.use(v); invalidate(); }
 
     // ---- the Holo look's Drive scene: its own gauges instead of the hologram's (see DrivePainter) ----
     private com.strickland.jeepdash.scene.HoloStage driveStage;

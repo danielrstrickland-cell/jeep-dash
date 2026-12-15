@@ -10,6 +10,7 @@ public final class LiveValues {
     private final Map<String, double[]> latest = new ConcurrentHashMap<>();
     private final Map<String, Long> staleMs = new ConcurrentHashMap<>();
     private final Map<String, Double> scales = new ConcurrentHashMap<>();
+    private final Map<String, Object[]> panels = new ConcurrentHashMap<>();
     private static final String RAW = "raw:";
     private long holdFrom, holdUntil = -1;
     private boolean holding;
@@ -49,12 +50,28 @@ public final class LiveValues {
         latest.remove(RAW + id);
     }
 
+    /** How long a panel (see PanelData) stays on screen without being made again; it is remade every second. */
+    public static final long PANEL_STALE_MS = 4000;
+
+    /** The panel gauge's data for this id, stamped with the time; the look draws it in its own style. */
+    public void putPanel(String id, PanelData d, long nowMs) { panels.put(id, new Object[]{d, nowMs}); }
+
+    /** The panel for this id if it was made lately, else null. */
+    public PanelData panel(String id, long nowMs) {
+        Object[] e = panels.get(id);
+        if (e == null) return null;
+        return nowMs - (Long) e[1] <= PANEL_STALE_MS ? (PanelData) e[0] : null;
+    }
+
+    public void removePanel(String id) { panels.remove(id); }
+
     /** Gives one value its own stale time (slow values read only every few seconds). */
     public void setStaleMs(String id, long ms) { staleMs.put(id, ms); }
 
     /** Forgets every reading and any hold: the link dropped or the engine computer went silent. */
     public synchronized void clear() {
         latest.clear();
+        panels.clear();
         holding = false;
         holdUntil = -1;
     }

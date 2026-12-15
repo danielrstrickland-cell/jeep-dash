@@ -65,4 +65,16 @@ public final class ChargingCheck {
         line = raised ? (high ? HIGH : LOW) + String.format(Locale.US, " (%.1f V)", batt) : "";
         return out;
     }
+
+    /** Where the charging stands right now (no waiting): the engine off, no target, fine, under target or over. */
+    public enum State { OFF, NO_TARGET, OK, LOW, HIGH }
+
+    /** The state from one set of readings; the same thresholds the warning uses, without its timers. Null without volts. */
+    public static State state(Double rpm, Double batt, Double target) {
+        if (rpm == null || batt == null) return null;
+        if (rpm < RUN_RPM) return State.OFF;
+        if (batt > OVER_V) return State.HIGH;
+        if (target == null) return State.NO_TARGET;
+        return batt < target - UNDER_V ? State.LOW : State.OK;
+    }
 }

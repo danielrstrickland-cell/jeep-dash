@@ -171,6 +171,11 @@ public final class RetroTheme implements Theme {
 
     @Override
     public void drawGauge(Canvas c, GaugeSpec g, Param p, Double value, Double shown, boolean flashOn, boolean editing) {
+        if (PanelPainter.is(p)) {                      // misfire strip, switch lamps, drive trends, text gauges
+            frame(c, g, flashOn);
+            PanelPainter.body(c, g.x, g.y, g.x + g.w, g.y + g.h, p, PANEL, editing);
+            return;
+        }
         if (g.type == GaugeType.DIAL) {
             if (g.w > g.h * 1.8f) sweep(c, g, p, value, shown, flashOn);
             else ring(c, g, p, value, shown, flashOn);
@@ -379,5 +384,13 @@ public final class RetroTheme implements Theme {
         for (Map.Entry<String, RectF> e : buttons.entrySet())
             if (e.getValue().contains(x, y)) return e.getKey().equals("status2") ? "status" : e.getKey();
         return null;
+    }
+
+    /** The 80s look's panels: glowing teal on black, stacked LED segments, square lamps, italic labels. */
+    private static final PanelPainter.Look PANEL = new PanelPainter.Look();
+    static {
+        PANEL.ink = MAIN; PANEL.dim = 0xffb9892f; PANEL.good = MAIN; PANEL.warn = AMBER; PANEL.bad = RED; PANEL.off = FRAME;
+        PANEL.face = Art.MONO; PANEL.title = Art.ITALIC_BOLD; PANEL.glow = true; PANEL.segmented = true; PANEL.roundLamps = false;
+        PANEL.corner = 1; PANEL.filled = false; PANEL.letterSpacing = 0.08f;
     }
 }

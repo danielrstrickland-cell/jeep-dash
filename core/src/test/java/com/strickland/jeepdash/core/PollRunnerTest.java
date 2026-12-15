@@ -28,6 +28,7 @@ public class PollRunnerTest {
         boolean silentTests;              // ... or does not answer them
         int socketMv = -1;                // what the dongle's own 60 20 volts read answers (-1 = nothing)
         int transRaw = 0x95;              // SCI id 9b answer
+        final java.util.Map<String, String> extra = new java.util.HashMap<>();   // answers to the extra read-only frames (2e, 2f, 1a)
 
         static int val(int id) { return id == 0x16 ? 0x80 : id == 0x17 ? 0x69 : 0x80; }
 
@@ -61,6 +62,7 @@ public class PollRunnerTest {
                 reply(seq, "01 ff ff");
                 return;
             }
+            if (extra.containsKey(hex)) { data(seq, extra.get(hex)); return; }
             if (hex.equals("61 04 00 02 f4 9b 01")) { reply(seq, String.format("01 00 02 9b %02x", transRaw)); return; }
             if (hex.equals("61 04 00 01 10 01")) { data(seq, codes); return; }
             if (hex.equals("61 04 00 01 17 01")) {

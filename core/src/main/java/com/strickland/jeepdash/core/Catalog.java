@@ -109,15 +109,38 @@ public final class Catalog {
         // The dongle's own read of the voltage at the OBD socket (60 20), not the engine computer's: works with the
         // key off (see PollRunner). The raw trans temp byte is only there to be written to the drive log.
         add(Param.tablet(SOCKET_V, "Socket volts", "V", 6, 16));
+        // Release 2 (Jeep line; see Misfire, Switches, JeepPanels). Each is a real reading or worked out from real readings.
+        // The misfire counts come from the engine computer's own table (SCI 2f, read every few seconds while on screen).
+        for (int i = 0; i < Misfire.CYLINDERS; i++)
+            add(Param.tablet(Misfire.IDS[i], "Misfires, cylinder " + (i + 1), "count", 0, 7));
+        add(Param.tablet(Misfire.WORST, "Misfires, worst cylinder", "count", 0, 7));
+        add(Param.tablet(Misfire.STRIP, "Misfires, 8 cylinder strip", "count", 0, 7));
+        add(Param.tablet(Misfire.CYLS, "Cylinders misfiring", "cyl", 0, 8));
+        add(Param.tablet(Misfire.RAW, "Misfire replies (raw, for the log)", "raw", 0, 4294967295.0));
+        add(Param.tablet(Switches.PANEL, "Switches (lamps)", "byte", 0, 255));
+        add(Param.tablet(Switches.RAW, "Switch byte (raw)", "byte", 0, 255));
+        add(Param.tablet(JeepPanels.CONVERTER, "Converter (locked or slip)", "%", 0, 30));
+        add(Param.tablet(JeepPanels.CHARGING, "Charging vs target", "V", -2, 2));
+        add(Param.tablet(JeepPanels.CODE_COUNT, "Codes, last 30 days", "codes", 0, 10));
+        add(Param.tablet(JeepPanels.LAST_DRIVE, "Last drive", "min", 0, 120));
+        add(Param.tablet(JeepPanels.IDLE_TRIM_TREND, "Idle trim trend", "%", -25, 25));
+        add(Param.tablet(JeepPanels.IDLE_MAP_TREND, "Idle MAP trend", "kPa", 20, 105));
+        add(Param.tablet(JeepPanels.KEYON, "Key-on check", "check", 0, 1));
     }
 
     /**
      * Tablet values that do not need the dash's GPS and G-force sensors: worked out by the truck's motion model and
      * the learning alerts on screen, or by the link service's watch on the tablet's heat and battery.
      */
-    public static final java.util.Set<String> SCREEN_MADE = java.util.Collections.unmodifiableSet(
-            new java.util.HashSet<>(java.util.Arrays.asList("roll", "pitch", "normal", "tablet_temp", "tablet_batt",
-                    "tablet_heat", "tablet_ma", SOCKET_V)));
+    public static final java.util.Set<String> SCREEN_MADE;
+    static {
+        java.util.Set<String> m = new java.util.HashSet<>(java.util.Arrays.asList("roll", "pitch", "normal", "tablet_temp", "tablet_batt",
+                "tablet_heat", "tablet_ma", SOCKET_V, Misfire.WORST, Misfire.STRIP, Misfire.CYLS, Misfire.RAW, Switches.PANEL,
+                Switches.RAW, JeepPanels.CONVERTER, JeepPanels.CHARGING, JeepPanels.CODE_COUNT, JeepPanels.LAST_DRIVE,
+                JeepPanels.IDLE_TRIM_TREND, JeepPanels.IDLE_MAP_TREND, JeepPanels.KEYON));
+        m.addAll(java.util.Arrays.asList(Misfire.IDS));
+        SCREEN_MADE = java.util.Collections.unmodifiableSet(m);
+    }
 
     // Which vehicle the app is set up for. Chosen once in SETUP and applied when the app starts, so every screen
     // and the link service agree; the Jeep is the default.

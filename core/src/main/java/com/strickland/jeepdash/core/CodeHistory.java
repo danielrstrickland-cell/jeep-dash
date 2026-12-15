@@ -52,6 +52,13 @@ public final class CodeHistory {
         return l;
     }
 
+    /** How many different codes were seen in a read at or after this wall-clock time. */
+    public synchronized int seenSince(long sinceMs) {
+        int n = 0;
+        for (Entry e : byCode.values()) if (e.lastMs >= sinceMs) n++;
+        return n;
+    }
+
     public synchronized boolean isEmpty() { return byCode.isEmpty(); }
 
     /** The History section's lines: the code, first and last seen, and how many reads it was in. */
