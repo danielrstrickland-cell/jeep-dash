@@ -36,6 +36,10 @@ final class MapSurface extends FrameLayout {
         void onTap();
         /** The map and its style are ready. */
         void onReady();
+        /** A long press at a point (save a spot here). */
+        default void onLongPress(double lat, double lon) { }
+        /** A tap at a point (a pin, a spot or public land under it). */
+        default void onMapTap(double lat, double lon, PointF screen) { }
     }
 
     private final MapView view;
@@ -43,8 +47,9 @@ final class MapSurface extends FrameLayout {
     private Style style;
     private Events events;
     private MapStyle.Theme theme = MapStyle.Theme.DARK;
-    private boolean highlight = true, started, destroyed, interactive = true;
-    private String driveJson = MapGeoJson.EMPTY, backJson = MapGeoJson.EMPTY, meJson = MapGeoJson.EMPTY, areaJson = MapGeoJson.EMPTY;
+    private boolean highlight = true, publicLand = true, started, destroyed, interactive = true;
+    private String driveJson = MapGeoJson.EMPTY, backJson = MapGeoJson.EMPTY, meJson = MapGeoJson.EMPTY, areaJson = MapGeoJson.EMPTY,
+            publicJson = MapGeoJson.EMPTY, spotsJson = MapGeoJson.EMPTY, pinJson = MapGeoJson.EMPTY;
     private CameraPosition pendingCamera;
     private float downX, downY;
     private long downAt;
@@ -72,6 +77,16 @@ final class MapSurface extends FrameLayout {
             m.getUiSettings().setTiltGesturesEnabled(false);
             m.getUiSettings().setAllGesturesEnabled(interactive);
             m.setMaxZoomPreference(MapLimits.VIEW_MAX_ZOOM);
+            m.addOnMapLongClickListener(ll -> {
+                if (events == null || !interactive) return false;
+                events.onLongPress(ll.getLatitude(), ll.getLongitude());
+                return true;
+            });
+            m.addOnMapClickListener(ll -> {
+                if (events == null || !interactive) return false;
+                events.onMapTap(ll.getLatitude(), ll.getLongitude(), m.getProjection().toScreenLocation(ll));
+                return false;
+            });
             loadStyle();
         });
     }
@@ -136,13 +151,48 @@ final class MapSurface extends FrameLayout {
             if (l.getId().startsWith(MapStyle.HIGHLIGHT_PREFIX)) l.setProperties(PropertyFactory.visibility(on ? Property.VISIBLE : Property.NONE));
     }
 
+    /** Public land overlay (PAD-US) on or off. */
+    void setPublicLand(boolean on) {
+        publicLand = on;
+        if (style == null) return;
+        for (Layer l : style.getLayers())
+            if (l.getId().startsWith(MapStyle.PUBLIC_PREFIX)) l.setProperties(PropertyFactory.visibility(on ? Property.VISIBLE : Property.NONE));
+    }
+
+    void setPublicData(String geojson) { publicJson = geojson; push(MapStyle.SRC_PUBLIC, geojson); }
+
+    void setSpots(java.util.List<com.strickland.jeepdash.core.Spot> spots) { spotsJson = MapGeoJson.spots(spots); push(MapStyle.SRC_SPOTS, spotsJson); }
+
+    void setPin(double lat, double lon, String label) { pinJson = MapGeoJson.pin(lat, lon, label); push(MapStyle.SRC_PIN, pinJson); }
+
+    void clearPin() { pinJson = MapGeoJson.EMPTY; push(MapStyle.SRC_PIN, pinJson); }
+
+    /** The named properties of the first feature of these layers under a screen point (missing ones are absent), or null when nothing is there. */
+    java.util.Map<String, String> featureAt(PointF screen, float padPx, String[] keys, String... layers) {
+        if (map == null || style == null) return null;
+        java.util.List<org.maplibre.geojson.Feature> f = map.queryRenderedFeatures(
+                new android.graphics.RectF(screen.x - padPx, screen.y - padPx, screen.x + padPx, screen.y + padPx), layers);
+        if (f == null || f.isEmpty()) return null;
+        java.util.Map<String, String> out = new java.util.HashMap<>();
+        for (String k : keys) {
+            try {
+                if (f.get(0).hasProperty(k)) out.put(k, f.get(0).getStringProperty(k));
+            } catch (RuntimeException ignored) { }
+        }
+        return out;
+    }
+
     private void loadStyle() {
         if (map == null || destroyed) return;
         style = null;
-        map.setStyle(new Style.Builder().fromJson(MapStyle.build(theme, highlight)), s -> {
+        map.setStyle(new Style.Builder().fromJson(MapStyle.build(theme, highlight, publicLand)), s -> {
             if (destroyed) return;
             style = s;
             s.addImage(MapStyle.ARROW_IMAGE, MapKit.arrow(getResources().getDisplayMetrics().density));
+            s.addImage(MapStyle.HATCH_IMAGE, MapKit.hatch(getResources().getDisplayMetrics().density));
+            push(MapStyle.SRC_PUBLIC, publicJson);
+            push(MapStyle.SRC_SPOTS, spotsJson);
+            push(MapStyle.SRC_PIN, pinJson);
             push(MapStyle.SRC_DRIVE, driveJson);
             push(MapStyle.SRC_BACK, backJson);
             push(MapStyle.SRC_ME, meJson);
@@ -186,6 +236,15 @@ final class MapSurface extends FrameLayout {
         if (animate) map.easeCamera(u, 900);
         else map.moveCamera(u);
     }
+
+    /** Flies to a point at a zoom (the search result or a spot). */
+    void goTo(double lat, double lon, double zoom) {
+        if (map == null) return;
+        map.easeCamera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder().target(new LatLng(lat, lon)).zoom(zoom).bearing(0).tilt(0).build()), 900);
+    }
+
+    /** The map's centre (for sorting search results when there is no GPS fix); null before the map is ready. */
+    LatLng centerPoint() { return map == null ? null : map.getCameraPosition().target; }
 
     void fit(double minLat, double minLon, double maxLat, double maxLon, int paddingPx) {
         if (map == null) return;

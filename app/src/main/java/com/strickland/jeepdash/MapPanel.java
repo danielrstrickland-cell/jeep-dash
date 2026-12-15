@@ -2,7 +2,11 @@ package com.strickland.jeepdash;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.provider.MediaStore;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.PointF;
@@ -15,12 +19,23 @@ import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.DrivePositions;
+import com.strickland.jeepdash.core.Gpx;
+import com.strickland.jeepdash.core.HoloFace;
+import com.strickland.jeepdash.core.LogNames;
+import com.strickland.jeepdash.core.MapPresets;
+import com.strickland.jeepdash.core.MapSearch;
+import com.strickland.jeepdash.core.MapTiles;
+import com.strickland.jeepdash.core.PadUs;
+import com.strickland.jeepdash.core.Spot;
 import com.strickland.jeepdash.core.GeoPoly;
 import com.strickland.jeepdash.core.LiveValues;
 import com.strickland.jeepdash.core.MapGeoJson;
@@ -40,7 +55,8 @@ import java.util.Locale;
  * Jeep Center, Map tab (approved mockups map-tab.png and map-download.png). A full-screen offline-capable map that follows the Jeep
  * (heading up from the GPS bearing, or north up), the current drive's way back dots, the drive logs that have positions drawn in
  * a color per segment, and the download area flow. Only what the GPS and the logs recorded is shown; with no fix everything says "--".
- * Search, saved spots, routing, satellite, public land and the turn banner are later releases and are not here.
+ * Release 2 adds home-area presets, a satellite view (USGS imagery with roads and names on top), the public land overlay (PAD-US),
+ * saved spots (long-press) and an offline search over the downloaded areas. Routing and the turn banner are later releases.
  */
 final class MapPanel extends FrameLayout implements MapSurface.Events {
     interface Host {
@@ -51,7 +67,10 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private static final int PANEL = 0xe6101826, EDGE = 0xff263450, CHIP = 0xff1b2740, CHIP_ON = 0xff1f4e8c, ON_EDGE = 0xff5aa0ff, TEXT = 0xfff0f3fa,
             DIM = 0xff8d98ad, AMBER = 0xfff5a623, GOOD = 0xff3ddc84, BAD = 0xffff6b5e;
     private static final String P_THEME = "map_topo", P_TRAILS = "map_trails", P_METRIC = "map_metric", P_UP = "map_headingup", P_BACK = "map_wayback",
-            P_LAT = "map_last_lat", P_LON = "map_last_lon", P_WIFI = "map_wifi_only";
+            P_LAT = "map_last_lat", P_LON = "map_last_lon", P_WIFI = "map_wifi_only", P_VIEW = "map_view", P_PUBLIC = "map_public",
+            P_INDEX = "map_index_sig";
+    private static final int REQ_CAMERA = 4471, REQ_GALLERY = 4472;
+    private enum ViewMode { THEME, TOPO, SATELLITE }
     private static final double DEFAULT_FOLLOW_ZOOM = 16;
 
     private final Host host;
@@ -68,7 +87,24 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private TextView followBtn, wayBtn, banner, recenter, attribution;
     private final TextView[] readVal = new TextView[6];
 
-    private boolean topo, trails = true, headingUp = true, follow = true, showBack = true, downloadMode;
+    private ViewMode viewMode = ViewMode.THEME;
+    private boolean publicLand = true;
+    private final SpotStore spots;
+    private final SearchDb searchDb;
+    private boolean searchMode, indexing, indexError;
+    private String indexNote = "";
+    private int searchSeq;
+    private LinearLayout resultsBox;
+    private TextView searchStatus;
+    private EditText searchInput;
+    private List<MapSearch.Hit> results = new ArrayList<>();
+    private MapSearch.Hit pin;
+    private SpotForm form;
+    private Uri cameraUri;
+    private boolean withSat;
+    private long satTiles;
+
+    private boolean trails = true, headingUp = true, follow = true, showBack = true, downloadMode;
     private SegmentColors.Metric metric = SegmentColors.Metric.SPEED;
     private DrivePositions.Track drive;
     private String driveName = "", driveNote = "";
@@ -93,7 +129,14 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         ctx = host.activity();
         dp = ctx.getResources().getDisplayMetrics().density;
         prefs = ctx.getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE);
-        topo = prefs.getBoolean(P_THEME, false);
+        try {
+            viewMode = ViewMode.valueOf(prefs.getString(P_VIEW, prefs.getBoolean(P_THEME, false) ? "TOPO" : "THEME"));
+        } catch (IllegalArgumentException e) {
+            viewMode = ViewMode.THEME;
+        }
+        publicLand = prefs.getBoolean(P_PUBLIC, true);
+        spots = new SpotStore(ctx);
+        searchDb = new SearchDb(ctx);
         trails = prefs.getBoolean(P_TRAILS, true);
         headingUp = prefs.getBoolean(P_UP, true);
         showBack = prefs.getBoolean(P_BACK, true);
@@ -103,8 +146,9 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             metric = SegmentColors.Metric.SPEED;
         }
         setBackgroundColor(0xff0e1320);
-        double lat = prefs.contains(P_LAT) ? prefs.getFloat(P_LAT, 0) : 39.5, lon = prefs.contains(P_LON) ? prefs.getFloat(P_LON, 0) : -98.35;
-        surface = new MapSurface(ctx, false, lat, lon, prefs.contains(P_LAT) ? 13 : 3.5);
+        // no fix and no remembered position yet: open on home, West Palm Beach
+        double lat = prefs.contains(P_LAT) ? prefs.getFloat(P_LAT, 0) : MapPresets.HOME_LAT, lon = prefs.contains(P_LON) ? prefs.getFloat(P_LON, 0) : MapPresets.HOME_LON;
+        surface = new MapSurface(ctx, false, lat, lon, prefs.contains(P_LAT) ? 13 : MapPresets.HOME_ZOOM);
         surface.setEvents(this);
         addView(surface, new LayoutParams(-1, -1));
         lasso = new LassoView(ctx);
@@ -113,6 +157,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         offline.setWifiOnly(prefs.getBoolean(P_WIFI, true));
         offline.setListener(new OfflineAreas.Listener() {
             @Override public void onChanged() {
+                checkIndex();
                 if (!downloadMode || rebuildPosted) return;
                 rebuildPosted = true;                       // progress arrives many times a second: redraw the card twice a second
                 main.postDelayed(() -> { rebuildPosted = false; if (downloadMode) rebuildDownload(); }, 500);
@@ -133,6 +178,9 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         if (started) return;
         started = true;
         surface.start();
+        applyView();
+        reloadPublic();
+        surface.setSpots(spots.list());
         offline.refresh();
         if (!ticking) {
             ticking = true;
@@ -159,6 +207,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     @Override public void onReady() {
         applyView();
+        surface.setSpots(spots.list());
+        reloadPublic();
         surface.setDrive(drive == null ? MapGeoJson.EMPTY : MapGeoJson.segments(drive, MapDrives.values(drive, metric), metric));
     }
 
@@ -353,6 +403,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             update(true);
         });
         left.addView(followBtn, gap(0));
+        left.addView(button("⌕  Search", this::toggleSearch), gap(8));
+        left.addView(button("★  Spots", this::showSpots), gap(8));
         left.addView(button("↓  Download area", this::toggleDownload), gap(8));
         wayBtn = button("", () -> {
             showBack = !showBack;
@@ -390,18 +442,23 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     /** VIEW, OVERLAYS and COLOR DRIVE BY (the normal right panel). */
     private void rebuildView() {
+        if (searchMode) { rebuildSearch(); return; }
         rightCol.removeAllViews();
+        View pc = pinCard();
+        if (pc != null) rightCol.addView(pc, gap(0));
         viewCard = card();
         viewCard.addView(label("VIEW"));
         LinearLayout r1 = row();
-        final TextView[] ch = new TextView[2];
-        ch[0] = chip("Theme", !topo, () -> setTopo(false));
-        ch[1] = chip("Topo + terrain", topo, () -> setTopo(true));
-        r1.addView(ch[0]);
+        r1.addView(chip("Theme", viewMode == ViewMode.THEME, () -> setView(ViewMode.THEME)));
         LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
         g.leftMargin = px(8);
-        r1.addView(ch[1], g);
+        r1.addView(chip("Topo", viewMode == ViewMode.TOPO, () -> setView(ViewMode.TOPO)), g);
+        LinearLayout.LayoutParams g2 = new LinearLayout.LayoutParams(-2, -2);
+        g2.leftMargin = px(8);
+        r1.addView(chip("Satellite", viewMode == ViewMode.SATELLITE, () -> setView(ViewMode.SATELLITE)), g2);
         viewCard.addView(r1);
+        if (viewMode == ViewMode.SATELLITE)
+            viewCard.addView(text("Satellite: USGS imagery, public domain, US only. Roads, names and trails are drawn on top. Offline needs the satellite box ticked when the area is downloaded.", 12, DIM, false), gap(8));
         viewCard.addView(label("OVERLAYS"));
         LinearLayout r2 = row();
         r2.addView(chip("Trails & dirt", trails, () -> {
@@ -410,6 +467,15 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             surface.setHighlight(trails);
             rebuildView();
         }));
+        LinearLayout.LayoutParams g3 = new LinearLayout.LayoutParams(-2, -2);
+        g3.leftMargin = px(8);
+        r2.addView(chip("Public land", publicLand, () -> {
+            publicLand = !publicLand;
+            prefs.edit().putBoolean(P_PUBLIC, publicLand).apply();
+            surface.setPublicLand(publicLand);
+            updateAttribution();
+            rebuildView();
+        }), g3);
         viewCard.addView(r2);
         viewCard.addView(label("COLOR DRIVE BY"));
         LinearLayout r3 = row(), r4 = row();
@@ -526,16 +592,30 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         addView(recenter, rl);
     }
 
-    private void setTopo(boolean on) {
-        topo = on;
-        prefs.edit().putBoolean(P_THEME, on).apply();
+    private void setView(ViewMode m) {
+        viewMode = m;
+        prefs.edit().putString(P_VIEW, m.name()).apply();
         applyView();
         rebuildView();
     }
 
+    /** The map look that goes with the dash's current look (Holo, XP, 80s, or the dark default). */
+    private MapStyle.Theme lookTheme() {
+        String[] looks = HoloFace.looks(Catalog.vehicle());
+        return MapStyle.forLook(prefs.getString(Catalog.vehicle().key("look"), looks[0]));
+    }
+
     private void applyView() {
-        surface.setTheme(topo ? MapStyle.Theme.TOPO : MapStyle.Theme.DARK);
+        surface.setTheme(viewMode == ViewMode.SATELLITE ? MapStyle.Theme.SATELLITE : viewMode == ViewMode.TOPO ? MapStyle.Theme.TOPO : lookTheme());
         surface.setHighlight(trails);
+        surface.setPublicLand(publicLand);
+        updateAttribution();
+    }
+
+    private void updateAttribution() {
+        String t = viewMode == ViewMode.SATELLITE ? MapLimits.SAT_ATTRIBUTION + " · " + MapLimits.ATTRIBUTION : MapLimits.ATTRIBUTION + " · " + MapLimits.DEM_ATTRIBUTION;
+        if (publicLand) t += " · " + PadUs.ATTRIBUTION;
+        attribution.setText(t);
     }
 
     // ---------------- drives ----------------
@@ -608,6 +688,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     private void toggleDownload() {
         if (downloadMode) { leaveDownload(); return; }
+        searchMode = false;
         downloadMode = true;
         follow = false;
         shape = null;
@@ -628,6 +709,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     }
 
     private void beginDraw() {
+        areaName = "";
         shape = null;
         plan = null;
         planning = false;
@@ -644,7 +726,19 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             lo[i] = ll.getLongitude();
         }
         GeoPoly raw = new GeoPoly(la, lo);
-        shape = rectangleMode ? raw : raw.simplify(Math.max(15, surface.metersPerPixel() * 5));
+        planShape(rectangleMode ? raw : raw.simplify(Math.max(15, surface.metersPerPixel() * 5)));
+    }
+
+    /** A preset box: the same part splitting as a drawn area. */
+    private void usePreset(MapPresets.Preset pr) {
+        lasso.end();
+        areaName = pr.name;
+        planShape(pr.poly());
+        surface.fit(pr.south, pr.west, pr.north, pr.east, px(70));
+    }
+
+    private void planShape(GeoPoly poly) {
+        shape = poly;
         lasso.end();
         planning = true;
         final GeoPoly mine = shape;
@@ -654,9 +748,13 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         rebuildDownload();
         new Thread(() -> {
             final MapParts.Plan p = MapParts.plan(mine);
+            long st = 0;
+            if (!p.tooBig) for (MapParts.Part q : p.parts) st += MapTiles.tiles(q.poly, 0, MapLimits.SAT_MAX_ZOOM);
+            final long satCount = st;
             main.post(() -> {
                 if (shape != mine) return;
                 plan = p;
+                satTiles = satCount;
                 planning = false;
                 areaId = "a" + System.currentTimeMillis();
                 if (areaName.isEmpty()) areaName = "Area " + (offline.areas().size() + 1);
@@ -679,6 +777,18 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         g.leftMargin = px(8);
         modes.addView(chip("Rectangle", rectangleMode, () -> { rectangleMode = true; beginDraw(); rebuildDownload(); }), g);
         dlCard.addView(modes);
+        dlCard.addView(label("PRESETS"));
+        LinearLayout pres = row();
+        for (final MapPresets.Preset pr : MapPresets.all()) {
+            LinearLayout.LayoutParams pg = new LinearLayout.LayoutParams(-2, -2);
+            pg.rightMargin = px(8);
+            pg.bottomMargin = px(6);
+            pres.addView(chip(pr.name, shape != null && pr.name.equals(areaName), () -> { usePreset(pr); rebuildDownload(); }), pg);
+        }
+        HorizontalScrollView presScroll = new HorizontalScrollView(ctx);
+        presScroll.setHorizontalScrollBarEnabled(false);
+        presScroll.addView(pres);
+        dlCard.addView(presScroll);
 
         if (shape == null) {
             dlCard.addView(text("Drag a finger on the map to circle the area you want, or switch to Rectangle.", 14, TEXT, false), gap(10));
@@ -693,6 +803,17 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
                 double vecMb = vt * MapLimits.VECTOR_TILE_KB / 1024.0, demMb = plan.estMb() - vecMb;
                 dlCard.addView(sizeLine("✓ Roads, trails, buildings, names", String.format(Locale.US, "about %.0f MB", vecMb)), gap(8));
                 dlCard.addView(sizeLine("✓ Terrain shading", String.format(Locale.US, "about %.0f MB", demMb)), gap(2));
+                dlCard.addView(sizeLine("✓ Public land (USGS PAD-US)", "small"), gap(2));
+                double satMb = satTiles * MapLimits.SAT_TILE_KB / 1024.0;
+                CheckBox sat = new CheckBox(ctx);
+                sat.setText(String.format(Locale.US, "Satellite imagery (USGS, US only): about %s", satMb >= 1024 ? String.format(Locale.US, "%.1f GB", satMb / 1024) : Math.round(satMb) + " MB"));
+                sat.setTextColor(TEXT);
+                sat.setTextSize(14);
+                sat.setChecked(withSat);
+                sat.setOnCheckedChangeListener((bv, on) -> withSat = on);
+                dlCard.addView(sat, gap(2));
+                dlCard.addView(text(String.format(Locale.US, "Imagery is off unless ticked. %,d tiles to zoom %d, fetched on Wi-Fi at a gentle pace (3 at a time) from a free government service.",
+                        satTiles, MapLimits.SAT_MAX_ZOOM), 12, DIM, false), gap(2));
                 dlCard.addView(text(String.format(Locale.US, "%,d map tiles (z%d to z%d). Sizes are estimates; the real size shows when each part is done.",
                         vt, MapLimits.VECTOR_MIN_ZOOM, MapLimits.VECTOR_MAX_ZOOM), 12, DIM, false), gap(6));
                 dlCard.addView(text("The free map server allows " + MapLimits.SERVER_MAX_TILES + " tiles and " + Math.round(MapLimits.SERVER_MAX_MB)
@@ -757,15 +878,21 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         if (startedParts >= total && complete >= total) return text("✓ All " + total + " part" + (total > 1 ? "s" : "") + " downloaded", 16, GOOD, true);
         if (running) {
             final OfflineAreas.Row cur = mine.get(mine.size() - 1);
+            final List<OfflineAreas.Row> same = new ArrayList<>();
+            for (OfflineAreas.Area a : offline.areas()) if (a.id.equals(areaId)) for (OfflineAreas.Row r : a.allRows()) if (r.part == cur.part && !r.complete) same.add(r);
             return button(cur.active ? String.format(Locale.US, "Part %d of %d: %.0f%%  (tap to pause)", startedParts, total, pct)
                     : String.format(Locale.US, "Part %d of %d paused at %.0f%%  (tap to resume)", startedParts, total, pct), () -> {
-                if (cur.active) offline.pause(cur);
-                else offline.resume(cur);
+                for (OfflineAreas.Row r : same) {
+                    if (cur.active) { if (r.active) offline.pause(r); }
+                    else offline.resume(r);
+                }
             });
         }
         TextView b = button("Start part " + (next + 1) + " of " + total, () -> {
             dlMessage = "";
-            offline.startPart(areaId, areaName.isEmpty() ? "Area" : areaName, next + 1, total, plan.parts.get(next));
+            String why = offline.blocker();
+            offline.startPart(areaId, areaName.isEmpty() ? "Area" : areaName, next + 1, total, plan.parts.get(next), withSat);
+            if (why == null && next == 0) fetchPublic(areaId, shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon());
         });
         b.setGravity(Gravity.CENTER);
         b.setTextColor(TEXT);
@@ -779,7 +906,9 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     private View areaRow(final OfflineAreas.Area a) {
         LinearLayout r = row();
-        TextView name = text(a.name + (a.expectedParts() > 1 ? " · " + a.completeParts() + " of " + a.expectedParts() + " parts" : ""), 14, TEXT, false);
+        TextView name = text(a.name + (a.expectedParts() > 1 ? " · " + a.completeParts() + " of " + a.expectedParts() + " parts" : "")
+                + (a.hasSat() ? " · satellite" + (a.completeSat() < a.sat.size() ? " " + a.completeSat() + "/" + a.sat.size() : "") : "")
+                + (PublicLand.has(ctx, a.id) ? " · public land" : ""), 14, TEXT, false);
         r.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
         String st;
         int col;
@@ -800,7 +929,9 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         List<String> items = new ArrayList<>();
         items.add("View on the map");
         items.add("Update (re-check for newer map data)");
-        for (OfflineAreas.Row r : a.parts) if (!r.complete) items.add(r.active ? "Pause part " + r.part : "Resume part " + r.part);
+        for (OfflineAreas.Row r : a.allRows()) if (!r.complete) items.add((r.active ? "Pause " : "Resume ") + (r.sat() ? "satellite " : "") + "part " + r.part);
+        items.add("Fetch public land again");
+        items.add("Rebuild search index");
         items.add("Delete");
         final String[] arr = items.toArray(new String[0]);
         new AlertDialog.Builder(ctx).setTitle(a.name + " · " + OfflineAreas.sizeText(a.bytes())).setItems(arr, (d, which) -> {
@@ -809,15 +940,481 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
                 double[] b = OfflineAreas.bounds(a);
                 if (b != null) { leaveDownload(); follow = false; refreshButtons(); surface.fit(b[1], b[0], b[3], b[2], px(60)); }
             } else if (s.startsWith("Update")) {
-                for (OfflineAreas.Row r : a.parts) offline.update(r);
+                for (OfflineAreas.Row r : a.allRows()) offline.update(r);
+                double[] bb = OfflineAreas.bounds(a);
+                if (bb != null) fetchPublic(a.id, bb[1], bb[0], bb[3], bb[2]);
+            } else if (s.startsWith("Fetch public")) {
+                double[] bb = OfflineAreas.bounds(a);
+                if (bb != null) fetchPublic(a.id, bb[1], bb[0], bb[3], bb[2]);
+            } else if (s.startsWith("Rebuild search")) {
+                prefs.edit().remove(P_INDEX).putString(P_INDEX, "x").apply();
+                checkIndex();
             } else if (s.startsWith("Pause")) {
-                for (OfflineAreas.Row r : a.parts) if (r.active) offline.pause(r);
+                String want = s.substring(6);
+                for (OfflineAreas.Row r : a.allRows()) if (r.active && want.equals((r.sat() ? "satellite " : "") + "part " + r.part)) offline.pause(r);
             } else if (s.startsWith("Resume")) {
-                for (OfflineAreas.Row r : a.parts) if (!r.complete && !r.active) { offline.resume(r); break; }
+                String want = s.substring(7);
+                for (OfflineAreas.Row r : a.allRows()) if (!r.complete && !r.active && want.equals((r.sat() ? "satellite " : "") + "part " + r.part)) { offline.resume(r); break; }
             } else {
                 new AlertDialog.Builder(ctx).setTitle("Delete " + a.name + "?").setMessage("Frees " + OfflineAreas.sizeText(a.bytes()) + ". The map still works online.")
-                        .setPositiveButton("Delete", (dd, w) -> offline.delete(a)).setNegativeButton("Keep", null).show();
+                        .setPositiveButton("Delete", (dd, w) -> { offline.delete(a); PublicLand.delete(ctx, a.id); reloadPublic(); }).setNegativeButton("Keep", null).show();
             }
         }).setNegativeButton("Close", null).show();
+    }
+
+    // ---------------- public land (PAD-US) ----------------
+
+    /** Fetches this area's public land polygons on a background thread (needs a network once), stores them, and redraws the overlay. */
+    private void fetchPublic(final String id, final double south, final double west, final double north, final double east) {
+        dlMessage = "Fetching public land...";
+        if (downloadMode) rebuildDownload();
+        new Thread(() -> {
+            final String err = PublicLand.fetch(ctx, id, south, west, north, east, t -> main.post(() -> { dlMessage = t; if (downloadMode) rebuildDownload(); }));
+            main.post(() -> {
+                dlMessage = err == null ? "Public land saved for offline use." : "Public land: " + err + ". The map itself is not affected; use Fetch public land again in the area's menu.";
+                if (downloadMode) rebuildDownload();
+                reloadPublic();
+            });
+        }, "map-public").start();
+    }
+
+    private void reloadPublic() {
+        new Thread(() -> {
+            final String g = PublicLand.merged(ctx);
+            main.post(() -> surface.setPublicData(g));
+        }, "map-public-load").start();
+    }
+
+    // ---------------- touches on the map ----------------
+
+    @Override public void onLongPress(double lat, double lon) {
+        if (downloadMode || lasso.getVisibility() == VISIBLE) return;
+        Spot s = spots.create(lat, lon);
+        spotForm(s, true);
+    }
+
+    @Override public void onMapTap(double lat, double lon, PointF screen) {
+        if (downloadMode || lasso.getVisibility() == VISIBLE) return;
+        java.util.Map<String, String> sp = surface.featureAt(screen, px(22), new String[]{"id"}, "spot-circle");
+        if (sp != null && sp.get("id") != null) {
+            Spot s = spots.find(sp.get("id"));
+            if (s != null) { spotMenu(s); return; }
+        }
+        if (publicLand) {
+            java.util.Map<String, String> pl = surface.featureAt(screen, 1, new String[]{"Unit_Nm", "Mang_Name", "Pub_Access", "Des_Tp"}, "pub-fill");
+            if (pl != null) {
+                String more = pl.get("Des_Tp") == null ? "" : "\nType: " + pl.get("Des_Tp");
+                new AlertDialog.Builder(ctx).setTitle("Public land").setMessage(PadUs.describe(pl.get("Unit_Nm"), pl.get("Mang_Name"), pl.get("Pub_Access")) + more
+                        + "\n\nSource: USGS PAD-US. Check posted signs and the manager's rules before you go.").setPositiveButton("Close", null).show();
+            }
+        }
+    }
+
+    // ---------------- search ----------------
+
+    private void toggleSearch() {
+        if (downloadMode) leaveDownload();
+        searchMode = !searchMode;
+        rebuildView();
+        if (searchMode && searchInput != null) {
+            searchInput.requestFocus();
+            android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (im != null) im.showSoftInput(searchInput, 0);
+        }
+    }
+
+    private void rebuildSearch() {
+        rightCol.removeAllViews();
+        View pc = pinCard();
+        if (pc != null) rightCol.addView(pc, gap(0));
+        LinearLayout c = card();
+        c.addView(label("SEARCH (WORKS OFFLINE)"));
+        final EditText in = new EditText(ctx);
+        in.setHint("Street, place, gas, address");
+        in.setTextColor(TEXT);
+        in.setHintTextColor(DIM);
+        in.setSingleLine(true);
+        in.setInputType(InputType.TYPE_CLASS_TEXT);
+        in.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        if (searchInput != null) in.setText(searchInput.getText());
+        searchInput = in;
+        final Runnable[] pending = new Runnable[1];
+        in.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence x, int a, int b, int d) { }
+            @Override public void onTextChanged(CharSequence x, int a, int b, int d) {
+                if (pending[0] != null) main.removeCallbacks(pending[0]);
+                pending[0] = MapPanel.this::runSearch;
+                main.postDelayed(pending[0], 250);
+            }
+            @Override public void afterTextChanged(android.text.Editable x) { }
+        });
+        c.addView(in, gap(4));
+        searchStatus = text("", 12, DIM, false);
+        c.addView(searchStatus, gap(4));
+        resultsBox = new LinearLayout(ctx);
+        resultsBox.setOrientation(LinearLayout.VERTICAL);
+        c.addView(resultsBox, gap(4));
+        c.addView(button("Close search", this::toggleSearch), gap(8));
+        rightCol.addView(c, gap(pc == null ? 0 : 10));
+        renderResults();
+    }
+
+    private void runSearch() {
+        if (!searchMode || searchInput == null) return;
+        final String typed = searchInput.getText().toString();
+        final int mine = ++searchSeq;
+        double la, lo;
+        if (haveFix) { la = lastLat; lo = lastLon; }
+        else {
+            LatLng ll = surface.centerPoint();
+            la = ll == null ? MapPresets.HOME_LAT : ll.getLatitude();
+            lo = ll == null ? MapPresets.HOME_LON : ll.getLongitude();
+        }
+        final double fla = la, flo = lo;
+        new Thread(() -> {
+            final List<MapSearch.Hit> hits = searchDb.query(typed, fla, flo);
+            main.post(() -> {
+                if (mine != searchSeq) return;
+                hits.addAll(MapSearch.spotHits(spots.list(), typed));
+                results = MapSearch.rank(hits, fla, flo, 40);
+                renderResults();
+            });
+        }, "map-search").start();
+    }
+
+    private void renderResults() {
+        if (resultsBox == null || searchStatus == null) return;
+        resultsBox.removeAllViews();
+        String typed = searchInput == null ? "" : searchInput.getText().toString();
+        boolean ready = searchDb.ready();
+        if (indexing) searchStatus.setText(indexNote);
+        else if (indexError) searchStatus.setText(indexNote);
+        else if (!ready && spots.list().isEmpty()) searchStatus.setText("Nothing to search yet. Download an area (Download area) and the search is built from it.");
+        else if (MapSearch.match(typed) == null) searchStatus.setText(ready ? "Type a street, a place, a store, \"gas\" or an address like 123 Main." : "Saved spots can be searched; download an area to search streets and places.");
+        else searchStatus.setText(results.isEmpty() ? "No match in the downloaded areas or your saved spots." : results.size() + " found, nearest first");
+        if (MapSearch.match(typed) == null) return;
+        for (final MapSearch.Hit h : results) {
+            LinearLayout r = new LinearLayout(ctx);
+            r.setOrientation(LinearLayout.VERTICAL);
+            r.setPadding(0, px(6), 0, px(6));
+            r.addView(text((h.saved ? "★ " : "") + h.name, 15, TEXT, false));
+            r.addView(text(kindText(h) + " · " + MapSearch.distanceText(h.distM), 12, DIM, false));
+            r.setOnClickListener(v -> pickResult(h));
+            resultsBox.addView(r);
+        }
+    }
+
+    private static String kindText(MapSearch.Hit h) {
+        switch (h.kind) {
+            case "street": return "street";
+            case "address": return "address";
+            case "poi": return h.cls == null ? "place of interest" : h.cls.replace('_', ' ');
+            case "spot": return "saved spot";
+            default: return h.kind;
+        }
+    }
+
+    private void pickResult(MapSearch.Hit h) {
+        follow = false;
+        pin = h;
+        surface.setPin(h.lat, h.lon, h.name);
+        surface.goTo(h.lat, h.lon, h.kind.equals("street") || h.kind.equals("place") ? 15.5 : 17.5);
+        refreshButtons();
+        if (searchInput != null) {
+            android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (im != null) im.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+        }
+        rebuildView();
+    }
+
+    /** The dropped pin with Save spot (or Edit, when it is a saved spot), or null when there is no pin. */
+    private View pinCard() {
+        if (pin == null) return null;
+        LinearLayout c = card();
+        c.addView(label("PIN"));
+        c.addView(text(pin.name, 16, TEXT, true));
+        c.addView(text(String.format(Locale.US, "%.5f, %.5f", pin.lat, pin.lon), 12, DIM, false), gap(2));
+        LinearLayout r = row();
+        final MapSearch.Hit h = pin;
+        r.addView(button(h.saved ? "Edit spot" : "Save spot", () -> {
+            if (h.saved && h.spotId != null && spots.find(h.spotId) != null) spotForm(spots.find(h.spotId), false);
+            else {
+                Spot s = spots.create(h.lat, h.lon);
+                s.name = h.name;
+                spotForm(s, true);
+            }
+        }));
+        LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
+        g.leftMargin = px(8);
+        r.addView(button("Clear pin", () -> { pin = null; surface.clearPin(); rebuildView(); }), g);
+        c.addView(r, gap(8));
+        return c;
+    }
+
+    /** Rebuilds the search index when the set of finished downloads changed (from the tiles MapLibre stored; nothing is downloaded again). */
+    private void checkIndex() {
+        if (indexing) return;
+        StringBuilder sb = new StringBuilder();
+        for (OfflineAreas.Area a : offline.areas()) for (OfflineAreas.Row r : a.parts) if (r.complete) sb.append(r.region.getId()).append(',');
+        final String sig = sb.toString();
+        if (sig.equals(prefs.getString(P_INDEX, ""))) return;
+        indexing = true;
+        indexError = false;
+        indexNote = "Building the search index from the downloaded map...";
+        if (searchMode) renderResults();
+        new Thread(() -> {
+            final String err = searchDb.rebuild((done, total) -> main.post(() -> {
+                indexNote = "Building the search index: " + done + " of " + total + " map tiles";
+                if (searchMode) renderResults();
+            }));
+            main.post(() -> {
+                indexing = false;
+                if (err == null) {
+                    prefs.edit().putString(P_INDEX, sig).apply();
+                } else {
+                    indexError = true;
+                    indexNote = err + " (open the area's menu and pick Rebuild search index to try again)";
+                    if (err.toLowerCase(Locale.US).contains("lock") && started) {
+                        indexError = false;
+                        main.postDelayed(this::checkIndex, 8000);     // MapLibre is still writing: try again shortly
+                    } else {
+                        prefs.edit().putString(P_INDEX, sig).apply();
+                    }
+                }
+                if (searchMode) { renderResults(); runSearch(); }
+                else if (started) checkIndex();
+            });
+        }, "map-index").start();
+    }
+
+    // ---------------- saved spots ----------------
+
+    /** What the spot form edits, so a photo coming back from the camera or gallery can land in it. */
+    private final class SpotForm {
+        final Spot spot;
+        final boolean isNew;
+        String photo;
+        Spot.Category cat;
+        TextView photoText;
+        ImageView thumb;
+        SpotForm(Spot s, boolean isNew) { spot = s; this.isNew = isNew; photo = s.photo; cat = s.category; }
+
+        void showPhoto() {
+            photoText.setText(photo == null ? "No photo" : "Photo saved with this spot");
+            if (photo == null) { thumb.setImageDrawable(null); return; }
+            try {
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inSampleSize = 8;
+                android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeFile(spots.photoFile(photo).getPath(), o);
+                thumb.setImageBitmap(b);
+            } catch (RuntimeException e) {
+                thumb.setImageDrawable(null);
+            }
+        }
+    }
+
+    private void spotForm(final Spot s, final boolean isNew) {
+        final SpotForm f = new SpotForm(s, isNew);
+        form = f;
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(18), px(8), px(18), px(4));
+        TextView where = text(String.format(Locale.US, "%.5f, %.5f", s.lat, s.lon), 13, Color.GRAY, false);
+        box.addView(where);
+        final EditText name = new EditText(ctx);
+        name.setHint("Name");
+        name.setSingleLine(true);
+        name.setText(s.name == null ? "" : s.name);
+        box.addView(name);
+        final EditText note = new EditText(ctx);
+        note.setHint("Note (gate code, what is here...)");
+        note.setMinLines(2);
+        note.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        note.setText(s.note == null ? "" : s.note);
+        box.addView(note);
+        TextView catLabel = text("Category", 13, Color.GRAY, false);
+        catLabel.setPadding(0, px(10), 0, px(4));
+        box.addView(catLabel);
+        final TextView[] chips = new TextView[Spot.Category.values().length];
+        LinearLayout catRow = row();
+        for (int i = 0; i < chips.length; i++) {
+            final Spot.Category c = Spot.Category.values()[i];
+            final int idx = i;
+            chips[i] = text(c.label, 14, Color.BLACK, false);
+            chips[i].setPadding(px(12), px(8), px(12), px(8));
+            chips[i].setOnClickListener(v -> { f.cat = c; paintCats(chips, f.cat); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = px(6);
+            catRow.addView(chips[idx], lp);
+        }
+        paintCats(chips, f.cat);
+        HorizontalScrollView hs = new HorizontalScrollView(ctx);
+        hs.addView(catRow);
+        box.addView(hs);
+        f.photoText = text("", 13, Color.GRAY, false);
+        f.photoText.setPadding(0, px(10), 0, px(4));
+        box.addView(f.photoText);
+        f.thumb = new ImageView(ctx);
+        f.thumb.setAdjustViewBounds(true);
+        f.thumb.setMaxHeight(px(140));
+        box.addView(f.thumb, new LinearLayout.LayoutParams(px(200), -2));
+        LinearLayout pr = row();
+        TextView cam = button("Camera", this::takePhoto), gal = button("Gallery", this::pickPhoto), none = button("Remove photo", () -> { f.photo = null; f.showPhoto(); });
+        for (TextView b : new TextView[]{cam, gal, none}) {
+            b.setTextColor(Color.BLACK);
+            b.setBackgroundColor(0xffe6e8ee);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = px(6);
+            pr.addView(b, lp);
+        }
+        box.addView(pr, gap(6));
+        f.showPhoto();
+        ScrollView sv = new ScrollView(ctx);
+        sv.addView(box);
+        AlertDialog.Builder b = new AlertDialog.Builder(ctx).setTitle(isNew ? "Save spot" : "Edit spot").setView(sv)
+                .setPositiveButton("Save", (d, w) -> {
+                    s.name = name.getText().toString().trim();
+                    s.note = note.getText().toString().trim();
+                    s.category = f.cat;
+                    if (s.photo != null && !s.photo.equals(f.photo)) //noinspection ResultOfMethodCallIgnored
+                        spots.photoFile(s.photo).delete();
+                    s.photo = f.photo;
+                    if (!spots.put(s)) Toast.makeText(ctx, "Could not save the spot (is the tablet full?).", Toast.LENGTH_LONG).show();
+                    surface.setSpots(spots.list());
+                    if (pin != null && Math.abs(pin.lat - s.lat) < 1e-7 && Math.abs(pin.lon - s.lon) < 1e-7) { pin = null; surface.clearPin(); }
+                    form = null;
+                    rebuildView();
+                })
+                .setNegativeButton("Cancel", (d, w) -> {
+                    if (f.photo != null && !f.photo.equals(s.photo)) //noinspection ResultOfMethodCallIgnored
+                        spots.photoFile(f.photo).delete();       // a photo taken for a spot that was not saved
+                    form = null;
+                });
+        if (!isNew) b.setNeutralButton("Delete", (d, w) -> confirmDelete(s));
+        b.show();
+    }
+
+    private void paintCats(TextView[] chips, Spot.Category on) {
+        for (int i = 0; i < chips.length; i++) {
+            boolean sel = Spot.Category.values()[i] == on;
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(sel ? Color.parseColor(on.color) : 0xffe6e8ee);
+            bg.setCornerRadius(18 * dp);
+            chips[i].setBackground(bg);
+        }
+    }
+
+    private void confirmDelete(final Spot s) {
+        new AlertDialog.Builder(ctx).setTitle("Delete " + s.title() + "?").setMessage("This removes the spot and its photo from the tablet.")
+                .setPositiveButton("Delete", (d, w) -> {
+                    spots.delete(s);
+                    surface.setSpots(spots.list());
+                    rebuildView();
+                }).setNegativeButton("Keep", null).show();
+    }
+
+    private void spotMenu(final Spot s) {
+        final String[] items = {"Go to", "Edit", "Delete"};
+        new AlertDialog.Builder(ctx).setTitle(s.title() + " · " + s.category.label).setMessage(s.note == null ? "" : s.note)
+                .setItems(items, (d, which) -> {
+                    if (which == 0) goToSpot(s);
+                    else if (which == 1) spotForm(s, false);
+                    else confirmDelete(s);
+                }).setNegativeButton("Close", null).show();
+    }
+
+    private void goToSpot(Spot s) {
+        follow = false;
+        refreshButtons();
+        surface.goTo(s.lat, s.lon, 17);
+    }
+
+    private void showSpots() {
+        if (spots.list().isEmpty()) {
+            new AlertDialog.Builder(ctx).setTitle("Saved spots").setMessage("No saved spots yet. Long-press the map where you want one, or search for a place and tap Save spot. "
+                    + "Spots are kept on the tablet and work with no connection.").setPositiveButton("Close", null).show();
+            return;
+        }
+        double la = haveFix ? lastLat : MapPresets.HOME_LAT, lo = haveFix ? lastLon : MapPresets.HOME_LON;
+        LinearLayout list = new LinearLayout(ctx);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(px(12), px(4), px(12), px(4));
+        final AlertDialog[] dlg = new AlertDialog[1];
+        List<Spot> sorted = new ArrayList<>(spots.list());
+        final double fla = la, flo = lo;
+        java.util.Collections.sort(sorted, (x, y) -> Double.compare(MapSearch.distanceM(fla, flo, x.lat, x.lon), MapSearch.distanceM(fla, flo, y.lat, y.lon)));
+        for (final Spot s : sorted) {
+            LinearLayout r = new LinearLayout(ctx);
+            r.setOrientation(LinearLayout.VERTICAL);
+            r.setPadding(px(8), px(8), px(8), px(8));
+            r.addView(text(s.title(), 16, Color.BLACK, true));
+            r.addView(text(s.category.label + " · " + MapSearch.distanceText(MapSearch.distanceM(fla, flo, s.lat, s.lon)) + (s.photo != null ? " · photo" : ""), 12, Color.GRAY, false));
+            if (s.note != null && !s.note.isEmpty()) r.addView(text(s.note, 13, Color.DKGRAY, false));
+            r.setOnClickListener(v -> { dlg[0].dismiss(); spotMenu(s); });
+            list.addView(r);
+        }
+        ScrollView sv = new ScrollView(ctx);
+        sv.addView(list);
+        dlg[0] = new AlertDialog.Builder(ctx).setTitle("Saved spots (" + spots.list().size() + "), nearest first").setView(sv)
+                .setPositiveButton("Export GPX", (d, w) -> exportGpx()).setNegativeButton("Close", null).show();
+    }
+
+    private void exportGpx() {
+        String ts = new java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new java.util.Date());
+        String name = LogNames.named(Catalog.vehicle(), "spots-" + ts + ".gpx");
+        Uri u = DriveLogStore.saveText(ctx, name, Gpx.write(spots.list(), "Jeep Dash"), "application/gpx+xml");
+        Toast.makeText(ctx, u == null ? "Could not write the GPX file (needs Android 10 or newer and free space)." : "Saved Downloads/JeepDash/" + name, Toast.LENGTH_LONG).show();
+    }
+
+    // ---------------- photos for a spot ----------------
+
+    private void takePhoto() {
+        try {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.MediaColumns.DISPLAY_NAME, "Jeep spot " + System.currentTimeMillis() + ".jpg");
+            cv.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+            if (android.os.Build.VERSION.SDK_INT >= 29) cv.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/JeepDash");
+            cameraUri = ctx.getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+            if (cameraUri == null) throw new IllegalStateException("no place for the photo");
+            Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, cameraUri);
+            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            host.activity().startActivityForResult(i, REQ_CAMERA);
+        } catch (android.content.ActivityNotFoundException e) {
+            Toast.makeText(ctx, "No camera app found. Use Gallery.", Toast.LENGTH_LONG).show();
+        } catch (RuntimeException e) {
+            Toast.makeText(ctx, "Could not start the camera: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void pickPhoto() {
+        try {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+            host.activity().startActivityForResult(i, REQ_GALLERY);
+        } catch (android.content.ActivityNotFoundException e) {
+            Toast.makeText(ctx, "No gallery app found.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** The Jeep Center passes the camera and gallery answers here. */
+    void onActivityResult(int req, int res, Intent data) {
+        if (req != REQ_CAMERA && req != REQ_GALLERY) return;
+        final SpotForm f = form;
+        final Uri from = req == REQ_CAMERA ? cameraUri : data == null ? null : data.getData();
+        if (res != Activity.RESULT_OK || from == null || f == null) {
+            if (req == REQ_CAMERA && cameraUri != null) {
+                try { ctx.getContentResolver().delete(cameraUri, null, null); } catch (RuntimeException ignored) { }
+            }
+            return;
+        }
+        new Thread(() -> {
+            final String name = spots.copyPhoto(from, f.spot.id);
+            main.post(() -> {
+                if (name == null) { Toast.makeText(ctx, "Could not read that photo.", Toast.LENGTH_LONG).show(); return; }
+                if (f.photo != null && !f.photo.equals(f.spot.photo)) //noinspection ResultOfMethodCallIgnored
+                    spots.photoFile(f.photo).delete();
+                f.photo = name;
+                if (f.photoText != null) f.showPhoto();
+            });
+        }, "map-photo").start();
     }
 }

@@ -41,9 +41,25 @@ final class MapKit {
         Dispatcher d = new Dispatcher();
         d.setMaxRequestsPerHost(MapLimits.MAX_PARALLEL);
         d.setMaxRequests(16);
+        // the USGS imagery server is a free government service: at most 3 requests at once there
+        final java.util.concurrent.Semaphore usgs = new java.util.concurrent.Semaphore(MapLimits.SAT_PARALLEL);
         OkHttpClient client = new OkHttpClient.Builder()
                 .dispatcher(d)
-                .addInterceptor(chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", ua).build()))
+                .addInterceptor(chain -> {
+                    okhttp3.Request req = chain.request().newBuilder().header("User-Agent", ua).build();
+                    if (!MapLimits.SAT_HOST.equals(req.url().host())) return chain.proceed(req);
+                    try {
+                        usgs.acquire();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("interrupted");
+                    }
+                    try {
+                        return chain.proceed(req);
+                    } finally {
+                        usgs.release();
+                    }
+                })
                 .build();
         HttpRequestUtil.setOkHttpClient(client);
         ready = true;
@@ -69,6 +85,41 @@ final class MapKit {
             o.write(MapStyle.build(MapStyle.Theme.DARK, true).getBytes(StandardCharsets.UTF_8));
         }
         return "file://" + f.getAbsolutePath();
+    }
+
+    /** The satellite download style (imagery only), as a file:// address. */
+    static String satDownloadStyleUrl(Context c) throws IOException {
+        File dir = new File(c.getFilesDir(), "map");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no folder " + dir);
+        File f = new File(dir, "download-style-sat.json");
+        try (FileOutputStream o = new FileOutputStream(f)) {
+            o.write(MapStyle.buildSatelliteDownload().getBytes(StandardCharsets.UTF_8));
+        }
+        return "file://" + f.getAbsolutePath();
+    }
+
+    /** The folder for what the map keeps on the tablet (spots, public land, search index). */
+    static File dir(Context c, String sub) {
+        File d = new File(new File(c.getFilesDir(), "map"), sub);
+        //noinspection ResultOfMethodCallIgnored
+        d.mkdirs();
+        return d;
+    }
+
+    /** The public land fill's hatch: diagonal green lines on a faint green, a 32 px tile that repeats without a seam. */
+    static Bitmap hatch(float density) {
+        int s = 32;
+        Bitmap b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(0x2b2fa05a);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xcc3ddc84);
+        p.setStrokeWidth(2.2f * Math.max(1f, density / 2f));
+        p.setStyle(Paint.Style.STROKE);
+        c.drawLine(0, s, s, 0, p);
+        c.drawLine(-s / 2f, s / 2f, s / 2f, -s / 2f, p);
+        c.drawLine(s / 2f, s * 1.5f, s * 1.5f, s / 2f, p);
+        return b;
     }
 
     /** Free bytes where the offline tiles are kept. */

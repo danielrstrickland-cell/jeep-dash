@@ -150,6 +150,12 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
     }
 
     @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (map != null) map.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
     protected void onDestroy() {
         if (map != null) { map.destroy(); map = null; }
         super.onDestroy();
