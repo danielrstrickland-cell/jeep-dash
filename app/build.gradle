@@ -80,4 +80,9 @@ dependencies {
     implementation('com.google.android.filament:gltfio-android:1.69.5') { exclude group: 'androidx.annotation' }
     // Text extraction from the owner's own PDF manuals (Maintenance > Manual search). Apache 2.0.
     implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
+    // The offline map (Jeep Center > Map and the Map gauge): MapLibre Native, BSD 2-clause, no Google. Tiles are OpenFreeMap's
+    // (OpenStreetMap data, ODbL) and AWS Terrain Tiles (USGS 3DEP); see MapLimits. OkHttp is named here because the map's
+    // network client (the User-Agent and the 4-connection limit OpenFreeMap asks for) is set in MapKit.
+    implementation 'org.maplibre.gl:android-sdk:13.8.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
 }

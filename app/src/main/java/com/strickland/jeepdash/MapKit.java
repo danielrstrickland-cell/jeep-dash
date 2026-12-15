@@ -1,0 +1,129 @@
+package com.strickland.jeepdash;
+
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.StatFs;
+
+import com.strickland.jeepdash.core.MapLimits;
+import com.strickland.jeepdash.core.MapStyle;
+
+import org.maplibre.android.MapLibre;
+import org.maplibre.android.module.http.HttpRequestUtil;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+import okhttp3.Dispatcher;
+import okhttp3.OkHttpClient;
+
+/** The map's one-time setup (MapLibre, the network client OpenFreeMap's terms ask for) and small helpers shared by the Map tab and the gauge. */
+final class MapKit {
+    private MapKit() { }
+
+    private static boolean ready;
+
+    /** Safe to call many times; must run before a MapView is made. */
+    static synchronized void init(Context c) {
+        if (ready) return;
+        Context app = c.getApplicationContext();
+        MapLibre.getInstance(app);
+        // OpenFreeMap: a User-Agent that names the app, and at most 4 requests at once to the tile server
+        final String ua = MapLimits.userAgent(versionName(app));
+        Dispatcher d = new Dispatcher();
+        d.setMaxRequestsPerHost(MapLimits.MAX_PARALLEL);
+        d.setMaxRequests(16);
+        OkHttpClient client = new OkHttpClient.Builder()
+                .dispatcher(d)
+                .addInterceptor(chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", ua).build()))
+                .build();
+        HttpRequestUtil.setOkHttpClient(client);
+        ready = true;
+    }
+
+    static String versionName(Context c) {
+        try {
+            return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * The style the offline downloads use, as a file:// address (a download takes a style address, not JSON text). It has the same
+     * sources as every look, so the tiles it fetches are the ones every look shows. Rewritten each time so it follows the app.
+     */
+    static String downloadStyleUrl(Context c) throws IOException {
+        File dir = new File(c.getFilesDir(), "map");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no folder " + dir);
+        File f = new File(dir, "download-style.json");
+        try (FileOutputStream o = new FileOutputStream(f)) {
+            o.write(MapStyle.build(MapStyle.Theme.DARK, true).getBytes(StandardCharsets.UTF_8));
+        }
+        return "file://" + f.getAbsolutePath();
+    }
+
+    /** Free bytes where the offline tiles are kept. */
+    static long freeBytes(Context c) {
+        try {
+            StatFs fs = new StatFs(c.getFilesDir().getAbsolutePath());
+            return fs.getAvailableBytes();
+        } catch (RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** True on Wi-Fi or any other unmetered network (what "Wi-Fi only" allows). */
+    static boolean onWifi(Context c) {
+        try {
+            ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+            Network n = cm == null ? null : cm.getActiveNetwork();
+            NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+            return nc != null && (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    static boolean online(Context c) {
+        try {
+            ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+            Network n = cm == null ? null : cm.getActiveNetwork();
+            NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+            return nc != null && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** The Jeep's arrow (points up = north when the rotation is 0). */
+    static Bitmap arrow(float density) {
+        int s = Math.round(46 * density);
+        Bitmap b = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        Path p = new Path();
+        p.moveTo(s * 0.5f, s * 0.06f);
+        p.lineTo(s * 0.84f, s * 0.90f);
+        p.lineTo(s * 0.5f, s * 0.70f);
+        p.lineTo(s * 0.16f, s * 0.90f);
+        p.close();
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(0xffffffff);
+        paint.setStyle(Paint.Style.FILL);
+        c.drawPath(p, paint);
+        paint.setColor(0xff0b1220);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2.5f * density);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        c.drawPath(p, paint);
+        return b;
+    }
+}

@@ -101,6 +101,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     // the Holo look: its layers, the 3D truck, its motion and its frame clock
     private static final int REQ_FULL = 41, REQ_LITE = 42;
     private FrameLayout root;
+    private MapGauges mapGauges;
     private final HoloState holoState = new HoloState();
     private HoloTheme holoTheme;
     private HoloBackView backView;
@@ -143,6 +144,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         root = new FrameLayout(this);
         root.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        mapGauges = new MapGauges(this, root, view, () -> service, () -> look);
         if (prefs.getBoolean(SCENE_LIVE, false))
             prefs.edit().putLong(SCENE_OFF, buildNumber()).remove(SCENE_LIVE).commit();
         applyLook();
@@ -291,6 +293,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         syncNight();
         startLink();
         bound = bindService(new Intent(this, LinkService.class), this, Context.BIND_AUTO_CREATE);
+        mapGauges.start();
         if (view.chrome.music) {
             music.start();
             // Ask for notification access whenever the button is on without it (once per screen visit).
@@ -311,6 +314,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         tablet.stop();
         night.stop();
         if (service != null) service.removeListener(this);
+        mapGauges.stop();                 // map gauges and their GPS stop with the screen
         service = null;
         if (bound) {
             unbindService(this);
@@ -1134,13 +1138,44 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         Layout l = view.layout();
         GaugeSpec g = l == null ? null : l.find(key);
         if (g != null && g.type == GaugeType.TRUCK) showHoloSettings();
+        else if (g != null && g.isMap()) showMapGauge(l, g);
         else if (g != null) GaugeSettingsDialog.show(this, l, g, look, this::saveLayout);
     }
 
     @Override
     public void onLayoutEdited() { saveLayout(); }
 
+    /** The Jeep can add a map as well as a value gauge (EDIT, + GAUGE). */
     private void addGauge() {
+        Layout l = view.layout();
+        if (l == null) return;
+        if (Catalog.vehicle() != Vehicle.JEEP) { addValueGauge(); return; }
+        final String[] items = {"A value gauge", "Map, follow with heading up", "Map, follow with north up"};
+        new AlertDialog.Builder(this).setTitle("Add").setItems(items, (d, which) -> {
+            if (which == 0) { addValueGauge(); return; }
+            Layout cur = view.layout();
+            if (cur == null) return;
+            int n = 1;
+            while (cur.find("g" + n) != null) n++;
+            float w = Math.min(380, view.widthDp() * 0.4f), h = Math.min(300, view.heightDp() * 0.5f);
+            GaugeSpec g = new GaugeSpec("g" + n, which == 1 ? GaugeSpec.MAP_HEADING_UP : GaugeSpec.MAP_NORTH_UP, GaugeType.MAP,
+                    view.widthDp() / 2 - w / 2, view.heightDp() / 2 - h / 2, w, h);
+            cur.add(g);
+            saveLayout();
+        }).setNegativeButton("Cancel", null).show();
+    }
+
+    /** A map gauge's own settings: heading up or north up, or delete it. */
+    private void showMapGauge(final Layout l, final GaugeSpec g) {
+        final String[] items = {"Follow, heading up", "Follow, north up", "Delete this map"};
+        new AlertDialog.Builder(this).setTitle("Map gauge").setItems(items, (d, which) -> {
+            if (which == 2) l.remove(g.key);
+            else g.paramId = which == 0 ? GaugeSpec.MAP_HEADING_UP : GaugeSpec.MAP_NORTH_UP;
+            saveLayout();
+        }).setNegativeButton("Close", null).show();
+    }
+
+    private void addValueGauge() {
         Layout l = view.layout();
         if (l == null) return;
         int n = 1;

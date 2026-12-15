@@ -541,6 +541,11 @@ public class DashView extends View implements HoloLoop.Layers {
             c.drawRect(g.x, g.y, g.x + g.w, g.y + g.h, editPaint);
             editPaint.setPathEffect(null);
             editPaint.setStyle(Paint.Style.FILL);
+            if (g.isMap()) {                            // the map itself is paused while editing: say what the box is
+                editPaint.setColor(0xffffd400);
+                editPaint.setTextSize(18);
+                c.drawText("MAP \u00b7 " + (g.mapHeadingUp() ? "follow, heading up" : "follow, north up"), g.x + 10, g.y + 26, editPaint);
+            }
             float hx = g.x + g.w, hy = g.y + g.h;
             editPaint.setColor(0xcc000000);
             c.drawRect(hx - 26, hy - 26, hx, hy, editPaint);

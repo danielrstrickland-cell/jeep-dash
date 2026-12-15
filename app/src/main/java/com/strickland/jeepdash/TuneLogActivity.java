@@ -312,6 +312,7 @@ public class TuneLogActivity extends Activity implements ServiceConnection, Link
             }
             writer = DriveLogStore.writer(this, file);
             Set<String> tablet = GpsFeed.usable(this) ? new HashSet<>(Arrays.asList("gps_mph", "gps_accuracy_m")) : new HashSet<String>();
+            if (GpsFeed.usable(this)) tablet.addAll(Arrays.asList(com.strickland.jeepdash.core.DrivePositions.IDS));     // positions go after the other columns
             log = new TuneLog(writer, selected, wall, Catalog::byId, tablet);
         } catch (IOException e) {
             note.setText("Could not create the log file: " + e.getMessage());

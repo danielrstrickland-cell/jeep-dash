@@ -40,6 +40,7 @@ public final class TuneLog {
     private final SpeedCalibration calibration;
     private SpeedCalibration.Result speedResult;
     private long lastGpsAt = Long.MIN_VALUE;
+    private final boolean positions;
 
     /** Uses the Jeep's catalog. */
     public TuneLog(Writer out, LogProfile profile, long wallStartMs) throws IOException {
@@ -73,12 +74,15 @@ public final class TuneLog {
             if (c.param.id.equals("gps_mph")) pairs = true;
         }
         this.calibration = pairs && pcm ? new SpeedCalibration() : null;
+        // a log with GPS speed also gets the position, after every other column (see DrivePositions)
+        this.positions = pairs && tabletIds.contains(DrivePositions.LAT);
         StringBuilder sb = new StringBuilder("# profile=").append(profile.id).append('\n')
                 .append("# vehicle=").append(this.vehicle).append('\n')
                 .append("# started=").append(Instant.ofEpochMilli(wallStartMs)).append('\n');
         if (!missing.isEmpty()) sb.append("# missing=").append(String.join(";", missing)).append('\n');
         sb.append("time_ms,vehicle");
         for (Channel c : channels) sb.append(',').append(c.label).append(" (").append(ascii(c.param.baseUnit)).append(')');
+        if (positions) for (String id : DrivePositions.IDS) sb.append(',').append(id);
         out.write(sb.append('\n').toString());
     }
 
@@ -125,6 +129,11 @@ public final class TuneLog {
         StringBuilder sb = new StringBuilder().append(timeMs).append(',').append(vehicle);
         for (Channel c : channels) {
             Double d = v.get(c.param.id, nowMs);
+            sb.append(',');
+            if (d != null) sb.append(d);
+        }
+        if (positions) for (String id : DrivePositions.IDS) {
+            Double d = v.get(id, nowMs);
             sb.append(',');
             if (d != null) sb.append(d);
         }

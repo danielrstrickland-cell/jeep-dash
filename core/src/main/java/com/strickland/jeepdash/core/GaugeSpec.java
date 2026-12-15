@@ -22,6 +22,14 @@ public final class GaugeSpec {
     /** Holo look: how far in front of (+) or behind (-) the truck the panel floats, -2..2. */
     public int depth;
 
+    /** A MAP gauge keeps its mode where other gauges keep their value: follow with the heading up, or with north up. Neither is a Catalog value. */
+    public static final String MAP_HEADING_UP = "map_hu", MAP_NORTH_UP = "map_nu";
+
+    public boolean isMap() { return type == GaugeType.MAP; }
+
+    /** MAP gauge: true for heading-up (the default), false for north-up. */
+    public boolean mapHeadingUp() { return !MAP_NORTH_UP.equals(paramId); }
+
     public GaugeSpec(String key, String paramId, GaugeType type, float x, float y, float w, float h) {
         this.key = key; this.paramId = paramId; this.type = type;
         this.x = x; this.y = y; this.w = w; this.h = h;

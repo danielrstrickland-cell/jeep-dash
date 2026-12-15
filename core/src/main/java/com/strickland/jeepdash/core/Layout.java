@@ -75,7 +75,7 @@ public final class Layout {
 
     public Set<String> activeParamIds() {
         Set<String> ids = new LinkedHashSet<>();
-        for (GaugeSpec g : gauges) ids.add(g.paramId);
+        for (GaugeSpec g : gauges) if (!g.isMap()) ids.add(g.paramId);        // a map gauge reads no value from the car
         return ids;
     }
 
