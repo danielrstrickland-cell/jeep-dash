@@ -15,8 +15,10 @@ public final class MapDl {
 
     /** Every layer of an area, in the order the download does them. */
     public enum Layer {
-        MAP("Map", "map"), TERRAIN("Terrain", "terrain"), SATELLITE("Satellite", "satellite"), ROUTING("Routing", "routing"),
-        PUBLIC("Public land", "public land"), WMA("FWC wildlife area data", "fwc"), CONTOURS("Contours", "contours"), SEARCH("Search index", "search");
+        MAP("Map", "map"), TERRAIN("Terrain", "terrain"), SATELLITE("Satellite", "satellite"), COUNTY("County aerials (Palm Beach 2025)", "county"),
+        ROUTING("Routing", "routing"), PUBLIC("Public land", "public land"), WMA("FWC wildlife area data", "fwc"), CONTOURS("Contours", "contours"),
+        TRAIL("Florida Trail", "trail"), WETLANDS("Wetlands", "wetlands"), WATER("Water lines", "water"), INFO("FWC area info", "info"),
+        SEARCH("Search index", "search");
 
         public final String label, key;
 
@@ -43,14 +45,25 @@ public final class MapDl {
 
     /** The layers an area gets: map and terrain and public land always, the others as chosen; search index last (it reads the map). */
     public static List<Layer> plan(boolean satellite, boolean routing, boolean wma, boolean contours) {
+        return plan(satellite, false, routing, wma, contours, false, false, false, false);
+    }
+
+    /** The same with the county aerials and the Corbett extras (Florida Trail, wetlands, water lines, FWC area info). */
+    public static List<Layer> plan(boolean satellite, boolean county, boolean routing, boolean wma, boolean contours,
+                                   boolean trail, boolean wetlands, boolean water, boolean info) {
         List<Layer> l = new ArrayList<>();
         l.add(Layer.MAP);
         l.add(Layer.TERRAIN);
         if (satellite) l.add(Layer.SATELLITE);
+        if (county) l.add(Layer.COUNTY);
         if (routing) l.add(Layer.ROUTING);
         l.add(Layer.PUBLIC);
         if (wma) l.add(Layer.WMA);
         if (contours) l.add(Layer.CONTOURS);
+        if (trail) l.add(Layer.TRAIL);
+        if (wetlands) l.add(Layer.WETLANDS);
+        if (water) l.add(Layer.WATER);
+        if (info) l.add(Layer.INFO);
         l.add(Layer.SEARCH);
         return l;
     }
