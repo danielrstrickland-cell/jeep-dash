@@ -41,6 +41,9 @@ final class CodeHistoryStore {
         return h.isEmpty() ? null : android.text.TextUtils.join("\n", h.lines(TimeZone.getDefault()));
     }
 
+    /** Every code ever seen, most recently seen first (Jeep only; the caller checks the vehicle). */
+    static synchronized List<CodeHistory.Entry> entries(Context c) { return get(c).entries(); }
+
     /** How many different codes were seen in a read since this wall-clock time; null when the codes were never read. */
     static synchronized Integer countSince(Context c, long sinceMs) {
         CodeHistory h = get(c);

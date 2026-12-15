@@ -69,6 +69,7 @@ public final class TestMain {
             JeepCenterTest.class,
             LabTest.class,
             KwpCodesTest.class,
+            RunFigureTest.class,
             UnitsTest.class,
             NightHoursTest.class,
             FuelUseTest.class,

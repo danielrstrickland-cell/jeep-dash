@@ -752,7 +752,7 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
 
     private void buildReports() {
         body.addView(button("Drive report (warm-up, idle MAP and trim, volts, trends)", true), gapped());
-        body.getChildAt(0).setOnClickListener(v -> child(new Intent(this, DriveReportActivity.class)));
+        body.getChildAt(0).setOnClickListener(v -> child(new Intent(this, DriveReportFullActivity.class)));
         List<CenterLogs.Entry> all = allLogs();
         reportList("POWER RUNS", CenterLogs.only(all, CenterLogs.Kind.POWER));
         reportList("BRAKE TESTS", CenterLogs.only(all, CenterLogs.Kind.BRAKE));
