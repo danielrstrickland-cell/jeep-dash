@@ -92,6 +92,39 @@ public final class Protocols {
                 && inner[4] == 0x26 && (inner[5] & 0xff) <= 3 && inner[8] == 0x01;
     }
 
+    /** The RAM the Lab tab may peek at: SCI 26 bank 0F is clamped by the engine computer to $8000 to $8A4B (docs/sci-decode-3.md section 3). */
+    public static final int LAB_RAM_FIRST = 0x8000, LAB_RAM_LAST = 0x8A4B;
+
+    /**
+     * What the Jeep Center's Lab tab ({@link LabSource}) may send as a read, exactly and nothing else: {@code 61 04 00 02 f4 <id> 01}
+     * with id 00 to ef (never f0 to ff, which switch tables in the fast mode), {@code 14 <id>} with id 01 to 69, {@code 1a} and
+     * {@code 22} with parameter 01 to 04, and {@code 61 04 00 04 26 <bank> <hi> <lo> 01} with bank 0 to 3 (flash) or bank 0F with
+     * an address from $8000 to $8A4B (RAM). Every other command is refused: 13, 17, 18, 19, 21, 23, 24, 25, 27, 28, 29, 2c and the
+     * rest. Kept apart from {@link #allowed}: live data can never send these frames; the Lab asks this list (and only the
+     * speed changes {@code allowed} already lists go out with them).
+     */
+    public static boolean allowedLab(byte[] inner) {
+        if (inner == null || EngineTools.forbidden(inner) || inner.length < 7) return false;
+        if ((inner[0] & 0xff) != 0x61 || (inner[1] & 0xff) != 0x04 || inner[2] != 0 || inner[inner.length - 1] != 0x01) return false;
+        int n = inner[3] & 0xff, cmd = inner[4] & 0xff;
+        if (inner.length != 4 + n + 1) return false;
+        if (n == 2) {
+            int id = inner[5] & 0xff;
+            switch (cmd) {
+                case 0xf4: return id <= LAST_F4_ID;
+                case 0x14: return id >= 0x01 && id <= 0x69;
+                case 0x1a:
+                case 0x22: return id >= 0x01 && id <= 0x04;
+                default: return false;
+            }
+        }
+        if (n == 4 && cmd == 0x26) {
+            int bank = inner[5] & 0xff, addr = ((inner[6] & 0xff) << 8) | (inner[7] & 0xff);
+            return bank <= 3 || (bank == 0x0f && addr >= LAB_RAM_FIRST && addr <= LAB_RAM_LAST);
+        }
+        return false;
+    }
+
     private static final java.util.Set<String> FIXED = new java.util.HashSet<>();
     static {
         String[][] groups = {GENERIC_SETUP_PRE, {GENERIC_INIT, GENERIC_FIRST_QUERY}, GENERIC_SETUP_POST,

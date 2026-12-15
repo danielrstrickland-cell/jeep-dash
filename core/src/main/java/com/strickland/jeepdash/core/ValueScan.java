@@ -42,6 +42,17 @@ public final class ValueScan {
         this.answers = new String[lastId + 1][passes];
     }
 
+    /** The Lab tab's sweep: the Jeep's ids 01 to ef, one pass (a snapshot to diff against another). */
+    public static ValueScan singlePass() { return new ValueScan(Protocols.LAST_F4_ID, 1); }
+
+    /** The raw answer of one pass as hex ("3e 1a"), or null when none came back or it was not read. */
+    public synchronized String answerHex(int id, int pass) {
+        if (id < 0 || id > lastId || pass < 0 || pass >= passes) return null;
+        String a = answers[id][pass];
+        if (a == null || a.startsWith(NO_ANSWER)) return null;
+        return a.endsWith(RETRIED) ? a.substring(0, a.length() - RETRIED.length()) : a;
+    }
+
     /** The Cayenne's scan: measured-value groups 01 to ff (service 21, a read), two passes. */
     public static ValueScan cayenne() { return new ValueScan(0xff, 2); }
 

@@ -420,6 +420,22 @@ public final class PollRunner implements Poller {
         return answer;
     }
 
+    /**
+     * One read for the Jeep Center's Lab tab ({@link LabSource}), between two live-data reads: the Jeep line set up if it is not,
+     * the captured timing, then the fast speed for an F4 id or the slow speed for everything else (the way the misfire, switch and
+     * flash reads go), then exactly the frame {@link Protocols#allowedLab} accepts, and nothing else. Returns the raw answer, or null
+     * when none came back; an unanswered Lab read is not taken as the key going off and changes no counters of live data.
+     */
+    public synchronized byte[] labRead(LabSource source) throws IOException {
+        byte[] request = source.frame();
+        if (!Protocols.allowedLab(request)) throw new IllegalStateException("not a Lab read: " + Hex.str(request));
+        onJeepLine("for the Lab");
+        normalWait();
+        if (source.fast()) exchange(Hex.bytes(Protocols.SCI_FAST), false, ackMs);
+        else setup(Protocols.SCI_SLOW);
+        return transact(request, true, readMs).data;
+    }
+
     /** A scan read's answer (null = none) and whether it took the second ask. */
     public static final class ScanAnswer {
         public final byte[] data;

@@ -20,7 +20,7 @@ public final class CenterLogs {
         ENGINE_TEST("Engine test"), ENGINE_TOOL("Engine tool"), BACKUP_CHECK("Backup check"), DIAG_REC("Diag REC"),
         LINK("Link log"), TRACE("Trace"), CRASH("Crash report"), PERF("Performance"), BENCH("Benchmark"), GRAPHICS("Graphics"),
         PROBE("Probe"), SCAN("Scan"), VALUE_SCAN("Value scan"), POWER("Power run"), BRAKE("Brake test"), TRAIL("Trail log"),
-        TUNE("Tune log"), MAINTENANCE("Maintenance log"), BUNDLE("Debug bundle"), OTHER("Other");
+        TUNE("Tune log"), MAINTENANCE("Maintenance log"), BUNDLE("Debug bundle"), LAB("Lab export"), OTHER("Other");
         public final String label;
         Kind(String label) { this.label = label; }
     }
@@ -52,6 +52,7 @@ public final class CenterLogs {
         if (n.startsWith("jeepdash-graphics")) return Kind.GRAPHICS;
         if (n.startsWith("jeepdash-maintenance")) return Kind.MAINTENANCE;
         if (n.startsWith("diag-")) return Kind.DIAG_REC;
+        if (n.startsWith("lab-")) return Kind.LAB;
         if (n.startsWith("engine-test-")) return Kind.ENGINE_TEST;
         if (n.startsWith("engine-tool-")) return Kind.ENGINE_TOOL;
         if (n.startsWith("backup-check-")) return Kind.BACKUP_CHECK;

@@ -58,6 +58,8 @@ import com.strickland.jeepdash.core.TruckTest;
 import com.strickland.jeepdash.core.SpeedCorrection;
 import com.strickland.jeepdash.core.SpeedVolume;
 import com.strickland.jeepdash.core.TimingPulled;
+import com.strickland.jeepdash.core.LabQueue;
+import com.strickland.jeepdash.core.LabSource;
 import com.strickland.jeepdash.core.Trace;
 import com.strickland.jeepdash.core.ActuatorTests;
 import com.strickland.jeepdash.core.ValueScan;
@@ -838,6 +840,41 @@ public class LinkService extends Service {
             flashRunning = false;
             activeDirty = true;                     // live data sets its read list up again
         }
+        return true;
+    }
+
+    // ---------------- Jeep Center Lab tab (Jeep, reads only; see LabQueue, Protocols.allowedLab) ----------------
+
+    private final LabQueue lab = new LabQueue();
+
+    /** What the Lab tab wants read; the screen sets it and renews its lease while it is showing. */
+    public LabQueue lab() { return lab; }
+
+    /** True when Lab reads can run: the Jeep, with the dongle linked. */
+    public boolean labAvailable() { return jeep() && runner instanceof PollRunner; }
+
+    /** The link trace as text (what the Lab's trace viewer shows). */
+    public String traceText() { return trace.snapshot(); }
+
+    /** Starts a one-pass F4 sweep (ids 01 to ef) as a Lab snapshot; false when it cannot run now. Read it with {@link #scan()} when {@link #scanRunning()} is false. */
+    public boolean startLabSweep() {
+        if (!labAvailable() || scanOpen) return false;
+        scanUri = null;
+        scanName = null;
+        scanCsv = null;
+        scan = ValueScan.singlePass();
+        scanOpen = true;
+        return true;
+    }
+
+    /** Link thread: one Lab read between two live-data reads when one is due (1 to 2 a second at most); false when none. */
+    private boolean labStep(Poller r) throws IOException {
+        if (!(r instanceof PollRunner)) return false;
+        PollRunner p = (PollRunner) r;
+        LabSource src = lab.next(now(), !p.onGenericLine());
+        if (src == null) return false;
+        byte[] reply = p.labRead(src);
+        lab.record(src, reply, now());
         return true;
     }
 
@@ -2125,6 +2162,10 @@ public class LinkService extends Service {
                     continue;
                 }
                 if (flashStep(r)) {
+                    live = true;
+                    continue;
+                }
+                if (labStep(r)) {
                     live = true;
                     continue;
                 }
