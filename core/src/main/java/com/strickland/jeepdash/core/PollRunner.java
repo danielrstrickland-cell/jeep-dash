@@ -58,6 +58,8 @@ public final class PollRunner implements Poller {
     private long nextExtraMs;
     private volatile boolean parked, cranking;
     private boolean crankSocketNext;
+    private final ToolGate gate = new ToolGate();       // opened by a matching backup check, shut at key-off or when the link goes
+    private LongSupplier wall = System::currentTimeMillis;
 
     public PollRunner(DongleSession session, PollScheduler sched, LiveValues values, LongSupplier clock) {
         this.session = session;
@@ -70,6 +72,12 @@ public final class PollRunner implements Poller {
     void setTimeouts(int ackMs, int readMs, int slowMs) {
         this.ackMs = ackMs; this.readMs = readMs; this.setupMs = slowMs; this.wakeMs = slowMs;
     }
+
+    /** Test hook: the wall clock the backup-check pass is stamped with. */
+    void setWallClock(LongSupplier w) { wall = w; }
+
+    /** The lock on the engine tools: open only after "Check computer matches backup" matched in this key cycle. */
+    public ToolGate toolGate() { return gate; }
 
     /** Test hook: no real waiting. */
     void setSleeper(LongConsumer s) { sleeper = s; }
@@ -237,6 +245,7 @@ public final class PollRunner implements Poller {
      * leaves live data. Best effort; the Jeep line has nothing to stop.
      */
     public synchronized void leave() {
+        gate.close("The link was closed.");
         if (onLine != Source.GENERIC) return;
         onLine = null;
         try {
@@ -452,11 +461,14 @@ public final class PollRunner implements Poller {
         if (turning > 0) return FlashCheck.refused(FlashCheck.Outcome.ENGINE_RUNNING, volts);
         if (volts < FlashCheck.MIN_VOLTS) return FlashCheck.refused(FlashCheck.Outcome.LOW_BATTERY, volts);
         note("-- check computer matches backup: " + FlashCheck.TABLE.size() + " flash bytes by SCI 26 (reads only)");
-        return FlashCheck.run(addr -> {
+        FlashCheck.Result res = FlashCheck.run(addr -> {
             byte[] inner = FlashCheck.request(addr);
             if (!Protocols.allowedFlashRead(inner)) throw new IllegalStateException("not a flash read: " + Hex.str(inner));
             return FlashCheck.value(transact(inner, true, readMs).data, addr);
         }, volts);
+        if (res.outcome == FlashCheck.Outcome.MATCH) gate.pass(wall.getAsLong());      // every byte matched: the engine tools unlock
+        else gate.close("The last backup check did not match.");
+        return res;
     }
 
     /**
@@ -593,6 +605,145 @@ public final class PollRunner implements Poller {
         return false;
     }
 
+    // ---------------- engine tools (release 5): writes, behind the backup gate and a confirmed prompt ----------------
+
+    /** Passes of readings after a tool, to see the computer give the setting back. */
+    static final int TOOL_AFTER_PASSES = 6;
+    /** A target idle within this of where it started counts as given back. */
+    static final double TOOL_BACK_RPM = 40;
+
+    /**
+     * Runs one confirmed engine tool ({@link EngineTools}). Refuses, sending nothing, unless the backup gate is open (the matching
+     * "Check computer matches backup" in this key cycle), the request carries the owner's confirmation of its exact prompt, and
+     * the same checks as the running tests pass: speed 0, Park ticked and warm idle 175-230F, rpm 500-1300 for set idle; engine
+     * off for the resets and relay tests. Set idle sends the frame, then again on every pass of readings (a dead-man keep-alive of
+     * the one confirmed hold) until its time is up, Stop, or a check fails; the computer drops it by itself, nothing else to send.
+     * Relay tests send 13 mode, and always 13 00 at the end. A reset saves the readings first ({@code pre}), sends once, and reads
+     * the values again. Aborts on two missed readings or replies, rpm under 500, movement, coolant over 235F; a missed-reading
+     * abort also shuts the gate. The caller stops live data while it runs.
+     */
+    public synchronized ToolRun runTool(EngineTools.Request req, boolean parkConfirmed, java.util.function.BooleanSupplier stopAsked,
+                                        ToolRun.Listener listener, ToolRun.Preflight pre) throws IOException {
+        ToolRun run = new ToolRun(req, wall.getAsLong());
+        EngineTools.Tool t = req.tool;
+        ActuatorTests.Test probe = t.probe();
+        if (!req.confirmed()) return run.end("Not confirmed: the owner has not accepted the exact prompt.");
+        if (!gate.open()) return run.end(gate.why() + " Run \"Check computer matches backup\" first (engine off, key on).");
+        if (t.kind != EngineTools.Kind.IDLE && !Protocols.allowedTools(Hex.bytes(req.frame())))
+            return run.end("Not on the tools list.");
+        run.comment(gate.text());
+        onJeepLine("for an engine tool");
+        normalWait();
+        boolean idle = t.kind == EngineTools.Kind.IDLE;
+        ToolRun.Sample s = toolSample(run, ActuatorRun.Phase.BEFORE, listener);
+        String why = ActuatorTests.blocker(probe, s.snapshot(), parkConfirmed);
+        for (int i = 1; why == null && i < TEST_BASELINE_PASSES; i++) {
+            s = toolSample(run, ActuatorRun.Phase.BEFORE, listener);
+            why = ActuatorTests.blocker(probe, s.snapshot(), parkConfirmed);
+        }
+        if (why != null) return run.end(why);
+        if (!gate.open()) return run.end(gate.why());
+        if (stopAsked.getAsBoolean()) return run.end("Stopped before it began.");
+        if (pre != null) {
+            boolean saved;
+            try { saved = pre.save(run); } catch (IOException e) { saved = false; }
+            if (!saved) return run.end("The before-values could not be saved, so nothing was sent.");
+        }
+
+        note("-- engine tool: " + t.name + " (confirmed on the Engine tests screen)");
+        ActuatorTests.Answer a = sendTool(run, req.frame(), req, false);
+        if (a != ActuatorTests.Answer.RUNNING) {
+            if (a == ActuatorTests.Answer.NO_ANSWER && t.kind == EngineTools.Kind.RELAY) releaseTool(run);   // in case it started unheard
+            return run.end(a == ActuatorTests.Answer.REFUSED ? "The engine computer refused it." : "The engine computer did not answer.");
+        }
+        run.started();
+        if (t.kind == EngineTools.Kind.RESET) return finishReset(run, listener);
+
+        long t0 = clock.getAsLong();
+        String reason = null;
+        try {
+            int misses = 0, noReply = 0;
+            while (reason == null) {
+                if (stopAsked.getAsBoolean()) { reason = idle ? "Given back." : "Stopped."; break; }
+                s = toolSample(run, ActuatorRun.Phase.DURING, listener);
+                misses = s.rpm == null ? misses + 1 : 0;
+                reason = ActuatorTests.abort(probe, s.snapshot(), clock.getAsLong() - t0, misses);
+                if (reason != null && reason.startsWith("Readings")) gate.close("Readings stopped coming back during a tool.");
+                if (reason == null && !gate.open()) reason = "The backup gate closed (key off or link lost).";
+                if (reason == null && stopAsked.getAsBoolean()) reason = idle ? "Given back." : "Stopped.";
+                if (reason == null && idle) {                      // keep-alive of the one confirmed hold
+                    ActuatorTests.Answer again = sendTool(run, req.frame(), req, false);
+                    if (again == ActuatorTests.Answer.REFUSED) reason = "The engine computer ended it (its own checks).";
+                    else if (again == ActuatorTests.Answer.NO_ANSWER && ++noReply >= ActuatorTests.MAX_MISSES) {
+                        reason = "Replies stopped coming back.";
+                        gate.close("Replies stopped coming back during a tool.");
+                    } else if (again == ActuatorTests.Answer.RUNNING) noReply = 0;
+                }
+            }
+        } finally {
+            if (!idle) run.handedBack(releaseTool(run));
+        }
+        if (idle) {
+            // Nothing to send: the computer drops the idle by itself. Watch it come back.
+            Double before = run.average(ActuatorRun.Phase.BEFORE, "target");
+            for (int i = 0; i < TOOL_AFTER_PASSES; i++) {
+                ToolRun.Sample x = toolSample(run, ActuatorRun.Phase.AFTER, listener);
+                if (before != null && x.targetIdle != null && Math.abs(x.targetIdle - before) <= TOOL_BACK_RPM) { run.handedBack(true); break; }
+            }
+        }
+        return run.end(reason);
+    }
+
+    /** After a reset: read the values again (same reads as before) so the log shows the change. */
+    private ToolRun finishReset(ToolRun run, ToolRun.Listener l) throws IOException {
+        for (int i = 0; i < TEST_BASELINE_PASSES; i++) toolSample(run, ActuatorRun.Phase.AFTER, l);
+        return run.end("Sent. The computer took it.");
+    }
+
+    /** Readings for a tool: rpm and speed always, coolant for set idle, target idle for set idle, trim and idle air steps for a reset. */
+    private ToolRun.Sample toolSample(ToolRun run, ActuatorRun.Phase phase, ToolRun.Listener l) throws IOException {
+        EngineTools.Kind k = run.request.tool.kind;
+        exchange(Hex.bytes(Protocols.SCI_FAST), false, ackMs);
+        Double rpm = testRead("rpm"), mph = testRead("speed");
+        Double coolant = k == EngineTools.Kind.IDLE ? testRead("coolant") : null;
+        Double target = k == EngineTools.Kind.IDLE ? testRead("target_idle") : null;
+        Double ltft = k == EngineTools.Kind.RESET ? testRead("ltft") : null;
+        Double iac = k == EngineTools.Kind.RESET ? testRead("iac") : null;
+        Double iacCmd = k == EngineTools.Kind.RESET ? testRead("iac_cmd") : null;
+        ToolRun.Sample s = new ToolRun.Sample(clock.getAsLong(), phase, rpm, coolant, mph, target, ltft, iac, iacCmd);
+        run.add(s);
+        if (l != null) l.sample(run, s);
+        return s;
+    }
+
+    /**
+     * Sends one frame of a tool at the slow speed and reads the answer: only what {@link Protocols#allowedTools} lists, never
+     * anything {@link EngineTools#forbidden}. Every send and reply goes into the run's log and the trace.
+     */
+    private ActuatorTests.Answer sendTool(ToolRun run, String hex, EngineTools.Request req, boolean release) throws IOException {
+        byte[] inner = Hex.bytes(hex);
+        if (EngineTools.forbidden(inner) || !Protocols.allowedTools(inner)) throw new IllegalStateException("not a permitted tool frame: " + hex);
+        setup(Protocols.SCI_SLOW);
+        byte[] r = transact(inner, true, setupMs).data;
+        EngineTools.Tool t = req.tool;
+        ActuatorTests.Answer a;
+        if (t.kind == EngineTools.Kind.RELAY) a = ActuatorTests.answer(t.probe(), release, r);
+        else if (r == null) a = ActuatorTests.Answer.NO_ANSWER;
+        else if (t.kind == EngineTools.Kind.IDLE) a = (r[0] & 0xff) == 0x19 ? ActuatorTests.Answer.RUNNING : ActuatorTests.Answer.REFUSED;
+        else a = r.length == 1 && (r[0] == 0x00 || r[0] == 0x01) ? ActuatorTests.Answer.REFUSED : ActuatorTests.Answer.RUNNING;
+        run.add(new ToolRun.Send(clock.getAsLong(), hex, r == null ? "" : Hex.str(r), a.name().toLowerCase(java.util.Locale.US)));
+        return a;
+    }
+
+    /** Stops a relay test (13 00), asking up to three times. True once the computer confirms. */
+    private boolean releaseTool(ToolRun run) throws IOException {
+        for (int i = 0; i < 3; i++) {
+            if (sendTool(run, EngineTools.RELEASE, run.request, true) == ActuatorTests.Answer.RELEASED) return true;
+        }
+        note("-- engine tool: stop not confirmed (" + run.request.tool.name + ")");
+        return false;
+    }
+
     private void holdWorkingLine() {
         long t = clock.getAsLong();
         values.hold(t, t + MAX_BLOCK_MS);
@@ -680,6 +831,7 @@ public final class PollRunner implements Poller {
 
     /** The engine computer is silent: say so, and take every old reading off the screen. */
     private void keyOff() {
+        gate.close("The key went off (the engine computer stopped answering).");
         answering = false;
         values.clear();
     }

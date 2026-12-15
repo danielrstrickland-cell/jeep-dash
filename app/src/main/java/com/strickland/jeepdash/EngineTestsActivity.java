@@ -25,7 +25,9 @@ import android.widget.TextView;
 
 import com.strickland.jeepdash.core.ActuatorRun;
 import com.strickland.jeepdash.core.ActuatorTests;
+import com.strickland.jeepdash.core.EngineTools;
 import com.strickland.jeepdash.core.LiveValues;
+import com.strickland.jeepdash.core.ToolRun;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,6 +40,10 @@ import java.util.Map;
  * tests, for diagnosis only. Running tests (one injector off, purge shut or open) need Park confirmed here
  * and a warm idle; engine-off tests need the key on and the engine off. The tests run on the link thread
  * (LinkService, PollRunner.runTest), which checks everything again and always hands the output back.
+ *
+ * <p>Release 5 adds the amber "Engine tools (changes settings for a while)" section: set idle, reset learned values and the
+ * engine-off relay and coil tests (core EngineTools). Each is locked until "Check computer matches backup" has passed in this
+ * key cycle, each send asks first with a prompt naming exactly what is sent, and leaving the screen gives everything back.
  */
 public class EngineTestsActivity extends Activity implements ServiceConnection {
     private static final int BG = Color.rgb(11, 14, 18), PANEL = Color.rgb(20, 26, 34), BTN = Color.rgb(29, 37, 48),
@@ -60,6 +66,9 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
     private final List<TextView> dropValue = new ArrayList<>(), dropNote = new ArrayList<>();
     private final List<View> dropBar = new ArrayList<>();
     private TextView resultsText;
+    private TextView gateText, idleLabel, liveTrimLabel, liveMapLabel;
+    private int idleRpm = EngineTools.IDLE_DEFAULT_RPM;
+    private final Map<String, TextView> toolButtons = new java.util.HashMap<>();
 
     @Override
     protected void onCreate(Bundle b) {
@@ -109,7 +118,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text("Engine tests", 22, Color.WHITE);
         top.addView(title);
-        TextView sub = text("   diagnosis only · nothing is written to the engine computer", 13, DIM);
+        TextView sub = text("   tests only read and run · the tools at the bottom of the list change settings for a while", 13, DIM);
         top.addView(sub, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         chipRpm = chip(top);
         chipCoolant = chip(top);
@@ -158,6 +167,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
                 + "the app stops asking. Leaving this screen stops the test.", 12, DIM);
         note.setPadding(0, dp(10), 0, 0);
         left.addView(note);
+        buildTools(left);
 
         // right: the test under way and the results
         LinearLayout right = column();
@@ -176,6 +186,8 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         liveRpm = number(nums, "RPM");
         liveTrim = number(nums, "SHORT TRIM");
         liveMap = number(nums, "MANIFOLD kPa");
+        liveTrimLabel = (TextView) ((LinearLayout) liveTrim.getParent()).getChildAt(1);
+        liveMapLabel = (TextView) ((LinearLayout) liveMap.getParent()).getChildAt(1);
         liveLeft.addView(nums);
         liveBarTrack = row();
         liveBarTrack.setBackground(box(EDGE, EDGE));
@@ -230,6 +242,160 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         resultsText.setPadding(0, dp(8), 0, 0);
         res.addView(resultsText);
         return root;
+    }
+
+    // ---------------- engine tools (changes settings for a while) ----------------
+
+    private void buildTools(LinearLayout left) {
+        LinearLayout box = column();
+        box.setBackground(box(PANEL, AMBER));
+        box.setPadding(dp(12), dp(8), dp(12), dp(12));
+        LinearLayout.LayoutParams boxLp = matchWrap();
+        boxLp.topMargin = dp(16);
+        left.addView(box, boxLp);
+        TextView head = text("Engine tools (changes settings for a while)", 15, AMBER);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(head);
+        gateText = text("", 12, DIM);
+        gateText.setPadding(0, dp(4), 0, dp(4));
+        box.addView(gateText);
+        TextView check = button("Check computer matches backup", "needed once per key-on, engine off");
+        check.setOnClickListener(v -> { if (service != null) FlashCheckDialog.show(this, service); else message("The dash is not connected yet."); });
+        box.addView(check, matchWrap());
+
+        box.addView(header("SET IDLE · RUNNING, WARM, PARK"));
+        LinearLayout step = row();
+        step.setGravity(Gravity.CENTER_VERTICAL);
+        TextView minus = button("−50", "rpm");
+        minus.setOnClickListener(v -> { idleRpm = EngineTools.stepIdle(idleRpm, -EngineTools.IDLE_STEP_RPM); });
+        idleLabel = text("", 22, Color.WHITE);
+        idleLabel.setGravity(Gravity.CENTER);
+        TextView plus = button("+50", "rpm");
+        plus.setOnClickListener(v -> { idleRpm = EngineTools.stepIdle(idleRpm, EngineTools.IDLE_STEP_RPM); });
+        step.addView(minus, new LinearLayout.LayoutParams(dp(80), ViewGroup.LayoutParams.WRAP_CONTENT));
+        step.addView(idleLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        step.addView(plus, new LinearLayout.LayoutParams(dp(80), ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(step, matchWrap());
+        GridLayout hold = grid(2);
+        TextView go = button("Hold for " + EngineTools.HOLD_SECONDS + " s", "asks first");
+        go.setOnClickListener(v -> confirmTool(new EngineTools.Request(EngineTools.byId("idle"), idleRpm)));
+        toolButtons.put("idle", go);
+        TextView back = button("Give back", "stops asking");
+        back.setOnClickListener(v -> { if (service != null) service.stopTests(); });
+        hold.addView(go, cell(1));
+        hold.addView(back, cell(1));
+        box.addView(hold, matchWrap());
+
+        box.addView(header("RESET LEARNED VALUES · ENGINE OFF · NO UNDO"));
+        GridLayout reset = grid(2);
+        addTool(reset, "reset_trim", "Reset fuel trims", "saves the values first");
+        addTool(reset, "reset_iac", "Reset idle air", "saves the values first");
+        box.addView(reset, matchWrap());
+
+        box.addView(header("RELAYS AND COILS · KEY ON, ENGINE OFF"));
+        GridLayout relay = grid(3);
+        addTool(relay, "relay_asd", "ASD relay", "8 s");
+        for (int i = 1; i <= 5; i++) addTool(relay, "coil_" + i, "Coil " + i, "6 s");
+        box.addView(relay, matchWrap());
+
+        TextView note = text("Every send asks first and names exactly what it sends. They unlock only after the backup check "
+                + "above passes in this key-on, and lock again at key-off. The computer forgets set idle at key-off and gives it back on its own. "
+                + "Set idle needs Park ticked, a warm idle and 0 mph; the others need the engine off. Leaving this screen gives everything back.",
+                12, DIM);
+        note.setPadding(0, dp(10), 0, 0);
+        box.addView(note);
+    }
+
+    private void addTool(GridLayout g, String id, String label, String sub) {
+        TextView b = button(label, sub);
+        b.setOnClickListener(v -> confirmTool(EngineTools.Request.of(id)));
+        toolButtons.put(id, b);
+        g.addView(b, cell(1));
+    }
+
+    /** The prompt that names exactly what will be sent; Send confirms that very text, and only then is anything queued. */
+    private void confirmTool(EngineTools.Request req) {
+        if (service == null || !service.testsAvailable()) {
+            message("The dongle is not connected to the Jeep yet.");
+            return;
+        }
+        if (!service.toolsUnlocked()) {
+            message("Locked: " + service.toolsGateText() + "\n\nRun \"Check computer matches backup\" first (engine off, key on). "
+                    + "The tools unlock only when every byte matches, and lock again at key-off.");
+            return;
+        }
+        if (service.testsBusy() || service.toolBusy()) {
+            message("Something is already running. Press Stop first.");
+            return;
+        }
+        if (req.tool.kind == EngineTools.Kind.IDLE && !park.isChecked()) {
+            message("Tick \"Shifter in Park\" first.");
+            return;
+        }
+        final String shown = req.prompt();
+        new AlertDialog.Builder(this)
+                .setTitle(req.tool.name)
+                .setMessage(shown)
+                .setPositiveButton("Send", (d, w) -> {
+                    if (!req.confirm(shown) || service == null || !service.startTool(req, park.isChecked())) message("Could not start it now. Nothing was sent.");
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void refreshTools(LinkService s, long now, boolean busy) {
+        boolean unlocked = s != null && s.toolsUnlocked();
+        gateText.setText(s == null ? "Not connected." : (unlocked ? "● " : "○ locked: ") + s.toolsGateText());
+        gateText.setTextColor(unlocked ? GOOD : AMBER);
+        int n = EngineTools.idleN(idleRpm);
+        idleLabel.setText(String.format(Locale.US, "%d rpm", idleRpm) + (n * 8 == idleRpm ? "" : String.format(Locale.US, "  (sends %d)", n * 8)));
+        for (Map.Entry<String, TextView> e : toolButtons.entrySet()) e.getValue().setAlpha(unlocked ? 1f : 0.35f);
+    }
+
+    private void showTool(ToolRun run, boolean busy) {
+        EngineTools.Tool t = run.request.tool;
+        liveName.setText(t.name);
+        ToolRun.Sample last = run.last();
+        long first = -1, elapsed = 0;
+        for (ToolRun.Sample x : run.samples()) {
+            if (x.phase != com.strickland.jeepdash.core.ActuatorRun.Phase.DURING) continue;
+            if (first < 0) first = x.ms;
+            elapsed = x.ms - first;
+        }
+        if (t.kind == EngineTools.Kind.IDLE) {
+            liveTrimLabel.setText("TARGET IDLE");
+            liveMapLabel.setText("SENDS");
+            liveTrim.setText(last == null || last.targetIdle == null ? "—" : String.format(Locale.US, "%.0f", last.targetIdle));
+            liveMap.setText(String.valueOf(run.sendCount()));
+        } else if (t.kind == EngineTools.Kind.RESET) {
+            liveTrimLabel.setText("LONG TRIM %");
+            liveMapLabel.setText("IDLE AIR STEPS");
+            liveTrim.setText(last == null || last.ltft == null ? "—" : String.format(Locale.US, "%+.1f", last.ltft));
+            liveMap.setText(last == null || last.iac == null ? "—" : String.format(Locale.US, "%.0f", last.iac));
+        } else {
+            liveTrimLabel.setText("SENDS");
+            liveMapLabel.setText("");
+            liveTrim.setText(String.valueOf(run.sendCount()));
+            liveMap.setText("");
+        }
+        liveRpm.setText(last == null || last.rpm == null ? "—" : String.format(Locale.US, "%.0f", last.rpm));
+        if (!run.finished()) {
+            boolean during = run.wasStarted();
+            long left = Math.max(0, t.seconds * 1000L - elapsed);
+            liveTime.setText(!during ? "Checking, saving, sending…" : t.seconds > 0
+                    ? String.format(Locale.US, "%d s left%s", (left + 999) / 1000, t.kind == EngineTools.Kind.IDLE ? " · holding, asked again every pass" : "") : "Sent");
+            setBar(during && t.seconds > 0 ? Math.min(1f, elapsed / (t.seconds * 1000f)) : 0f);
+            liveNote.setText(t.what);
+        } else {
+            liveTime.setText("Finished");
+            setBar(run.wasStarted() ? 1f : 0f);
+            liveNote.setText(run.summary() + "  Saved in Downloads/JeepDash as engine-tool-….csv.");
+        }
+    }
+
+    private void resetLiveLabels() {
+        liveTrimLabel.setText("SHORT TRIM");
+        liveMapLabel.setText("MANIFOLD kPa");
     }
 
     private List<ActuatorTests.Test> cylinders() {
@@ -298,7 +464,18 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
 
         ActuatorRun run = s == null ? null : s.testRun();
         boolean busy = s != null && s.testsBusy();
-        stop.setAlpha(busy ? 1f : 0.35f);
+        boolean toolBusy = s != null && s.toolBusy();
+        refreshTools(s, now, toolBusy);
+        stop.setAlpha(busy || toolBusy ? 1f : 0.35f);
+        ToolRun tr = s == null ? null : s.toolRun();
+        if (tr != null && s.lastWasTool()) {
+            showTool(tr, toolBusy);
+            Map<String, ActuatorRun> done = s.testResults();
+            showButtons(done, run, busy);
+            showDrops(done);
+            return;
+        }
+        resetLiveLabels();
         if (run == null) {
             liveName.setText(busy ? "Starting…" : "No test running");
             liveTime.setText(busy ? "Checking the engine first" : "Pick a test on the left.");

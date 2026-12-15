@@ -26,6 +26,7 @@ public class PollRunnerTest {
         int speedRaw = 0;                 // mph x 64
         boolean refuseTests;              // the engine computer turns diagnostic tests down
         boolean silentTests;              // ... or does not answer them
+        boolean silentTools;              // the engine computer does not answer a set idle (19) or a reset (23 02, 23 03)
         int socketMv = -1;                // what the dongle's own 60 20 volts read answers (-1 = nothing)
         int transRaw = 0x95;              // SCI id 9b answer
         final java.util.Map<String, String> extra = new java.util.HashMap<>();   // answers to the extra read-only frames (2e, 2f, 1a)
@@ -71,6 +72,11 @@ public class PollRunnerTest {
                 return;
             }
             if (hex.equals("61 04 00 02 23 01 01")) { data(seq, "01 01 f0"); return; }
+            if (hex.startsWith("61 04 00 02 19 ") || hex.startsWith("61 04 00 02 23 0")) {   // set idle / reset: echo the command and parameter
+                if (silentTools) { reply(seq, "01 ff ff"); return; }
+                data(seq, String.format("%02x %02x", inner[4] & 0xff, inner[5] & 0xff));
+                return;
+            }
             if (hex.startsWith("61 04 00 03 25 ")) {          // running override: 25 item value value
                 if (silentTests) { reply(seq, "01 ff ff"); return; }
                 int item = inner[5] & 0xff, v = inner[6] & 0xff;

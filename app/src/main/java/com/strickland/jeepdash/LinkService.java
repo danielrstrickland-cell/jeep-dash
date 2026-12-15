@@ -917,7 +917,8 @@ public class LinkService extends Service {
      * sent unless the dash's checks pass; see ActuatorTests. False when tests cannot run now or some are queued.
      */
     public synchronized boolean startTests(java.util.List<ActuatorTests.Test> tests, boolean parkConfirmed) {
-        if (!testsAvailable() || !testQueue.isEmpty() || testRunning()) return false;
+        if (!testsAvailable() || !testQueue.isEmpty() || testRunning() || toolBusy()) return false;
+        lastWasTool = false;
         testPark = parkConfirmed;
         testStop = false;
         testNextAt = 0;
@@ -929,6 +930,8 @@ public class LinkService extends Service {
     public synchronized void stopTests() {
         testStop = true;
         testQueue.clear();
+        toolStop = true;                // an engine tool too: leaving the screen gives everything back
+        toolReq = null;
     }
 
     /** True while a test is running or more are queued. */
@@ -971,6 +974,89 @@ public class LinkService extends Service {
             testNextAt = now() + TEST_GAP_MS;
         }
         return true;
+    }
+
+    // ---------------- engine tools (release 5: writes, behind the backup gate; see core EngineTools) ----------------
+
+    private volatile com.strickland.jeepdash.core.EngineTools.Request toolReq;      // confirmed, waiting for the link thread
+    private volatile boolean toolPark, toolStop, toolActive, lastWasTool;
+    private volatile com.strickland.jeepdash.core.ToolRun toolRun;
+
+    /** True while the backup check has passed in this key cycle (the tools' lock is open). */
+    public boolean toolsUnlocked() {
+        Poller r = runner;
+        return r instanceof PollRunner && ((PollRunner) r).toolGate().open();
+    }
+
+    /** One line for the screen: when the backup check passed, or why the tools are locked. */
+    public String toolsGateText() {
+        Poller r = runner;
+        return r instanceof PollRunner ? ((PollRunner) r).toolGate().text() : "The dongle is not connected to the Jeep yet.";
+    }
+
+    /**
+     * Queues one confirmed tool for the link thread (live data pauses while it runs). False unless the request carries its
+     * confirmation, the lock is open and nothing else is running; the runner checks all of it again before sending.
+     */
+    public synchronized boolean startTool(com.strickland.jeepdash.core.EngineTools.Request req, boolean parkConfirmed) {
+        if (req == null || !req.confirmed() || !testsAvailable() || !toolsUnlocked() || toolReq != null || toolActive || testsBusy()) return false;
+        toolPark = parkConfirmed;
+        toolStop = false;
+        lastWasTool = true;
+        toolReq = req;
+        return true;
+    }
+
+    public boolean toolBusy() { return toolReq != null || toolActive; }
+
+    public com.strickland.jeepdash.core.ToolRun toolRun() { return toolRun; }
+
+    /** True when the last thing started on the Engine tests screen was a tool (not a diagnostic test). */
+    public boolean lastWasTool() { return lastWasTool; }
+
+    /** Link thread: runs a waiting tool; false when none is waiting. */
+    private boolean toolStep(Poller r) throws IOException {
+        com.strickland.jeepdash.core.EngineTools.Request req;
+        synchronized (this) {
+            req = toolReq;
+            if (req == null || !(r instanceof PollRunner)) return false;
+            toolReq = null;
+            toolActive = true;
+        }
+        final String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date());
+        setStatus(Status.LIVE, "Engine tool: " + req.tool.name);
+        com.strickland.jeepdash.core.ToolRun run;
+        try {
+            run = ((PollRunner) r).runTool(req, toolPark, () -> toolStop, (x, sample) -> toolRun = x, before -> saveToolBefore(before, stamp));
+        } catch (IOException e) {
+            com.strickland.jeepdash.core.ToolRun partial = toolRun;
+            if (partial != null && partial.request == req && !partial.finished()) saveToolLog(partial.end("The link was lost."), stamp);
+            throw e;
+        } finally {
+            activeDirty = true;                     // live data sets its read list up again
+            toolActive = false;
+        }
+        toolRun = run;
+        saveToolLog(run, stamp);
+        return true;
+    }
+
+    /** Before a reset is sent: keeps the current values and the trim-cell map in Downloads/JeepDash. False stops the reset. */
+    private boolean saveToolBefore(com.strickland.jeepdash.core.ToolRun before, String stamp) {
+        release3();
+        before.comment("trim_map (the dash's learned-trim cells before) " + trim.serialize());
+        Uri u = DriveLogStore.saveText(this, com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(),
+                "engine-tool-" + stamp + "-" + before.request.tool.id + "-before.csv"), before.csv(Catalog.vehicle()), "text/comma-separated-values");
+        note("-- engine tool: before-values " + (u != null ? "saved" : "NOT saved"));
+        return u != null;
+    }
+
+    /** Every send, reply and reading of the run, as "Jeep engine-tool-<date>-<tool>.csv" (the trace has the same exchanges). */
+    private void saveToolLog(com.strickland.jeepdash.core.ToolRun run, String stamp) {
+        Uri u = DriveLogStore.saveText(this, com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(),
+                "engine-tool-" + stamp + "-" + run.request.tool.id + ".csv"), run.csv(Catalog.vehicle()), "text/comma-separated-values");
+        if (u != null) DriveShare.kick(this);
+        note("-- engine tool: " + run.summary());
     }
 
     /** Saves the run, with every reading, as engine-test-YYYYMMDD-HHMMSS-<test>.csv in the logs folder. */
@@ -1977,6 +2063,10 @@ public class LinkService extends Service {
                     r.setActive(active);
                 }
                 doCodes(r);
+                if (toolStep(r)) {
+                    live = true;
+                    continue;
+                }
                 if (testStep(r)) {
                     live = true;
                     continue;

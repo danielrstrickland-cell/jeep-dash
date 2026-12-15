@@ -62,6 +62,7 @@ public final class TestMain {
             Release2Test.class,
             Release3Test.class,
             Release4Test.class,
+            Release5Test.class,
             KwpCodesTest.class,
             UnitsTest.class,
             NightHoursTest.class,

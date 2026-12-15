@@ -88,7 +88,7 @@ public final class Protocols {
      * Kept apart from {@link #allowed} so live data can never send it; only the engine-off check asks this.
      */
     public static boolean allowedFlashRead(byte[] inner) {
-        return inner != null && inner.length == 9 && inner[0] == 0x61 && inner[1] == 0x04 && inner[2] == 0x00 && inner[3] == 0x04
+        return inner != null && !EngineTools.forbidden(inner) && inner.length == 9 && inner[0] == 0x61 && inner[1] == 0x04 && inner[2] == 0x00 && inner[3] == 0x04
                 && inner[4] == 0x26 && (inner[5] & 0xff) <= 3 && inner[8] == 0x01;
     }
 
@@ -112,7 +112,7 @@ public final class Protocols {
      * anything can pass, whatever the rest of the app asks for; clearing codes has its own list below.
      */
     public static boolean allowed(byte[] inner) {
-        if (inner == null || inner.length < 2) return false;
+        if (inner == null || inner.length < 2 || EngineTools.forbidden(inner)) return false;
         if (FIXED.contains(Hex.str(inner))) return true;
         if (EXTRA_READS.contains(Hex.str(inner))) return true;
         if (silveradoLineSetup(inner)) return true;
@@ -266,10 +266,22 @@ public final class Protocols {
      * that live data can never send them; only the clear itself asks this.
      */
     public static boolean allowedWrite(byte[] inner) {
-        if (inner == null) return false;
+        if (inner == null) return false;      // not checked against EngineTools.forbidden: the captured clear's second frame is 23 01
         String hex = Hex.str(inner);
         return hex.equals(SciCodes.CLEAR) || hex.equals(SciCodes.CLEAR_ALL) || hex.equals(KwpCodes.CLEAR)
                 || hex.equals(Hex.str(SilveradoProtocol.wrap(SilveradoProtocol.clearCodes())));
+    }
+
+    /**
+     * What the engine tools runner ({@link EngineTools}, "Engine tools (changes settings for a while)") may send as a write,
+     * exactly: {@code 61 04 00 02 19 <n> 01} for n 75 to 137 (set idle 600 to 1096 rpm), {@code 23 02} and {@code 23 03} (reset
+     * learned fuel trims, reset idle-air learn), {@code 13 0A}, {@code 13 01}, {@code 13 02}, {@code 13 03}, {@code 13 23},
+     * {@code 13 24} (ASD relay and coil outputs, engine off) and {@code 13 00} (stop). 72 frames. Never 24, 28, 29, 2C or 23 01
+     * ({@link EngineTools#forbidden}). Kept apart from {@link #allowed} and {@link #allowedWrite}: live data, the scans and the
+     * code clear can never send any of these.
+     */
+    public static boolean allowedTools(byte[] inner) {
+        return inner != null && !EngineTools.forbidden(inner) && EngineTools.FRAMES.contains(Hex.str(inner));
     }
 
     public static byte[] genericRequest(int pid) {
