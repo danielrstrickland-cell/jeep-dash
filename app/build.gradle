@@ -85,4 +85,9 @@ dependencies {
     // network client (the User-Agent and the 4-connection limit OpenFreeMap asks for) is set in MapKit.
     implementation 'org.maplibre.gl:android-sdk:13.8.0'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    // Offline routing: BRouter's routing core (MIT, vendored under third_party/brouter) behind routing/BRouterEngine.
+    implementation project(':routing')
 }
+
+// The routing tests (a real route over BRouter's own test data, both profiles) run before every app build.
+tasks.named('preBuild') { dependsOn ':routing:runRoutingTests' }
