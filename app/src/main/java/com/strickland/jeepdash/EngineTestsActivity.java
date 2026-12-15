@@ -105,7 +105,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
 
         LinearLayout top = row();
         top.setBackgroundColor(PANEL);
-        top.setPadding(dp(18), dp(10), dp(18), dp(10));
+        top.setPadding(dp(16), dp(12), dp(16), dp(12));
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text("Engine tests", 22, Color.WHITE);
         top.addView(title);
@@ -131,11 +131,11 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         park.setText("Shifter in Park");
         park.setTextColor(Color.WHITE);
         park.setTextSize(16);
-        park.setPadding(dp(8), dp(10), dp(8), dp(10));
+        park.setPadding(dp(8), dp(12), dp(8), dp(12));
         park.setBackground(box(PANEL, AMBER));
         left.addView(park, matchWrap());
 
-        left.addView(header("ENGINE RUNNING · WARM IDLE"));
+        left.addView(header("Engine running · warm idle"));
         GridLayout cyls = grid(4);
         for (int c = 1; c <= 8; c++) addButton(cyls, "cyl" + c + "_off", "Cyl " + c, "off 10 s", 1);
         left.addView(cyls, matchWrap());
@@ -147,7 +147,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         addButton(more, "purge_open", "Purge fully open", "canister check", 1);
         left.addView(more, matchWrap());
 
-        left.addView(header("KEY ON · ENGINE OFF"));
+        left.addView(header("Key on · engine off"));
         GridLayout koeo = grid(3);
         addButton(koeo, "koeo_purge", "Purge click", "5 s", 1);
         addButton(koeo, "koeo_iac", "Idle air motor", "5 s", 1);
@@ -156,12 +156,12 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         TextView note = text("Each test stops on its own after its time, on Stop, if rpm falls below 500, coolant passes "
                 + "230°F, the Jeep moves, or readings stop. The engine computer also ends a running test by itself if "
                 + "the app stops asking. Leaving this screen stops the test.", 12, DIM);
-        note.setPadding(0, dp(10), 0, 0);
+        note.setPadding(0, dp(12), 0, 0);
         left.addView(note);
 
         // right: the test under way and the results
         LinearLayout right = column();
-        right.setPadding(dp(18), dp(12), dp(18), dp(12));
+        right.setPadding(dp(16), dp(12), dp(16), dp(12));
         body.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         LinearLayout live = row();
@@ -174,8 +174,8 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         liveLeft.addView(liveTime);
         LinearLayout nums = row();
         liveRpm = number(nums, "RPM");
-        liveTrim = number(nums, "SHORT TRIM");
-        liveMap = number(nums, "MANIFOLD kPa");
+        liveTrim = number(nums, "Short trim");
+        liveMap = number(nums, "Manifold kPa");
         liveLeft.addView(nums);
         liveBarTrack = row();
         liveBarTrack.setBackground(box(EDGE, EDGE));
@@ -183,7 +183,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         liveBar.setBackground(box(AMBER, AMBER));
         liveBarTrack.addView(liveBar, new LinearLayout.LayoutParams(0, dp(6), 0));
         LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
-        trackLp.topMargin = dp(10);
+        trackLp.topMargin = dp(12);
         liveLeft.addView(liveBarTrack, trackLp);
         liveNote = text("", 13, DIM);
         liveLeft.addView(liveNote);
@@ -198,15 +198,15 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
 
         LinearLayout res = column();
         res.setBackground(box(PANEL, PANEL));
-        res.setPadding(dp(16), dp(10), dp(16), dp(10));
+        res.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout.LayoutParams resLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
         resLp.topMargin = dp(12);
         right.addView(res, resLp);
-        res.addView(header("RPM DROP PER CYLINDER (bigger drop = cylinder doing more work)"));
+        res.addView(header("RPM drop per cylinder (bigger drop = cylinder doing more work)"));
         for (int c = 1; c <= 8; c++) {
             LinearLayout r = row();
             r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(0, dp(3), 0, dp(3));
+            r.setPadding(0, dp(4), 0, dp(4));
             r.addView(text("Cyl " + c, 15, Color.WHITE), new LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.WRAP_CONTENT));
             LinearLayout track = row();
             track.setBackground(box(BTN, BTN));
@@ -219,7 +219,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
             val.setGravity(Gravity.END);
             r.addView(val, new LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.WRAP_CONTENT));
             TextView n = text("", 14, DIM);
-            n.setPadding(dp(14), 0, 0, 0);
+            n.setPadding(dp(16), 0, 0, 0);
             r.addView(n, new LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT));
             res.addView(r);
             dropBar.add(bar);
@@ -408,7 +408,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         b.setGravity(Gravity.CENTER);
         b.setTextColor(Color.WHITE);
         b.setTextSize(16);
-        b.setPadding(dp(6), dp(10), dp(6), dp(10));
+        b.setPadding(dp(8), dp(12), dp(8), dp(12));
         b.setBackground(box(BTN, EDGE));
         android.text.SpannableString s = new android.text.SpannableString(label + "\n" + sub);
         s.setSpan(new android.text.style.RelativeSizeSpan(0.7f), label.length() + 1, s.length(), 0);
@@ -428,14 +428,13 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED),
                 GridLayout.spec(GridLayout.UNDEFINED, span, 1f));
         lp.width = 0;
-        lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
         return lp;
     }
 
     private TextView header(String s) {
-        TextView t = text(s, 12, DIM);
-        t.setLetterSpacing(0.1f);
-        t.setPadding(0, dp(12), 0, dp(6));
+        TextView t = text(s, 14, DIM);
+        t.setPadding(0, dp(12), 0, dp(8));
         return t;
     }
 
@@ -443,17 +442,17 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         LinearLayout c = column();
         TextView v = text("—", 32, Color.WHITE);
         c.addView(v);
-        c.addView(text(label, 11, DIM));
+        c.addView(text(label, 12, DIM));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.rightMargin = dp(28);
-        lp.topMargin = dp(6);
+        lp.topMargin = dp(8);
         parent.addView(c, lp);
         return v;
     }
 
     private TextView chip(LinearLayout parent) {
         TextView t = text("", 13, DIM);
-        t.setPadding(dp(10), dp(5), dp(10), dp(5));
+        t.setPadding(dp(12), dp(4), dp(12), dp(4));
         t.setBackground(box(BTN, BTN));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = dp(8);
@@ -471,6 +470,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         t.setText(s);
         t.setTextSize(sp);
         t.setTextColor(color);
+        t.setFontFeatureSettings("tnum");
         return t;
     }
 

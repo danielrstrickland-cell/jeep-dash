@@ -315,8 +315,8 @@ final class GaugeSettingsDialog {
     private static TextView label(Activity a, String s) {
         TextView t = new TextView(a);
         t.setText(s);
-        t.setTextSize(13);
-        t.setPadding(0, Math.round(10 * a.getResources().getDisplayMetrics().density), 0, 0);
+        t.setTextSize(14);
+        t.setPadding(0, Math.round(12 * a.getResources().getDisplayMetrics().density), 0, 0);
         return t;
     }
 
