@@ -395,7 +395,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         t.setText(s);
         t.setTextColor(color);
         t.setTextSize(size);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         return t;
     }
 
@@ -453,7 +453,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         });
         left.addView(followBtn, gap(0));
         left.addView(button("⌕  Search", this::toggleSearch), gap(8));
-        left.addView(button("★  Spots", this::showSpots), gap(8));
+        left.addView(button("Spots", this::showSpots), gap(8));
         left.addView(button("↓  Download area", this::toggleDownload), gap(8));
         wayBtn = button("", () -> {
             showBack = !showBack;
@@ -463,11 +463,11 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             update(true);
         });
         left.addView(wayBtn, gap(8));
-        left.addView(button("☰  Drives", this::showDrives), gap(8));
+        left.addView(button("Drives", this::showDrives), gap(8));
         left.addView(button("↩  Route back", this::routeBack), gap(8));
         left.addView(button("⏱  Commute", this::openCommute), gap(8));
-        left.addView(button("🌴  Scenic drives", this::openScenic), gap(8));
-        left.addView(button("♪  Voice", () -> ButlerSettingsDialog.show(ctx, nav)), gap(8));
+        left.addView(button("Scenic drives", this::openScenic), gap(8));
+        left.addView(button("Voice", () -> ButlerSettingsDialog.show(ctx, nav)), gap(8));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(210), -2, Gravity.TOP | Gravity.START);
         lp.setMargins(px(12), px(12), 0, 0);
         addView(left, lp);
