@@ -35,7 +35,7 @@
         android:name=".DashApp"
         android:allowBackup="false"
         android:label="Jeep Dash"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        android:theme="@style/AppTheme">
         <!-- Home ("Daniel's Dongle Play") is what the launcher opens; the boot check below runs when its Dash tile is first used. -->
         <activity
             android:name=".HomeActivity"

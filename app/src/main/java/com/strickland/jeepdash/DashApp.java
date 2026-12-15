@@ -37,6 +37,7 @@ public class DashApp extends Application {
         AddressJob.register();                      // the county address packs (Palm Beach, St. Lucie)
         ButlerJob.register();                       // the optional Butler voice model                          // the map areas too (and routing data, the search index)
         HomeNav.install(this);
+        PerfWatch.install(this);                    // screen load times, late frames, main-thread stalls, tablet load (Settings > Logging and sharing > Performance)
         // queue file read, network watcher and the Kindle socket are not needed for the first frame: off the main thread
         Thread late = new Thread(() -> {
             try {

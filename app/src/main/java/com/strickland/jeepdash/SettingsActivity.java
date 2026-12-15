@@ -33,7 +33,9 @@ import android.widget.Toast;
 import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.DashMenu;
 import com.strickland.jeepdash.core.HoloFace;
+import com.strickland.jeepdash.core.HomeGlass;
 import com.strickland.jeepdash.core.HomePalette;
+import com.strickland.jeepdash.core.HomeTiles;
 import com.strickland.jeepdash.core.NightHours;
 import com.strickland.jeepdash.core.PollRunner;
 import com.strickland.jeepdash.core.QualityMode;
@@ -77,6 +79,8 @@ public class SettingsActivity extends Activity implements ServiceConnection {
 
     private SharedPreferences prefs, link;
     private HomePalette pal;
+    private HomeGlassUi.Ink ink;                 // the Home screen's glass inks, so Settings matches it
+    private static final float[] SECTION_HUE = {215, 270, 190, 20, 140, 45, 210, 170, 30, 220};
     private Typeface face;
     private float dp;
     private boolean wide;
@@ -173,16 +177,17 @@ public class SettingsActivity extends Activity implements ServiceConnection {
     private void build() {
         String look = look();
         pal = HomePalette.forLook(look);
-        face = pal.mono ? Typeface.MONOSPACE : Typeface.DEFAULT;
+        face = HomeGlassUi.REG;
+        ink = new HomeGlassUi.Ink(dayNow());
         sections = SettingsModel.build(Catalog.vehicle(), look);
         if (SettingsModel.section(sections, sectionId) == null) sectionId = sections.get(0).id;
-        getWindow().setStatusBarColor(pal.bg);
-        getWindow().setNavigationBarColor(pal.bg2);
+        getWindow().setStatusBarColor(ink.bg);
+        getWindow().setNavigationBarColor(ink.bg);
         wide = getResources().getConfiguration().screenWidthDp >= 700;
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.HORIZONTAL);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{pal.bg, pal.bg2}));
+        root.setBackgroundColor(ink.bg);
         Ui.fitSystemBars(root);
 
         search = null;
@@ -197,7 +202,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             LinearLayout left = new LinearLayout(this);
             left.setOrientation(LinearLayout.VERTICAL);
             left.setPadding(px(wide ? 18 : 20), px(16), px(wide ? 14 : 20), 0);
-            TextView title = text("Settings", 30, pal.text, true);
+            TextView title = text("Settings", 30, ink.text, true);
             title.setPadding(px(4), px(8), 0, px(12));
             left.addView(title);
             left.addView(searchBox());
@@ -215,10 +220,10 @@ public class SettingsActivity extends Activity implements ServiceConnection {
                 left.addView(rightScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
             }
             if (wide) {
-                root.addView(left, new LinearLayout.LayoutParams(px(300), -1));
-                View rule = new View(this);
-                rule.setBackgroundColor(pal.edge);
-                root.addView(rule, new LinearLayout.LayoutParams(1, -1));
+                left.setBackground(glass(26, 215));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(320), -1);
+                lp.setMargins(px(12), px(12), 0, px(12));
+                root.addView(left, lp);
             } else {
                 root.addView(left, new LinearLayout.LayoutParams(-1, -1));
             }
@@ -238,15 +243,15 @@ public class SettingsActivity extends Activity implements ServiceConnection {
     private View searchBox() {
         search = new EditText(this);
         search.setHint("Search settings");
-        search.setHintTextColor(pal.dim);
-        search.setTextColor(pal.text);
+        search.setHintTextColor(ink.dim);
+        search.setTextColor(ink.text);
         search.setTextSize(16);
         search.setTypeface(face);
         search.setSingleLine();
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setPadding(px(16), px(12), px(16), px(12));
-        search.setBackground(round(blend(pal.panel, pal.bg, 0.0f), 12, 0));
+        search.setBackground(glass(14, 215));
         search.setText(query);
         search.setSelection(query.length());
         search.addTextChangedListener(new TextWatcher() {
@@ -276,14 +281,12 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setPadding(px(8), px(8), px(8), px(8));
             item.setTag(s.id);
-            TextView badge = text(s.glyph, 15, Color.WHITE, true);
-            badge.setGravity(Gravity.CENTER);
-            badge.setBackground(round(pal.tintOf(s.tint), 8, 0));
-            item.addView(badge, new LinearLayout.LayoutParams(px(30), px(30)));
-            TextView name = text(s.title, 16, pal.text, false);
-            name.setPadding(px(12), 0, 0, 0);
+            HomeGlassUi.AppIcon badge = new HomeGlassUi.AppIcon(this, tileFor(s.id), ink);
+            item.addView(badge, new LinearLayout.LayoutParams(px(38), px(38)));
+            TextView name = text(s.title, 16, ink.text, false);
+            name.setPadding(px(14), 0, 0, 0);
             item.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
-            if (!wide) item.addView(text("›", 20, pal.dim, false));
+            if (!wide) item.addView(text("›", 20, ink.dim, false));
             item.setOnClickListener(v -> openSection(s.id));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.bottomMargin = px(2);
@@ -298,7 +301,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         for (int i = 0; i < leftList.getChildCount(); i++) {
             View item = leftList.getChildAt(i);
             boolean on = wide && query.isEmpty() && item.getTag().equals(sectionId);
-            item.setBackground(on ? round(blend(pal.accent, pal.bg, 0.78f), 12, 0) : null);
+            item.setBackground(on ? glass(14, hueOf(String.valueOf(item.getTag()))) : null);
         }
     }
 
@@ -333,16 +336,16 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             back.setOnClickListener(v -> { phoneList = true; build(); });
             rightBody.addView(back);
         }
-        TextView title = text(s.title, wide ? 30 : 26, pal.text, true);
+        TextView title = text(s.title, wide ? 30 : 26, ink.text, true);
         title.setPadding(px(4), px(wide ? 6 : 2), 0, px(8));
         rightBody.addView(title);
         for (SettingsModel.Group g : s.groups) {
-            TextView gt = text(g.title, 13, pal.dim, false);
+            TextView gt = text(g.title, 13, ink.dim, false);
             gt.setPadding(px(16), px(16), 0, px(8));
             rightBody.addView(gt);
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(round(pal.panel, 16, pal.edge));
+            card.setBackground(glass(20, SECTION_HUE[Math.max(0, sections.indexOf(s)) % SECTION_HUE.length]));
             for (int i = 0; i < g.rows.size(); i++) {
                 if (i > 0) card.addView(rule());
                 card.addView(rowView(g.rows.get(i)));
@@ -371,25 +374,25 @@ public class SettingsActivity extends Activity implements ServiceConnection {
     private void fillResults() {
         List<Row> hits = SettingsSearch.filter(sections, query);
         TextView head = text(hits.isEmpty() ? "Nothing matches “" + query.trim() + "”" : hits.size() + (hits.size() == 1 ? " setting" : " settings"),
-                16, pal.dim, false);
+                16, ink.dim, false);
         head.setPadding(px(4), px(12), 0, px(12));
         rightBody.addView(head);
         if (hits.isEmpty()) return;
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(pal.panel, 16, pal.edge));
+        card.setBackground(glass(20, 215));
         for (int i = 0; i < hits.size(); i++) {
             final Row r = hits.get(i);
             if (i > 0) card.addView(rule());
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setPadding(px(16), px(12), px(16), px(12));
-            item.addView(text(r.title, 16, pal.text, false));
+            item.addView(text(r.title, 16, ink.text, false));
             String where = r.section().title + "  ›  " + r.group().title;
             TextView w = text(where, 12, pal.accent, false);
             w.setPadding(0, px(2), 0, 0);
             item.addView(w);
-            if (!r.subtitle.isEmpty()) item.addView(text(r.subtitle, 12, pal.dim, false));
+            if (!r.subtitle.isEmpty()) item.addView(text(r.subtitle, 12, ink.dim, false));
             item.setOnClickListener(v -> jumpTo(r));
             card.addView(item);
         }
@@ -417,7 +420,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
 
     private View rule() {
         View v = new View(this);
-        v.setBackgroundColor(pal.edge);
+        v.setBackgroundColor(ink.panelEdge);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 1);
         lp.leftMargin = px(16);
         v.setLayoutParams(lp);
@@ -434,9 +437,9 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         row.setPadding(px(16), px(8), px(16), px(8));
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
-        labels.addView(text(r.title, 16, pal.text, false));
+        labels.addView(text(r.title, 16, ink.text, false));
         if (!r.subtitle.isEmpty()) {
-            TextView sub = text(r.subtitle, 12, pal.dim, false);
+            TextView sub = text(r.subtitle, 12, ink.dim, false);
             sub.setPadding(0, px(2), 0, 0);
             labels.addView(sub);
         }
@@ -447,14 +450,14 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             case VALUE: {
                 String v = valueOf(r);
                 if (v != null && !v.isEmpty()) {
-                    TextView t = text(v, 15, pal.dim, false);
+                    TextView t = text(v, 15, ink.dim, false);
                     t.setPadding(px(12), 0, px(8), 0);
                     t.setMaxWidth(px(260));
                     t.setSingleLine();
                     t.setEllipsize(android.text.TextUtils.TruncateAt.END);
                     row.addView(t);
                 }
-                row.addView(text("›", 22, pal.dim, false));
+                row.addView(text("›", 22, ink.dim, false));
                 row.setOnClickListener(v2 -> tapped(r));
                 break;
             }
@@ -462,7 +465,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
                 String v = valueOf(r);
                 if (v != null && !v.isEmpty()) {
                     TextView t = text(v, 15, r.id.equals(SettingsModel.DONGLE_STATUS) && service != null
-                            && service.status() == LinkService.Status.LIVE ? pal.good : pal.dim, false);
+                            && service.status() == LinkService.Status.LIVE ? pal.good : ink.dim, false);
                     t.setPadding(px(12), 0, 0, 0);
                     t.setMaxWidth(px(260));
                     row.addView(t);
@@ -473,7 +476,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             }
         }
         if (r.id.equals(flashId)) {
-            row.setBackground(round(blend(pal.accent, pal.panel, 0.80f), 12, 0));
+            row.setBackground(round(ink.chip, 12, 0));
             flashView = row;
             flashId = null;
         }
@@ -484,7 +487,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         final Switch sw = new Switch(this);
         sw.setChecked(isOn(r.id));
         sw.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
-        sw.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{pal.good, blend(pal.dim, pal.panel, 0.55f)}));
+        sw.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{pal.good, blend(ink.dim, ink.bg, 0.55f)}));
         sw.setOnCheckedChangeListener((b, on) -> { setOn(r.id, on); });
         return sw;
     }
@@ -493,14 +496,14 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         LinearLayout seg = new LinearLayout(this);
         seg.setOrientation(LinearLayout.HORIZONTAL);
         seg.setPadding(px(4), px(4), px(4), px(4));
-        seg.setBackground(round(pal.bg2, 10, pal.edge));
+        seg.setBackground(round(ink.chip, 10, ink.panelEdge));
         int now = choiceIndex(r);
         for (int i = 0; i < r.options.size(); i++) {
             final int idx = i;
-            TextView t = text(r.options.get(i), 14, i == now ? pal.text : pal.dim, false);
+            TextView t = text(r.options.get(i), 14, i == now ? ink.text : ink.dim, false);
             t.setGravity(Gravity.CENTER);
             t.setPadding(px(wide ? 14 : 9), px(8), px(wide ? 14 : 9), px(8));
-            if (i == now) t.setBackground(round(pal.edge, 8, 0));
+            if (i == now) t.setBackground(round(ink.day ? 0x336E78DC : 0x33FFFFFF, 8, 0));
             t.setOnClickListener(v -> { if (idx != now) chose(r, idx); });
             seg.addView(t);
         }
@@ -526,6 +529,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             case SettingsModel.MAP_PUBLIC: return prefs.getBoolean(P_PUBLIC, true);
             case SettingsModel.MAP_HEADING: return prefs.getBoolean(P_UP, true);
             case SettingsModel.MAP_WIFI: return prefs.getBoolean(P_WIFI, true);
+            case SettingsModel.PERF_ON: return PerfWatch.enabled(this);
             default: return false;
         }
     }
@@ -559,6 +563,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             case SettingsModel.MAP_PUBLIC: prefs.edit().putBoolean(P_PUBLIC, on).apply(); break;
             case SettingsModel.MAP_HEADING: prefs.edit().putBoolean(P_UP, on).apply(); break;
             case SettingsModel.MAP_WIFI: prefs.edit().putBoolean(P_WIFI, on).apply(); break;
+            case SettingsModel.PERF_ON: PerfWatch.setEnabled(this, on); break;
             default: break;
         }
         if (id.equals(DashMenu.RECORD_ALL) || id.equals(SettingsModel.RECORD_ALL_LOG)) refreshPane();     // the other copy of the row
@@ -681,6 +686,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             case DashMenu.PROBE: startActivity(new Intent(this, ProbeActivity.class)); break;
             case DashMenu.DRIVE_REPORT: startActivity(new Intent(this, DriveReportActivity.class)); break;
             case SettingsModel.MAP_OPEN: case SettingsModel.MAP_AREAS: startActivity(new Intent(this, MapActivity.class)); break;
+            case SettingsModel.PERF_VIEW: perfDialog(); break;
             case SettingsModel.DEBUG_BUNDLE: startActivity(new Intent(this, LogsActivity.class)); break;
             case SettingsModel.GPS: MusicSession.openAppInfo(this); break;
             case SettingsModel.OFFLINE_ALL: case SettingsModel.MILKDROP:
@@ -715,6 +721,23 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         Toast.makeText(this, "Open Android Settings, then Bluetooth", Toast.LENGTH_LONG).show();
     }
 
+    /** The performance summary, with the choice to share it now or start counting again. */
+    private void perfDialog() {
+        final String text = PerfWatch.summary(this);
+        TextView body = text(text, 13, ink.text, false);
+        body.setTypeface(Typeface.MONOSPACE);
+        body.setPadding(px(20), px(12), px(20), px(12));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(body);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Performance")
+                .setView(sv)
+                .setPositiveButton("Share now", (d, w) -> { PerfWatch.flush(true); Toast.makeText(this, "Saved to Downloads/JeepDash; it goes with the next log share.", Toast.LENGTH_LONG).show(); })
+                .setNeutralButton("Start over", (d, w) -> PerfWatch.reset())
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
     private void license(Row r) {
         new AlertDialog.Builder(this).setTitle(r.title).setMessage(licenseText(r.id)).setPositiveButton("Close", null).show();
     }
@@ -738,6 +761,44 @@ public class SettingsActivity extends Activity implements ServiceConnection {
     }
 
     // ---------------- drawing helpers ----------------
+
+    /** Home's day/night choice (the sensor-driven auto falls back to the clock here). */
+    private boolean dayNow() {
+        String m = prefs.getString("home_day", "auto");
+        if ("day".equals(m)) return true;
+        if ("night".equals(m)) return false;
+        int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        return h >= 7 && h < 19;
+    }
+
+    /** One piece of Home glass in a section's colour (drawn once: no animation). */
+    private HomeGlassUi.Glass glass(int radiusDp, float hue) {
+        HomeGlassUi.Glass g = new HomeGlassUi.Glass(this, ink, radiusDp);
+        g.glowAt(0.15f, 0.1f, 1f);
+        g.tint(HomeGlass.color(hue));
+        return g;
+    }
+
+    private float hueOf(String sectionId) {
+        for (int i = 0; i < sections.size(); i++) if (sections.get(i).id.equals(sectionId)) return SECTION_HUE[i % SECTION_HUE.length];
+        return 215;
+    }
+
+    /** The Home tile whose line icon stands for a settings section. */
+    private static String tileFor(String sectionId) {
+        switch (sectionId) {
+            case "car": return HomeTiles.CENTER;
+            case "looks": return HomeTiles.DASH;
+            case "truck": return HomeTiles.LAB;
+            case "sound": return HomeTiles.SOUND;
+            case "map": return HomeTiles.MAP;
+            case "watch": return HomeTiles.CODES;
+            case "log": return HomeTiles.LOGS;
+            case "downloads": return HomeTiles.REPORTS;
+            case "maint": return HomeTiles.MAINT;
+            default: return HomeTiles.SETTINGS;
+        }
+    }
 
     private TextView text(CharSequence s, int sp, int color, boolean bold) {
         TextView t = new TextView(this);

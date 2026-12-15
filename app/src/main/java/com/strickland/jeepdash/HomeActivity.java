@@ -123,6 +123,12 @@ public class HomeActivity extends Activity implements ServiceConnection {
     // ---------------- the screen ----------------
 
     private void build() {
+        long t0 = PerfWatch.begin();
+        buildNow();
+        PerfWatch.end("Home build", t0);
+    }
+
+    private void buildNow() {
         if (mapCard != null) { mapCard.destroy(); mapCard = null; }
         cards.clear();
         engineCard = null;
@@ -1171,6 +1177,12 @@ public class HomeActivity extends Activity implements ServiceConnection {
     private String lastValues;
 
     private void refresh() {
+        long t0 = PerfWatch.begin();
+        refreshNow();
+        PerfWatch.end("Home refresh", t0);
+    }
+
+    private void refreshNow() {
         set(clock, android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
         String[] link = HomeStrip.link(service == null ? null : service.status().name());
         boolean live = "LIVE".equals(link[0]);

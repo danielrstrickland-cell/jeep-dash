@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Screens fade into each other (160 ms) instead of the system slide: one look for every screen, no extra drawing cost. -->
+    <style name="ScreenFade" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/screen_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/screen_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/screen_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/screen_out</item>
+    </style>
+    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowAnimationStyle">@style/ScreenFade</item>
+    </style>
+</resources>

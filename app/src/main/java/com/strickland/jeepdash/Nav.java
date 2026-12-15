@@ -401,11 +401,13 @@ final class Nav {
             positionOn = false;
             return;
         }
+        long t0 = PerfWatch.begin();
         try {
             step();
         } catch (RuntimeException e) {
             Diag.warn("MAP", "navigation step failed: " + e);
         }
+        PerfWatch.end("Navigation step", t0);
         main.postDelayed(this::tick, TICK_MS);
     }
 

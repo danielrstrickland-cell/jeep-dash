@@ -300,6 +300,11 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     // ---------------- the 2 Hz update ----------------
 
     private void update(boolean force) {
+        long t0 = PerfWatch.begin();
+        try { updateNow(force); } finally { PerfWatch.end("Map 2 Hz update", t0); }
+    }
+
+    private void updateNow(boolean force) {
         LinkService s = host.service();
         if (s == null) return;
         if (!positionOn && GpsFeed.usable(ctx)) positionOn = s.wantPosition("map", true);

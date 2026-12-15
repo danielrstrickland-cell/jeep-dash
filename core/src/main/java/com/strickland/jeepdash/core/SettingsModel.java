@@ -24,7 +24,7 @@ public final class SettingsModel {
             OFFLINE_ALL = "offline_all", OFFLINE_STATUS = "offline_status", MANUAL = "manual", MILKDROP = "milkdrop", MAP_AREAS = "map_areas",
             MAINT_DUE = "maint_due", MAINT_LOG = "maint_log", MAINT_ISSUES = "maint_issues", MAINT_MANUAL = "maint_manual", MAINT_JEEP_ONLY = "maint_jeep_only",
             BUILD = "build", LIC_PROJECTM = "lic_projectm", LIC_PRESETS = "lic_presets", LIC_OSM = "lic_osm", LIC_FONTS = "lic_fonts",
-            LIC_MAPLIBRE = "lic_maplibre";
+            LIC_MAPLIBRE = "lic_maplibre", PERF_VIEW = "perf_view", PERF_ON = "perf_on";
 
     public static final String[] VEHICLES = {"Jeep", "Cayenne", "Silverado"};
 
@@ -190,6 +190,9 @@ public final class SettingsModel {
         b.group("Auto-share");
         b.value(AUTO_SHARE, "Auto-share folder", "Copies each finished log to a Drive folder", "drive folder upload google");
         b.toggle(SHARE_WIFI, "Send on Wi-Fi only", "Logs wait for Wi-Fi", "wifi cellular data");
+        b.group("Performance");
+        b.value(PERF_VIEW, "Performance summary", "Slowest and fastest screens, stalls, tablet load", "slow fast speed lag jank frames cpu memory timing");
+        b.toggle(PERF_ON, "Record performance", "Light timing, sent with the other logs", "perf profile jank stall");
         b.group("Troubleshooting");
         b.value(DEBUG_BUNDLE, "Debug bundle", "One zip for a bug report (Jeep Center, Logs)", "zip bug report support");
         b.value(DashMenu.CRASH, "Last crash report", "To send for a fix", "crash error");
