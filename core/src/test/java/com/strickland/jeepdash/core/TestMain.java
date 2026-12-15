@@ -121,6 +121,7 @@ public final class TestMain {
             MapDlTest.class,
             AddressTest.class,
             MapExtrasTest.class,
+            CorbettMapTest.class,
             ButlerTest.class,
             SettingsTest.class,
             HomeGlassTest.class,

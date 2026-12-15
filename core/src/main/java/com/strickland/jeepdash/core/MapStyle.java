@@ -21,12 +21,14 @@ public final class MapStyle {
 
     public static final String SRC_VECTOR = "ofm", SRC_DEM = "dem", SRC_DRIVE = "drive", SRC_BACK = "wayback", SRC_ME = "me", SRC_AREA = "area",
             SRC_SAT = "sat", SRC_PUBLIC = "public", SRC_SPOTS = "spots", SRC_PIN = "pin", SRC_ROUTE = "route", SRC_WMA = "wma", SRC_CONTOURS = "contours",
-            SRC_COUNTY = "county", SRC_TRAIL = "trail", SRC_WET = "wet", SRC_NHD = "nhd",
+            SRC_COUNTY = "county", SRC_TRAIL = "trail", SRC_WET = "wet", SRC_NHD = "nhd", SRC_CORBETT = "corbett",
             SRC_COMMUTE_ALT = "commute-alt", SRC_COMMUTE_LAB = "commute-lab";
     /** Layer id prefixes the Overlays chips switch: FWC wildlife area data and contour lines. */
     public static final String WMA_PREFIX = "wma-", CONTOUR_PREFIX = "ct-";
     /** Layer id prefixes the Corbett extras chips switch: Florida National Scenic Trail, National Wetlands Inventory, National Hydrography water lines. */
     public static final String TRAIL_PREFIX = "fnst-", WET_PREFIX = "nwi-", NHD_PREFIX = "nhd-";
+    /** Layer id prefix of the bundled "Corbett (FWC map)" overlay, see {@link CorbettMap}. */
+    public static final String CORBETT_PREFIX = "cb-";
     /** Where the Florida Trail's orange-red and the wetlands' teal come from, for the tap code. */
     public static final String TRAIL_COLOR = "#ff4a1c";
     public static final String HATCH_IMAGE = "hatch-green", PUBLIC_PREFIX = "pub-";
@@ -207,6 +209,12 @@ public final class MapStyle {
      */
     public static String build(Theme theme, boolean highlightTrails, boolean publicLand, boolean wma, boolean contours, boolean dem,
                                boolean trail, boolean wetlands, boolean water, int countyMaxZoom) {
+        return build(theme, highlightTrails, publicLand, wma, contours, dem, trail, wetlands, water, countyMaxZoom, true);
+    }
+
+    /** Same, with the starting visibility of the Corbett (FWC map) overlay too. */
+    public static String build(Theme theme, boolean highlightTrails, boolean publicLand, boolean wma, boolean contours, boolean dem,
+                               boolean trail, boolean wetlands, boolean water, int countyMaxZoom, boolean corbett) {
         P p = palette(theme);
         B b = new B();
         String V = SRC_VECTOR;
@@ -449,6 +457,8 @@ public final class MapStyle {
                 ctVis + ",\"symbol-placement\":\"line\",\"symbol-spacing\":420,\"text-field\":[\"concat\",[\"to-string\",[\"get\",\"ft\"]],\" ft\"],\"text-font\":" + REG + ",\"text-size\":10,\"text-optional\":true",
                 "\"text-color\":" + q(p.sat ? "#ffe2a8" : "#6b4420") + ",\"text-halo-color\":" + q(p.halo) + ",\"text-halo-width\":1.3", 13, 0);
 
+        corbettLayers(b, p, corbett);
+
         // saved spots (pins with their name) and the search result pin
         b.add("spot-circle", "circle", SRC_SPOTS, null, null, null, "\"circle-radius\":" + zoomSize(8, 6, 14, 8, 20, 11)
                 + ",\"circle-color\":[\"get\",\"c\"],\"circle-stroke-color\":\"#ffffff\",\"circle-stroke-width\":2.2", 0, 0);
@@ -477,10 +487,51 @@ public final class MapStyle {
         if (p.sat) sb.append(',').append(satSource());
         if (theme == Theme.COUNTY) sb.append(',').append(countySource(countyMaxZoom));
         if (!p.sat && dem) sb.append(',').append(demSource());
-        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN, SRC_ROUTE, SRC_WMA, SRC_CONTOURS, SRC_TRAIL, SRC_WET, SRC_NHD, SRC_COMMUTE_ALT, SRC_COMMUTE_LAB})
+        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN, SRC_ROUTE, SRC_WMA, SRC_CONTOURS, SRC_TRAIL, SRC_WET, SRC_NHD, SRC_CORBETT, SRC_COMMUTE_ALT, SRC_COMMUTE_LAB})
             sb.append(',').append(q(g)).append(":{\"type\":\"geojson\",\"data\":").append(MapGeoJson.EMPTY).append('}');
         sb.append("},\"layers\":[").append(b.layers).append("]}");
         return sb.toString();
+    }
+
+    /**
+     * The "Corbett (FWC map)" overlay (features traced from FWC's J.W. Corbett map, bundled with the app): light zone fills, trails dashed brown, unimproved
+     * roads dashed dark, improved roads solid, route numbers and campsite letters. Plain fills, lines and a few hundred labels, nothing heavy for the GPU.
+     */
+    private static void corbettLayers(B b, P p, boolean on) {
+        String vis = on ? "\"visibility\":\"visible\"" : "\"visibility\":\"none\"";
+        String S = SRC_CORBETT;
+        String line = vis + ",\"line-join\":\"round\",\"line-cap\":\"round\"";
+        String halo = "\"text-halo-color\":" + q(p.halo) + ",\"text-halo-width\":1.6";
+        String zone = "[\"match\",[\"get\",\"z\"],\"rifles\",\"#2f80ed\",\"centerfire\",\"#9b51e0\",\"burnsed\",\"#f2994a\",\"bowman\",\"#27ae60\",\"closed\",\"#eb5757\",\"#8a8a8a\"]";
+        b.add("cb-zone-fill", "fill", S, null, eq("t", "zone"), vis, "\"fill-color\":" + zone + ",\"fill-opacity\":0.16", 9, 0);
+        b.add("cb-zone-line", "line", S, null, eq("t", "zone"), line, "\"line-color\":" + zone + ",\"line-width\":1.2,\"line-opacity\":0.7", 10, 0);
+        b.add("cb-canal", "line", S, null, eq("t", "canal"), line, "\"line-color\":" + q(p.sat ? "#7fc3ff" : "#4aa3ff") + ",\"line-width\":" + zoomSize(9, 0.8, 14, 2, 20, 4), 10, 0);
+        b.add("cb-ft", "line", S, null, eq("t", "ft"), line, "\"line-color\":" + q(TRAIL_COLOR) + ",\"line-width\":" + zoomSize(9, 1.4, 14, 3, 20, 6) + ",\"line-dasharray\":[4,1.4]", 9, 0);
+        b.add("cb-rail", "line", S, null, eq("t", "rail"), line, "\"line-color\":" + q(p.sat ? "#e0e0e0" : "#555555") + ",\"line-width\":" + zoomSize(9, 1, 14, 1.8, 20, 3) + ",\"line-dasharray\":[2,2]", 11, 0);
+        b.add("cb-paved", "line", S, null, eq("t", "paved"), line, "\"line-color\":" + q(p.sat ? "#ffffff" : "#444444") + ",\"line-width\":" + zoomSize(9, 1.4, 14, 3, 20, 6), 9, 0);
+        b.add("cb-road-imp-casing", "line", S, null, all(in("t", "road", "route"), eq("k", "improved")), line, "\"line-color\":\"#ffffff\",\"line-opacity\":0.8,\"line-width\":" + zoomSize(9, 2.4, 14, 5, 20, 9), 10, 0);
+        b.add("cb-road-imp", "line", S, null, all(in("t", "road", "route"), eq("k", "improved")), line, "\"line-color\":\"#222222\",\"line-width\":" + zoomSize(9, 1.4, 14, 3, 20, 6), 10, 0);
+        b.add("cb-road-unimp", "line", S, null, all(in("t", "road", "route"), eq("k", "unimproved")), line, "\"line-color\":" + q(p.sat ? "#f5f5f5" : "#2b2b2b") + ",\"line-width\":" + zoomSize(9, 1.4, 14, 3, 20, 6) + ",\"line-dasharray\":[3.5,2]", 10, 0);
+        b.add("cb-trail", "line", S, null, all(eq("t", "route"), eq("k", "trail")), line, "\"line-color\":" + q(p.sat ? "#d9a066" : "#8b5a2b") + ",\"line-width\":" + zoomSize(9, 1.3, 14, 2.8, 20, 5) + ",\"line-dasharray\":[1.6,1.6]", 10, 0);
+        b.add("cb-route-label", "symbol", S, null, eq("t", "route"),
+                vis + ",\"symbol-placement\":\"line\",\"symbol-spacing\":260,\"text-field\":[\"get\",\"n\"],\"text-font\":" + BOLD + ",\"text-size\":12,\"text-optional\":true",
+                "\"text-color\":" + q(p.sat ? "#ffe2a8" : "#6b3d10") + "," + halo, 11, 0);
+        b.add("cb-road-name", "symbol", S, null, eq("t", "road"),
+                vis + ",\"symbol-placement\":\"line\",\"symbol-spacing\":320,\"text-field\":[\"get\",\"name\"],\"text-font\":" + REG + ",\"text-size\":11,\"text-optional\":true",
+                "\"text-color\":" + q(p.sat ? "#ffffff" : "#222222") + "," + halo, 13, 0);
+        b.add("cb-canal-name", "symbol", S, null, eq("t", "canal"),
+                vis + ",\"symbol-placement\":\"line\",\"symbol-spacing\":380,\"text-field\":[\"get\",\"name\"],\"text-font\":" + ITALIC + ",\"text-size\":11,\"text-optional\":true",
+                "\"text-color\":" + q(p.labelWater) + "," + halo, 12, 0);
+        b.add("cb-pt", "circle", S, null, in("t", "check", "entrance", "site"), vis,
+                "\"circle-radius\":" + zoomSize(9, 3.5, 14, 5.5, 20, 8) + ",\"circle-color\":[\"match\",[\"get\",\"t\"],\"check\",\"#111111\",\"entrance\",\"#e08a1e\",\"#2d9cdb\"],\"circle-stroke-color\":\"#ffffff\",\"circle-stroke-width\":1.6", 10, 0);
+        b.add("cb-pt-name", "symbol", S, null, in("t", "check", "entrance", "site"),
+                vis + ",\"text-field\":[\"get\",\"name\"],\"text-font\":" + REG + ",\"text-size\":11,\"text-anchor\":\"top\",\"text-offset\":[0,0.9],\"text-max-width\":9,\"text-optional\":true",
+                "\"text-color\":" + q(p.sat ? "#ffffff" : "#222222") + "," + halo, 13, 0);
+        b.add("cb-camp", "circle", S, null, eq("t", "camp"), vis,
+                "\"circle-radius\":" + zoomSize(9, 5, 14, 8, 20, 12) + ",\"circle-color\":\"#2e8b3d\",\"circle-stroke-color\":\"#ffffff\",\"circle-stroke-width\":1.6", 10, 0);
+        b.add("cb-camp-letter", "symbol", S, null, eq("t", "camp"),
+                vis + ",\"text-field\":[\"get\",\"n\"],\"text-font\":" + BOLD + ",\"text-size\":" + zoomSize(9, 9, 14, 12, 20, 16) + ",\"text-allow-overlap\":true",
+                "\"text-color\":\"#ffffff\"", 10, 0);
     }
 
     /** The county photos: a raster source whose address carries MapLibre's bbox token, limited to the county's box. */
