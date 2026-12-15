@@ -120,7 +120,8 @@ abstract class GlassActivity extends Activity implements ServiceConnection {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(ink.bg);
-        root.setPadding(px(24), px(16), px(24), px(16));
+        boolean slim = getResources().getConfiguration().screenWidthDp < 600;
+        root.setPadding(px(slim ? 14 : 24), px(16), px(slim ? 14 : 24), px(16));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);

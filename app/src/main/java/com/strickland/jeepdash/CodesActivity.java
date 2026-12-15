@@ -132,6 +132,17 @@ public class CodesActivity extends GlassActivity {
     protected void buildBody(LinearLayout body) {
         body.addView(storedPanel(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout lower = new LinearLayout(this);
+        if (narrow()) {          // a phone held upright: history above details, each the full width
+            lower.setOrientation(LinearLayout.VERTICAL);
+            lower.addView(historyPanel(), lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+            LinearLayout.LayoutParams dp2 = lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+            dp2.topMargin = px(12);
+            lower.addView(detailPanel(), dp2);
+            LinearLayout.LayoutParams ln = lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+            ln.topMargin = px(12);
+            body.addView(lower, ln);
+            return;
+        }
         lower.setOrientation(LinearLayout.HORIZONTAL);
         lower.addView(historyPanel(), lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         LinearLayout.LayoutParams dp2 = lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.8f);
@@ -144,24 +155,28 @@ public class CodesActivity extends GlassActivity {
         lower.setMinimumHeight(px(300));
     }
 
+    /** A phone held upright (under 600 dp wide): panels stack instead of sitting side by side. */
+    private boolean narrow() { return getResources().getConfiguration().screenWidthDp < 600; }
+
     private LinearLayout storedPanel() {
         boolean any = stored != null && !stored.isEmpty();
+        boolean narrow = narrow();
         LinearLayout p = glassPanel(any ? ink.bad : stored != null ? ink.good : 0, 0.1f, 1f, 0.9f);
-        p.setOrientation(LinearLayout.HORIZONTAL);
-        p.setGravity(Gravity.CENTER_VERTICAL);
+        p.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        p.setGravity(narrow ? Gravity.START : Gravity.CENTER_VERTICAL);
 
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
         left.addView(caps("Stored now"));
         String big = stored == null ? "—" : stored.isEmpty() ? "No codes" : stored.size() + (stored.size() == 1 ? " code" : " codes");
-        TextView n = HomeGlassUi.text(this, big, 56, ink.text, HomeGlassUi.THIN);
+        TextView n = HomeGlassUi.text(this, big, narrow ? 40 : 56, ink.text, HomeGlassUi.THIN);
         n.setPadding(0, px(12), 0, 0);
         left.addView(n);
         if (!note.isEmpty()) {
             TextView t = HomeGlassUi.text(this, note, 13, ink.dim, HomeGlassUi.REG);
             t.setSingleLine(false);
             t.setMaxLines(3);
-            t.setMaxWidth(px(260));
+            if (!narrow) t.setMaxWidth(px(260));
             t.setPadding(0, px(8), 0, 0);
             left.addView(t);
         }
@@ -170,24 +185,26 @@ public class CodesActivity extends GlassActivity {
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         if (any) for (int code : stored) rows.addView(storedRow(code), rowLp());
-        LinearLayout.LayoutParams rp = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        rp.leftMargin = px(28);
-        rp.rightMargin = px(24);
+        LinearLayout.LayoutParams rp = narrow ? lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0) : lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        if (narrow) rp.topMargin = px(12);
+        else { rp.leftMargin = px(28); rp.rightMargin = px(24); }
         p.addView(rows, rp);
 
         LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.VERTICAL);
+        btns.setOrientation(narrow ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         TextView read = pill("Read", PRIMARY);
         read.setOnClickListener(v -> read());
         TextView clear = pill("Clear", DANGER);
         clear.setOnClickListener(v -> clear());
         read.setAlpha(busy ? 0.5f : 1f);
         clear.setAlpha(busy || !any ? 0.5f : 1f);
-        btns.addView(read, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cl.topMargin = px(12);
+        btns.addView(read, narrow ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams cl = narrow ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (narrow) cl.leftMargin = px(12); else cl.topMargin = px(12);
         btns.addView(clear, cl);
-        p.addView(btns, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams bp = narrow ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (narrow) bp.topMargin = px(16);
+        p.addView(btns, bp);
         return p;
     }
 

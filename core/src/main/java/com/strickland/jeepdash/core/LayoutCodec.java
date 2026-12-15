@@ -94,14 +94,17 @@ public final class LayoutCodec {
             put(l, sx, sy, "g6", "throttle", GaugeType.BAR, 870, 530, 370, 186);
             put(l, sx, sy, "g7", "spark", GaugeType.DIGITAL, 430, 614, 420, 102);
         } else if ("p_retro".equals(look)) {
-            // the Cayenne in 1980s digital: the same plan with its own nine values
-            put(l, sx, sy, "g1", "rpm", GaugeType.DIAL, 40, 20, 1200, 296);
-            put(l, sx, sy, "g2", "speed", GaugeType.DIGITAL, 430, 330, 420, 232);
-            put(l, sx, sy, "g3", "boost_c", GaugeType.BAR, 430, 574, 420, 142);
+            // the Cayenne in 1980s digital: the same plan with its own nine values. On a short screen (a head unit,
+            // 1024 x 600 or less) the tachometer band is lower and the rows taller in the 1280 x 800 plan, so each bar keeps its room
+            boolean shortScreen = sy < 0.8f;
+            float tachH = shortScreen ? 236 : 296, top = shortScreen ? 272 : 330, step = shortScreen ? 148 : 132, rowH = shortScreen ? 140 : 122;
+            put(l, sx, sy, "g1", "rpm", GaugeType.DIAL, 40, 20, 1200, tachH);
+            put(l, sx, sy, "g2", "speed", GaugeType.DIGITAL, 430, top, 420, shortScreen ? 270 : 232);
+            put(l, sx, sy, "g3", "boost_c", GaugeType.BAR, 430, shortScreen ? 558 : 574, 420, shortScreen ? 158 : 142);
             String[] left = {"coolant", "oil_temp", "iat"}, right = {"boost_set", "cam_r", "cam_l"};
             for (int i = 0; i < 3; i++) {
-                put(l, sx, sy, "g" + (4 + i), left[i], GaugeType.BAR, 40, 330 + i * 132, 370, 122);
-                put(l, sx, sy, "g" + (7 + i), right[i], GaugeType.BAR, 870, 330 + i * 132, 370, 122);
+                put(l, sx, sy, "g" + (4 + i), left[i], GaugeType.BAR, 40, top + i * step, 370, rowH);
+                put(l, sx, sy, "g" + (7 + i), right[i], GaugeType.BAR, 870, top + i * step, 370, rowH);
             }
         } else if ("p_gt".equals(look)) {
             // three dials across the top (boost, engine speed, road speed), six readouts underneath

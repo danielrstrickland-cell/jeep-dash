@@ -26,6 +26,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
@@ -102,6 +104,13 @@ public class HomeActivity extends Activity implements ServiceConnection {
 
     private int px(float v) { return Math.round(v * dp); }
 
+    /** A short screen (a car head unit, about 8 inches): tighter gaps, a lower Engine card, smaller icons, Trip left out. */
+    private boolean compact() { return getResources().getConfiguration().screenHeightDp < 720 || stacked(); }
+    /** A phone held upright: the widgets stack in one scrolling column instead of three columns. */
+    private boolean stacked() { return getResources().getConfiguration().screenWidthDp < 600; }
+    /** A tablet size, or the smaller one on a compact screen. */
+    private int px(float tablet, float small) { return px(compact() ? small : tablet); }
+
     private boolean jeep() { return Catalog.vehicle() == Vehicle.JEEP; }
 
     // ---------------- day and night ----------------
@@ -141,35 +150,60 @@ public class HomeActivity extends Activity implements ServiceConnection {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(ink.bg);
-        root.setPadding(px(20), px(16), px(20), px(16));
+        root.setPadding(px(20, 12), px(16, 8), px(20, 12), px(16, 8));
         Ui.fitSystemBars(root);
 
         root.addView(topBar(), new LinearLayout.LayoutParams(-1, -2));
 
-        grid = new WireGrid(this);
-        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        gp.topMargin = px(16);
-        gp.bottomMargin = px(16);
-        root.addView(grid, gp);
-        float[] colWeight = {0.86f, 1.25f, 1.2f};
-        for (int i = 0; i < 3; i++) {
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, colWeight[i]);
-            if (i > 0) cp.leftMargin = px(i == 1 ? 34 : 16);
-            grid.addView(col, cp);
-            boolean weighted = false;
-            for (HomeLayout.Widget w : layout.cols.get(i)) {
-                if (HomeLayout.MAP.equals(w.kind) && !jeep()) continue;        // the offline map is the Jeep's
-                Card c = card(w);
-                cards.add(c);
-                float wt = weight(w.kind);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, wt > 0 ? 0 : -2, wt);
-                if (col.getChildCount() > 0) lp.topMargin = px(16);
-                col.addView(c.view, lp);
-                weighted |= wt > 0;
+        if (stacked()) {
+            grid = null;
+            ScrollView sv = new ScrollView(this);
+            sv.setVerticalScrollBarEnabled(false);
+            sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            LinearLayout stack = new LinearLayout(this);
+            stack.setOrientation(LinearLayout.VERTICAL);
+            sv.addView(stack, new ViewGroup.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, 0, 1f);
+            sp.topMargin = px(10);
+            sp.bottomMargin = px(10);
+            root.addView(sv, sp);
+            for (int i = 0; i < 3; i++) {
+                for (HomeLayout.Widget w : layout.cols.get(i)) {
+                    if (HomeLayout.MAP.equals(w.kind) && !jeep()) continue;
+                    Card c = card(w);
+                    cards.add(c);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, stackHeight(w.kind));
+                    if (stack.getChildCount() > 0) lp.topMargin = px(10);
+                    stack.addView(c.view, lp);
+                }
             }
-            if (!weighted) col.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
+        } else {
+            grid = new WireGrid(this);
+            LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, 0, 1f);
+            gp.topMargin = px(16, 8);
+            gp.bottomMargin = px(16, 8);
+            root.addView(grid, gp);
+            float[] colWeight = compact() ? new float[]{1.0f, 1.2f, 1.1f} : new float[]{0.86f, 1.25f, 1.2f};
+            for (int i = 0; i < 3; i++) {
+                LinearLayout col = new LinearLayout(this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(0, -1, colWeight[i]);
+                if (i > 0) cp.leftMargin = px(i == 1 ? 34 : 16, i == 1 ? 24 : 10);
+                grid.addView(col, cp);
+                boolean weighted = false;
+                for (HomeLayout.Widget w : layout.cols.get(i)) {
+                    if (HomeLayout.MAP.equals(w.kind) && !jeep()) continue;        // the offline map is the Jeep's
+                    if (compact() && HomeLayout.TRIP.equals(w.kind) && hasKind(layout.cols.get(i), HomeLayout.APPS)) continue;   // no room beside the apps; Reports has the trip
+                    Card c = card(w);
+                    cards.add(c);
+                    float wt = weight(w.kind);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, wt > 0 ? 0 : -2, wt);
+                    if (col.getChildCount() > 0) lp.topMargin = px(16, 8);
+                    col.addView(c.view, lp);
+                    weighted |= wt > 0;
+                }
+                if (!weighted) col.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
+            }
         }
 
         toolbar = new LinearLayout(this);
@@ -180,7 +214,12 @@ public class HomeActivity extends Activity implements ServiceConnection {
         toolbar.setBackground(tg);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
         tp.gravity = Gravity.CENTER_HORIZONTAL;
-        root.addView(toolbar, tp);
+        if (stacked()) {                       // six buttons are wider than a phone: slide sideways
+            HorizontalScrollView hs = new HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(toolbar, new ViewGroup.LayoutParams(-2, -2));
+            root.addView(hs, new LinearLayout.LayoutParams(-1, -2));
+        } else root.addView(toolbar, tp);
         fillToolbar();
 
         setContentView(root);
@@ -188,6 +227,28 @@ public class HomeActivity extends Activity implements ServiceConnection {
         colorTick();
         refresh();
         if (started && mapCard != null) mapCard.start();
+    }
+
+    /** Height of a card in the phone's single column (dp); the cards that size themselves return wrap. */
+    private int stackHeight(String kind) {
+        switch (kind) {
+            case HomeLayout.ENGINE: return px(jeep() ? 372 : 336);
+            case HomeLayout.MAP: return px(240);
+            case HomeLayout.MUSIC: return px(150);
+            case HomeLayout.GRAPH: return px(170);
+            case HomeLayout.HEALTH: return px(190);
+            case HomeLayout.APPS: {
+                List<HomeTiles.Tile> all = appOrder();
+                int cells = HomeTiles.visible(all, prefs.getString(HIDDEN_PREF, "")).size() + (editing ? 1 : 0);
+                return px(48 + Math.max(1, (cells + 3) / 4) * 82);
+            }
+            default: return -2;
+        }
+    }
+
+    private static boolean hasKind(List<HomeLayout.Widget> l, String kind) {
+        for (HomeLayout.Widget w : l) if (kind.equals(w.kind)) return true;
+        return false;
     }
 
     private static float weight(String kind) {
@@ -208,6 +269,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         clock = HomeGlassUi.text(this, "", 15, ink.dim, HomeGlassUi.REG);
         View cp = pill(clock);
         ((LinearLayout.LayoutParams) cp.getLayoutParams()).leftMargin = px(8);
+        if (stacked()) cp.setVisibility(View.GONE);            // no room on a phone: the status bar has the time
         head.addView(cp);
         head.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
@@ -218,6 +280,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         offlinePill.setEllipsize(android.text.TextUtils.TruncateAt.END);
         offlinePill.setMaxWidth(Math.min(px(420), Math.round(screenW * 0.28f)));
         View op = pill(offlinePill);
+        if (stacked()) op.setVisibility(View.GONE);            // the offline status line has no room on a phone; Settings > Downloads has it
         op.setOnClickListener(v -> offlineTapped());
         op.setOnLongClickListener(v -> { android.widget.Toast.makeText(this, offlinePill.getText(), android.widget.Toast.LENGTH_LONG).show(); return true; });
         head.addView(op);
@@ -341,13 +404,13 @@ public class HomeActivity extends Activity implements ServiceConnection {
             view = new FrameLayout(HomeActivity.this);
             glass = new Glass(HomeActivity.this, ink, 26);
             view.setBackground(glass);
-            view.setPadding(px(16), px(12), px(16), px(16));
+            view.setPadding(px(16, 12), px(12, 8), px(16, 12), px(16, 10));
             LinearLayout inner = new LinearLayout(HomeActivity.this);
             inner.setOrientation(LinearLayout.VERTICAL);
             LinearLayout head = new LinearLayout(HomeActivity.this);
             head.setOrientation(LinearLayout.HORIZONTAL);
             head.setGravity(Gravity.CENTER_VERTICAL);
-            head.setPadding(px(4), px(2), px(4), px(12));
+            head.setPadding(px(4), px(2), px(4), px(12, 6));
             head.addView(HomeGlassUi.dot(HomeActivity.this, ink.text, 7));
             TextView t = HomeGlassUi.text(HomeActivity.this, title(w), 16, ink.text, HomeGlassUi.REG);
             t.setPadding(px(8), 0, 0, 0);
@@ -433,9 +496,9 @@ public class HomeActivity extends Activity implements ServiceConnection {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
         p.setBackground(HomeGlassUi.panel(this, ink, 16));
-        p.setPadding(px(16), px(8), px(16), px(8));
+        p.setPadding(px(16, 12), px(8, 6), px(16, 12), px(8, 6));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, weight > 0 ? 0 : -2, weight);
-        if (parent.getChildCount() > 0) lp.topMargin = px(12);
+        if (parent.getChildCount() > 0) lp.topMargin = px(12, 8);
         parent.addView(p, lp);
         return p;
     }
@@ -445,17 +508,18 @@ public class HomeActivity extends Activity implements ServiceConnection {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, px(4), 0, px(4));
+        r.setPadding(0, px(4, 2), 0, px(4, 2));
         r.addView(HomeGlassUi.dot(this, dotColor, 7));
         TextView l = HomeGlassUi.text(this, label, textSp, ink.dim, HomeGlassUi.REG);
-        l.setPadding(px(12), 0, px(8), 0);
+        l.setPadding(px(12, 8), 0, px(8, 4), 0);
+        l.setSingleLine(true);
         r.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout chip = new LinearLayout(this);
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.BOTTOM | Gravity.END);
         chip.setBackground(HomeGlassUi.fill(this, ink.chip, 10));
-        chip.setPadding(px(12), px(8), px(12), px(8));
-        chip.setMinimumWidth(px(104));
+        chip.setPadding(px(12, 8), px(8, 4), px(12, 8), px(8, 4));
+        chip.setMinimumWidth(px(104, 84));
         TextView v = HomeGlassUi.text(this, "--", textSp + 3, ink.text, HomeGlassUi.REG);
         TextView u = HomeGlassUi.text(this, unit, 12, ink.faint, HomeGlassUi.REG);
         u.setPadding(px(4), 0, 0, px(1));
@@ -476,16 +540,25 @@ public class HomeActivity extends Activity implements ServiceConnection {
 
     private void buildEngine(Card c) {
         LinearLayout big = panel(c.body, 0);
-        big.addView(HomeGlassUi.text(this, "Speed", 13, ink.dim, HomeGlassUi.REG));
+        boolean small = compact();
         LinearLayout sp = new LinearLayout(this);
         sp.setOrientation(LinearLayout.HORIZONTAL);
-        sp.setGravity(Gravity.BOTTOM);
-        TextView speed = HomeGlassUi.text(this, "--", 76, ink.text, HomeGlassUi.THIN);
-        TextView unit = HomeGlassUi.text(this, "mph", 18, ink.faint, HomeGlassUi.REG);
-        unit.setPadding(px(8), 0, 0, px(12));
-        sp.addView(speed);
-        sp.addView(unit);
-        big.addView(sp);
+        sp.setGravity(small ? Gravity.CENTER_VERTICAL : Gravity.BOTTOM);
+        TextView speed = HomeGlassUi.text(this, "--", small ? 44 : 76, ink.text, HomeGlassUi.THIN);
+        TextView unit = HomeGlassUi.text(this, "mph", small ? 15 : 18, ink.faint, HomeGlassUi.REG);
+        unit.setPadding(px(8), 0, 0, small ? 0 : px(12));
+        if (small) {
+            // short screen: the label, the number and the unit share one line
+            big.addView(sp);
+            sp.addView(HomeGlassUi.text(this, "Speed", 13, ink.dim, HomeGlassUi.REG), new LinearLayout.LayoutParams(0, -2, 1f));
+            sp.addView(speed);
+            sp.addView(unit);
+        } else {
+            big.addView(HomeGlassUi.text(this, "Speed", 13, ink.dim, HomeGlassUi.REG));
+            sp.addView(speed);
+            sp.addView(unit);
+            big.addView(sp);
+        }
 
         LinearLayout rows = panel(c.body, 0);
         TextView[] rpm = row(rows, ink.info, "Engine", "rpm", 17);
@@ -493,10 +566,14 @@ public class HomeActivity extends Activity implements ServiceConnection {
         TextView[] batt = row(rows, ink.good, "Battery", "V", 17);
         TextView[] trim = row(rows, ink.warn, "Long trim", "%", 17);
 
-        LinearLayout g = panel(c.body, 1f);
-        Runnable graph = buildGraph(c, g, false);
+        Runnable graph = () -> { };
+        if (!small) {                       // the 10 minute graph needs height a head unit does not have
+            LinearLayout g = panel(c.body, 1f);
+            graph = buildGraph(c, g, false);
+        } else c.body.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
+        final Runnable graphRun = graph;
 
-        LinearLayout alerts = panel(c.body, 0);
+        LinearLayout alerts = small ? rows : panel(c.body, 0);      // short screen: one panel, no second frame
         LinearLayout codeRow = new LinearLayout(this);
         codeRow.setOrientation(LinearLayout.HORIZONTAL);
         codeRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -535,7 +612,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
                 set(oil[1], left != null && left < 0 ? "mi over" : "mi");
                 color(oil[0], left != null && left < 500 ? ink.warn : ink.text);
             }
-            graph.run();
+            graphRun.run();
         };
     }
 
@@ -687,10 +764,10 @@ public class HomeActivity extends Activity implements ServiceConnection {
                 if (editing && i == tiles.size()) {
                     HomeGlassUi.AppIcon plus = new HomeGlassUi.AppIcon(this, "+", ink);
                     plus.plus = true;
-                    cell.addView(plus, new LinearLayout.LayoutParams(px(58), px(58)));
+                    cell.addView(plus, new LinearLayout.LayoutParams(px(58, 46), px(58, 46)));
                     TextView l = HomeGlassUi.text(this, off.isEmpty() ? "All shown" : "Add app", 13, ink.dim, HomeGlassUi.REG);
                     l.setGravity(Gravity.CENTER);
-                    l.setPadding(0, px(8), 0, 0);
+                    l.setPadding(0, px(8, 3), 0, 0);
                     cell.addView(l);
                     cell.setOnClickListener(v -> addApps(off));
                     continue;
@@ -700,10 +777,12 @@ public class HomeActivity extends Activity implements ServiceConnection {
                 HomeGlassUi.AppIcon ic = new HomeGlassUi.AppIcon(this, t.id, ink);
                 ic.minus = editing;
                 if (HomeTiles.CODES.equals(t.id)) codeIcons.add(ic);
-                cell.addView(ic, new LinearLayout.LayoutParams(px(58), px(58)));
-                TextView l = HomeGlassUi.text(this, t.title, 13, ink.dim, HomeGlassUi.REG);
+                cell.addView(ic, new LinearLayout.LayoutParams(px(58, 46), px(58, 46)));
+                TextView l = HomeGlassUi.text(this, t.title, compact() ? 11 : 13, ink.dim, HomeGlassUi.REG);
+                l.setSingleLine(true);
+                l.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 l.setGravity(Gravity.CENTER);
-                l.setPadding(0, px(8), 0, 0);
+                l.setPadding(0, px(8, 3), 0, 0);
                 cell.addView(l);
                 if (editing) {
                     cell.setOnClickListener(v -> hideApp(t, tiles.size()));
@@ -797,25 +876,27 @@ public class HomeActivity extends Activity implements ServiceConnection {
             @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), px(16)); }
         });
         art.setClipToOutline(true);
-        row.addView(art, new LinearLayout.LayoutParams(px(132), px(132)));
+        row.addView(art, new LinearLayout.LayoutParams(px(132, 92), px(132, 92)));
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
-        words.setPadding(px(16), 0, 0, 0);
+        words.setPadding(px(16, 12), 0, 0, 0);
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
-        TextView title = HomeGlassUi.text(this, "Nothing playing", 22, ink.text, HomeGlassUi.REG);
+        TextView title = HomeGlassUi.text(this, "Nothing playing", compact() ? 18 : 22, ink.text, HomeGlassUi.REG);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         TextView artist = HomeGlassUi.text(this, "Tap to open your music", 14, ink.dim, HomeGlassUi.REG);
         artist.setPadding(0, px(4), 0, 0);
         words.addView(title);
         words.addView(artist);
         Progress bar = new Progress(this);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, px(4));
-        bp.topMargin = px(16);
+        bp.topMargin = px(16, 8);
         words.addView(bar, bp);
         LinearLayout ctl = new LinearLayout(this);
         ctl.setOrientation(LinearLayout.HORIZONTAL);
         ctl.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, px(48));
-        cp.topMargin = px(12);
+        cp.topMargin = px(12, 6);
         words.addView(ctl, cp);
         Tool prev = new Tool(this, Tool.PREV, ink.text), next = new Tool(this, Tool.NEXT, ink.text);
         Tool play = new Tool(this, Tool.PLAY, ink.accentText);

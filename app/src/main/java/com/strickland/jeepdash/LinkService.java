@@ -1478,10 +1478,23 @@ public class LinkService extends Service {
         note("Full truck test: " + o.summary());
     }
 
+    /** The screen this app runs on, for the link log: pixels, density and the dp size layouts see (learns a head unit's real resolution). */
+    private String screenLine() {
+        try {
+            android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+            android.content.res.Configuration c = getResources().getConfiguration();
+            return m.widthPixels + "x" + m.heightPixels + " px, " + m.densityDpi + " dpi (x" + String.format(java.util.Locale.US, "%.2f", m.density)
+                    + "), " + c.screenWidthDp + "x" + c.screenHeightDp + " dp, " + (c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? "landscape" : "portrait")
+                    + String.format(java.util.Locale.US, ", about %.1f in across", Math.hypot(m.widthPixels / m.xdpi, m.heightPixels / m.ydpi));
+        } catch (RuntimeException e) {
+            return "unknown (" + e + ")";
+        }
+    }
+
     /** Everything said to the dongle lately and what came back, for sharing when something misbehaves. */
     public String linkLog() {
         return "Jeep Dash link log\nAndroid " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + "), "
-                + Build.MANUFACTURER + " " + Build.MODEL + "\nStatus now: " + status + " " + detail
+                + Build.MANUFACTURER + " " + Build.MODEL + "\nScreen: " + screenLine() + "\nStatus now: " + status + " " + detail
                 + "\nReading: " + active + "\nFast refresh: " + fastRefresh() + ", " + readsPerSec + " readings/s"
                 + "\nUSB: " + usbDevices() + "\n\n" + trace.snapshot();
     }
@@ -2113,6 +2126,7 @@ public class LinkService extends Service {
         try {
             note("DEBUG round " + failures + ": " + Catalog.vehicle().id + ", Android " + Build.VERSION.RELEASE + " (API "
                     + Build.VERSION.SDK_INT + "), " + Build.MANUFACTURER + " " + Build.MODEL + ", " + Build.DEVICE);
+            note("DEBUG screen: " + screenLine());
             if (Build.VERSION.SDK_INT >= 31)
                 note("DEBUG permissions: CONNECT=" + (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)
                         + " SCAN=" + (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED));
