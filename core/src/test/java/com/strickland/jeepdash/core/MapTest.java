@@ -309,4 +309,15 @@ public class MapTest {
         T.eq(1, t.size(), "and it reads back");
         T.near(29.123456789, t.lat(0), 1e-12, "lat survives");
     }
+
+    public static void mapGaugeSurvivesTheLayoutTextAndReadsNoValue() {
+        Layout l = new Layout(1280, 800, 40);
+        l.add(new GaugeSpec("g1", "rpm", GaugeType.DIAL, 10, 10, 200, 200));
+        l.add(new GaugeSpec("g2", GaugeSpec.MAP_NORTH_UP, GaugeType.MAP, 300, 100, 360, 300));
+        Layout back = LayoutCodec.decode(LayoutCodec.encode(l), "jeep", 1280, 800);
+        GaugeSpec m = back.find("g2");
+        T.ok(m != null && m.isMap() && !m.mapHeadingUp(), "map gauge and its mode come back");
+        T.eq(new HashSet<>(Arrays.asList("rpm")), back.activeParamIds(), "the map asks the car for nothing");
+        T.ok(new GaugeSpec("g3", GaugeSpec.MAP_HEADING_UP, GaugeType.MAP, 0, 0, 100, 100).mapHeadingUp(), "heading up is the default");
+    }
 }

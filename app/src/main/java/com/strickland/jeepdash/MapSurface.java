@@ -122,7 +122,7 @@ final class MapSurface extends FrameLayout {
     // ---------------- style ----------------
 
     void setTheme(MapStyle.Theme t) {
-        if (t == theme && style != null) return;
+        if (t == theme) return;
         theme = t;
         loadStyle();
     }
