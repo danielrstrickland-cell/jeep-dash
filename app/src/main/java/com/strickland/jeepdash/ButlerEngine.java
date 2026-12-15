@@ -153,17 +153,7 @@ final class ButlerEngine {
             final AudioTrack t = track;
             final long[] frames = {0};
             t.play();
-            tts.generateWithCallback(text, sid, speed, samples -> {
-                if (g != generation) return 0;                          // a newer sentence (or hush): stop making this one
-                int off = 0;
-                while (off < samples.length) {
-                    int n = t.write(samples, off, samples.length - off, AudioTrack.WRITE_BLOCKING);
-                    if (n <= 0 || g != generation) return 0;
-                    off += n;
-                }
-                frames[0] += samples.length;
-                return 1;
-            });
+            tts.generateWithCallback(text, sid, speed, new Chunk(t, g, frames));
             if (g == generation) {
                 t.stop();                                               // plays what was written, then stops
                 long end = android.os.SystemClock.elapsedRealtime() + 15000 + frames[0] * 1000L / rate;
@@ -180,6 +170,31 @@ final class ButlerEngine {
                 try { track.release(); } catch (RuntimeException ignored) { }
             }
             if (am != null && focus != null && queued.get() <= 1) { am.abandonAudioFocusRequest(focus); focus = null; }
+        }
+    }
+
+    /**
+     * Gets each piece of speech from sherpa-onnx and plays it. A named class, not a lambda: the native code looks up
+     * invoke(float[]) returning Integer, which a Java lambda for kotlin Function1 does not have (it crashed the app).
+     */
+    private final class Chunk implements kotlin.jvm.functions.Function1<float[], Integer> {
+        private final AudioTrack t;
+        private final long g;
+        private final long[] frames;
+
+        Chunk(AudioTrack t, long g, long[] frames) { this.t = t; this.g = g; this.frames = frames; }
+
+        @Override
+        public Integer invoke(float[] samples) {
+            if (g != generation) return 0;                          // a newer sentence (or hush): stop making this one
+            int off = 0;
+            while (off < samples.length) {
+                int n = t.write(samples, off, samples.length - off, AudioTrack.WRITE_BLOCKING);
+                if (n <= 0 || g != generation) return 0;
+                off += n;
+            }
+            frames[0] += samples.length;
+            return 1;
         }
     }
 }
