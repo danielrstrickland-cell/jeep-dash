@@ -447,6 +447,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         left.addView(wayBtn, gap(8));
         left.addView(button("☰  Drives", this::showDrives), gap(8));
         left.addView(button("↩  Route back", this::routeBack), gap(8));
+        left.addView(button("♪  Voice", () -> ButlerSettingsDialog.show(ctx, nav)), gap(8));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(210), -2, Gravity.TOP | Gravity.START);
         lp.setMargins(px(12), px(12), 0, 0);
         addView(left, lp);

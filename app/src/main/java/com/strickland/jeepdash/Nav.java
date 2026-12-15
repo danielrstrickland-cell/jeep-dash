@@ -10,6 +10,8 @@ import com.strickland.jeepdash.core.LiveValues;
 import com.strickland.jeepdash.core.MapSearch;
 import com.strickland.jeepdash.core.NavRoute;
 import com.strickland.jeepdash.core.NavTracker;
+import com.strickland.jeepdash.core.ButlerPhrases;
+import com.strickland.jeepdash.core.ButlerVoice;
 import com.strickland.jeepdash.core.NavVoice;
 import com.strickland.jeepdash.core.RouteSegments;
 import com.strickland.jeepdash.core.TrailLog;
@@ -89,6 +91,22 @@ final class Nav {
     String routeInfo() { return routeInfo; }
     boolean muted() { return muted; }
     String voiceNote() { return speaker.note(); }
+
+    /** The sentence for a stage, in the Butler's words when that voice is on and ready, else the standard ones. */
+    private String phrase(int stage, NavRoute.Step s, double toNextM, NavRoute.Step after, double gapM) {
+        return speaker.butler() ? ButlerPhrases.phrase(stage, s, toNextM, after, gapM) : NavVoice.phrase(stage, s, toNextM, after, gapM);
+    }
+
+    /** A warning said aloud, only in Butler mode (Standard mode keeps its warnings silent, as before). */
+    void alert(String butlerText) {
+        if (!muted && speaker.butler()) speaker.say(butlerText);
+    }
+
+    /** The voice settings' Test button: a sample direction in the voice now picked (ignores the mute switch). */
+    void testVoice() {
+        boolean b = speaker.butler();
+        speaker.say(b ? ButlerVoice.SAMPLE_TEXT : "In five hundred feet, turn right onto Okeechobee Boulevard.");
+    }
 
     void setMuted(boolean on) {
         muted = on;
@@ -232,7 +250,7 @@ final class Nav {
         voice.reset();
         arrivedAtMs = 0;
         speaker.start();
-        if (announce && !muted) speaker.say(NavVoice.startPhrase(r));
+        if (announce && !muted) speaker.say(speaker.butler() ? ButlerPhrases.start(r) : NavVoice.startPhrase(r));
     }
 
     /** Ends the navigation (the End route button, or a while after arriving). */
@@ -291,7 +309,7 @@ final class Nav {
             if (!arrivedSaid) {
                 arrivedSaid = true;
                 arrivedAtMs = now;
-                if (!muted) speaker.say(NavVoice.phrase(NavVoice.NOW, route.steps.get(route.steps.size() - 1), 0, null, 0));
+                if (!muted) speaker.say(phrase(NavVoice.NOW, route.steps.get(route.steps.size() - 1), 0, null, 0));
                 Diag.info("MAP", "navigation: arrived");
                 version++;
             } else if (now - arrivedAtMs > 60000) {
@@ -302,11 +320,11 @@ final class Nav {
         if (left) {
             Diag.info("MAP", String.format(java.util.Locale.US, "navigation: off route by %.0f m", tracker.offM()));
             if (route.kind == NavRoute.Kind.BACK) {
-                if (!offTrailSaid && !muted) speaker.say(NavVoice.OFF_TRAIL);
+                if (!offTrailSaid && !muted) speaker.say(speaker.butler() ? ButlerPhrases.OFF_TRAIL : NavVoice.OFF_TRAIL);
                 offTrailSaid = true;
             } else if (!busy && now - lastRerouteMs > REROUTE_MIN_GAP_MS) {
                 lastRerouteMs = now;
-                if (!muted) speaker.say(NavVoice.OFF_ROUTE);
+                if (!muted) speaker.say(speaker.butler() ? ButlerPhrases.OFF_ROUTE : NavVoice.OFF_ROUTE);
                 find(lat, lon, brg == null ? Double.NaN : brg, true);
             }
             version++;
@@ -324,7 +342,7 @@ final class Nav {
         int stage = voice.due(tracker.nextIndex(), tracker.toNextM(), mps);
         if (stage != NavVoice.NONE && !muted) {
             NavRoute.Step next = tracker.next(), after = tracker.after();
-            speaker.say(NavVoice.phrase(stage, next, tracker.toNextM(), after, after == null ? 0 : after.atM - next.atM));
+            speaker.say(phrase(stage, next, tracker.toNextM(), after, after == null ? 0 : after.atM - next.atM));
         }
     }
 }

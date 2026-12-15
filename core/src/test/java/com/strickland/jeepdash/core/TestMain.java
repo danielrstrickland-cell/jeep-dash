@@ -114,6 +114,7 @@ public final class TestMain {
             MapR2Test.class,
             NavTest.class,
             MapDlTest.class,
+            ButlerTest.class,
     };
 
     public static void main(String[] args) {

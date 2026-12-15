@@ -26,3 +26,5 @@ Runs, in order and only for what is still missing: manual text, manual diagrams 
 on Home's status line and in Jeep Center > System. With no connection it waits and carries on when one is back; a failure stops with a
 message and the next press resumes (every step keeps what it got). The status line reads "Offline ready: ..." when nothing is missing.
 Mobile data: the manual service keeps its Wi-Fi-only rule; the MilkDrop pack (tens of MB) uses whatever connection is up.
+
+- Butler voice model (optional, Map tab > Voice): one 80 MB download of vits-piper-en_GB-vctk-medium.tar.bz2 from github.com/k2-fsa/sherpa-onnx releases, Wi-Fi only, on the shared download service (`ButlerJob`). After that the voice runs with no connection.

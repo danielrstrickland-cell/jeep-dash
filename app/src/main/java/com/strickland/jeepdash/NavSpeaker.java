@@ -25,13 +25,21 @@ final class NavSpeaker {
     NavSpeaker(Context c) { ctx = c.getApplicationContext(); }
 
     /** What the owner should show once about the voice ("" when all is well). */
-    String note() { return note; }
+    String note() {
+        if (ButlerStore.wanted(ctx) && !ButlerStore.installed(ctx)) return com.strickland.jeepdash.core.ButlerVoice.NOT_DOWNLOADED_NOTE;
+        if (ButlerStore.wanted(ctx) && ButlerEngine.failed()) return ButlerEngine.error();
+        return note;
+    }
+
+    /** True when the Butler voice is picked and ready: it speaks, and the sentences get butler phrasing. */
+    boolean butler() { return ButlerStore.active(ctx); }
 
     boolean ready() { return ready; }
 
     /** Starts the speech engine (once); what is asked to be said before it is ready is said when it is. */
     void start() {
         if (tts != null || failed) return;
+        if (butler()) return;                               // Butler needs no Android voice; it starts on the first sentence (and Standard starts if it is needed)
         try {
             tts = new TextToSpeech(ctx, status -> {
                 if (status != TextToSpeech.SUCCESS || tts == null) {
@@ -98,7 +106,9 @@ final class NavSpeaker {
 
     /** Says a sentence now, in place of whatever was being said (a newer direction matters more than the end of an older one). */
     void say(String text) {
-        if (text == null || text.isEmpty() || failed) return;
+        if (text == null || text.isEmpty()) return;
+        if (butler() && ButlerEngine.get(ctx).say(text, ButlerStore.speaker(ctx), ButlerStore.speed(ctx))) return;
+        if (failed) return;
         if (!ready) { pending = text; start(); return; }
         try {
             Bundle b = new Bundle();
@@ -110,6 +120,8 @@ final class NavSpeaker {
 
     void hush() {
         pending = null;
+        ButlerEngine b = ButlerEngine.peek();
+        if (b != null) b.hush();
         if (tts != null && ready) try { tts.stop(); } catch (RuntimeException ignored) { }
     }
 

@@ -33,7 +33,8 @@ public class DashApp extends Application {
         keep.setDaemon(true);
         keep.start();
         CharmJobs.register();                       // download jobs rebuilt from the saved queue
-        MapJob.register();                          // the map areas too (and routing data, the search index)
+        MapJob.register();
+        ButlerJob.register();                       // the optional Butler voice model                          // the map areas too (and routing data, the search index)
         DownloadService.init(this);
         HomeNav.install(this);
         DriveShare.watchNetwork(this);

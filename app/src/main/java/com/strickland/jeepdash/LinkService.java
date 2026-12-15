@@ -438,7 +438,11 @@ public class LinkService extends Service {
         if (jeepAlerts == null) jeepAlerts = new JeepAlerts(this);
         com.strickland.jeepdash.core.OverheatGuard.Alert a = overheat.sample(values, t);
         String c = charging.sample(values, t);
-        if (a != null) { note("-- warning: " + a.message); jeepAlerts.raise(a.message, dashFront); }
+        if (a != null) {
+            note("-- warning: " + a.message);
+            jeepAlerts.raise(a.message, dashFront);
+            if (cool != null) Nav.get(this).alert(com.strickland.jeepdash.core.ButlerPhrases.coolant(cool, a.kind == com.strickland.jeepdash.core.OverheatGuard.Kind.CLIMBING));   // spoken only in Butler mode
+        }
         if (c != null) { note("-- warning: " + c); jeepAlerts.raise(c, dashFront); }
 
         // release 2: the drive report, the key-on check and the panel gauges (all from readings already taken)
