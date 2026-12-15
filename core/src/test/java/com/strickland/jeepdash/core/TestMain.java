@@ -108,6 +108,7 @@ public final class TestMain {
             TruckTestTest.class,
             JeepWatchesTest.class,
             CharmCrawlTest.class,
+            DownloadQueueTest.class,
             ManualContentsTest.class,
             MapTest.class,
             MapR2Test.class,

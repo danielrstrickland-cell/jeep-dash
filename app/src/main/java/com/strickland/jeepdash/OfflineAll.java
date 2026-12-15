@@ -115,8 +115,8 @@ final class OfflineAll {
                 SystemClock.sleep(3000);
             }
             switch (key) {
-                case OfflineStatus.MANUAL: charm(c, CharmDownloadService.Mode.PAGES, "Manual text", onChange); break;
-                case OfflineStatus.DIAGRAMS: charm(c, CharmDownloadService.Mode.IMAGES, "Manual diagrams", onChange); break;
+                case OfflineStatus.MANUAL: charm(c, CharmJobs.Mode.PAGES, "Manual text", onChange); break;
+                case OfflineStatus.DIAGRAMS: charm(c, CharmJobs.Mode.IMAGES, "Manual diagrams", onChange); break;
                 case OfflineStatus.MILKDROP:
                     say("Visualizer presets: starting…", onChange);
                     MilkDrop.downloadPackBlocking(c, line -> say("Visualizer presets · " + line, onChange));
@@ -133,16 +133,16 @@ final class OfflineAll {
     }
 
     /** Runs the manual service and waits for it to end; it waits for Wi-Fi and backs off by itself. */
-    private static void charm(Context c, CharmDownloadService.Mode mode, String name, Runnable onChange) throws Exception {
-        CharmDownloadService.start(c, mode);
+    private static void charm(Context c, CharmJobs.Mode mode, String name, Runnable onChange) throws Exception {
+        CharmJobs.start(c, mode);
         long until = SystemClock.elapsedRealtime() + 8000;
-        while (!CharmDownloadService.active() && SystemClock.elapsedRealtime() < until && !cancel) SystemClock.sleep(300);
-        while (CharmDownloadService.active() && !cancel) {
-            say(name + " · " + CharmDownloadService.statusLine().replace('\n', ' '), onChange);
+        while (!CharmJobs.active() && SystemClock.elapsedRealtime() < until && !cancel) SystemClock.sleep(300);
+        while (CharmJobs.active() && !cancel) {
+            say(name + " · " + CharmJobs.statusLine().replace('\n', ' '), onChange);
             SystemClock.sleep(2000);
         }
-        if (cancel) { CharmDownloadService.pause(c); return; }
-        CharmDownloadService.State s = CharmDownloadService.state;
-        if (s != CharmDownloadService.State.DONE) throw new java.io.IOException(name + ": " + CharmDownloadService.statusLine().replace('\n', ' '));
+        if (cancel) { CharmJobs.pause(c); return; }
+        DownloadService.State s = CharmJobs.state();
+        if (s != DownloadService.State.DONE) throw new java.io.IOException(name + ": " + CharmJobs.statusLine().replace('\n', ' '));
     }
 }

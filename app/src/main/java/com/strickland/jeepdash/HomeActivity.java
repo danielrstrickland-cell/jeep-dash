@@ -281,7 +281,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         // Light on the tablet's graphics chip: rebuild and redraw only when something shown has changed.
         String key = speed + "|" + rpm + "|" + cool + "|" + volts + "|" + trim + "|" + codes + "|" + oil + "|"
                 + (service == null ? null : service.status().name()) + "|" + manualPages + "|" + OfflineAll.running()
-                + "|" + CharmDownloadService.active();
+                + "|" + CharmJobs.active();
         if (key.equals(lastKey)) { refreshTail(); return; }
         lastKey = key;
 
@@ -306,7 +306,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         hints.put(HomeTiles.CODES, HomeStrip.codesHint(codes));
         String oilHint = HomeStrip.oilHint(oil);
         if (oilHint != null) hints.put(HomeTiles.MAINT, oilHint);
-        if (Catalog.vehicle() == Vehicle.JEEP && manualPages >= 0) hints.put(HomeTiles.MANUAL, HomeStrip.manualHint(manualPages, CharmDownloadService.active()));
+        if (Catalog.vehicle() == Vehicle.JEEP && manualPages >= 0) hints.put(HomeTiles.MANUAL, HomeStrip.manualHint(manualPages, CharmJobs.active()));
         tiles.hints(hints);
         refreshTail();
     }

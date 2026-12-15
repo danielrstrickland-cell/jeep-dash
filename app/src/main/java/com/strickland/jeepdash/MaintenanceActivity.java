@@ -73,6 +73,7 @@ public class MaintenanceActivity extends Activity {
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
         Ui.fitSystemBars(root);
         setContentView(root);
+        if (getIntent().getBooleanExtra(DownloadService.EXTRA_RESUME, false)) DownloadService.resume(this);   // "Manual download paused ... Tap to continue"
         tab = Math.max(0, Math.min(TABS.length - 1, getIntent().getIntExtra("tab", 0)));     // the Jeep Center opens the Manual tab this way
         render();
     }

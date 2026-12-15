@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Downloads keep the CPU and Wi-Fi awake while a batch runs with the screen off, and offer the battery-optimization exemption once. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -110,9 +113,9 @@
             android:name=".LinkService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
-        <!-- Offline charm.li manual: Android 15 stops a data-sync service after about 6 hours a day (onTimeout saves the place). -->
+        <!-- Shared download service (charm.li manual and any job queued on it): Android 15 stops a data-sync service after about 6 hours a day (onTimeout saves the place). -->
         <service
-            android:name=".CharmDownloadService"
+            android:name=".DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
         <!-- Music button: notification access is what lets the app see and control Spotify's playback.

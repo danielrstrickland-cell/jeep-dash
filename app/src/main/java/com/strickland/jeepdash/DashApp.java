@@ -32,13 +32,16 @@ public class DashApp extends Application {
         Thread keep = new Thread(() -> { exitReport(this, false); copyJavaCrash(this); }, "keep-crash-report");
         keep.setDaemon(true);
         keep.start();
+        CharmJobs.register();                       // download jobs rebuilt from the saved queue
+        DownloadService.init(this);
         HomeNav.install(this);
         DriveShare.watchNetwork(this);
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override public void onActivityStarted(Activity a) { visible++; }
             @Override public void onActivityStopped(Activity a) { visible = Math.max(0, visible - 1); }
             @Override public void onActivityCreated(Activity a, Bundle b) { }
-            @Override public void onActivityResumed(Activity a) { }
+            // a screen is in front, so Android lets a data-sync service start: carry on downloads that were wanted but stopped (process death, Android's daily limit)
+            @Override public void onActivityResumed(Activity a) { DownloadService.resumeIfWanted(a); }
             @Override public void onActivityPaused(Activity a) { }
             @Override public void onActivitySaveInstanceState(Activity a, Bundle b) { }
             @Override public void onActivityDestroyed(Activity a) { }
