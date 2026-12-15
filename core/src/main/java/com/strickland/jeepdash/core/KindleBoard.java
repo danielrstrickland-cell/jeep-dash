@@ -303,7 +303,7 @@ public final class KindleBoard {
             + "hr{border:0;border-top:4px solid #000;margin:20px 0 0 0;height:0}"
             + "table.row{width:100%;border-collapse:collapse;border-bottom:2px solid #000}"
             + "table.row td{padding:13px 0;vertical-align:middle}"
-            + ".lab{font:bold 26px Helvetica,Arial,sans-serif;text-transform:uppercase}"
+            + ".lab{font:bold 26px Helvetica,Arial,sans-serif}"
             + ".val{font:bold 48px Helvetica,Arial,sans-serif;text-align:right;white-space:nowrap}"
             + ".note{font:22px Helvetica,Arial,sans-serif;margin-top:4px}"
             + ".box{border:4px solid #000;padding:14px 18px;margin-top:16px}"

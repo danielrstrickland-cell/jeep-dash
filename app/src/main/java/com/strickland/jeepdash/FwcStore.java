@@ -161,6 +161,25 @@ final class FwcStore {
         return best == 0 ? "" : Fwc.dateOfEpoch(best);
     }
 
+    /** The stored entrance features of every area, comma-joined (what core ScenicDrives.entrances reads), or "" when none are stored. */
+    static String entranceText(Context c) {
+        File[] areas = MapKit.dir(c, "fwc").listFiles();
+        StringBuilder sb = new StringBuilder();
+        if (areas != null) for (File a : areas) {
+            File f = new File(a, "ent.part");
+            if (!f.isFile()) continue;
+            try {
+                String t = read(f);
+                if (t.isEmpty()) continue;
+                if (sb.length() > 0) sb.append(',');
+                sb.append(t);
+            } catch (IOException e) {
+                Diag.warn("MAP", "could not read " + f.getPath() + ": " + e);
+            }
+        }
+        return sb.toString();
+    }
+
     /** Every stored area's features as one FeatureCollection (EMPTY when none). */
     static String merged(Context c) {
         File[] areas = MapKit.dir(c, "fwc").listFiles();

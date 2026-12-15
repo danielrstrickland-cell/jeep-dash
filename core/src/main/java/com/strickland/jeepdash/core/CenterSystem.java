@@ -91,7 +91,7 @@ public final class CenterSystem {
         if (i.socketVolts != null && i.engineRpm != null && i.engineRpm >= Specs.CHARGING_RPM)
             sv = ok(i.socketVolts >= Specs.CHARGE_LO && i.socketVolts <= Specs.CHARGE_HI);
         l.add(new Line("Socket volts", f(i.socketVolts, "%.2f", "V"), sv));
-        out.add(new Group("LINK · DONGLE", l));
+        out.add(new Group("Link · dongle", l));
 
         if (v == Vehicle.JEEP) {
             l = new ArrayList<>();
@@ -102,7 +102,7 @@ public final class CenterSystem {
             l.add(new Line("Flash checksum byte", i.flashChecksumByte == null ? "--" : String.format(Locale.US, "0x%02X", i.flashChecksumByte), null));
             l.add(new Line("Rev limit (flash)", f(i.revLimitRpm, "%.0f", "rpm"), null));
             l.add(new Line("Engine tools", i.toolsLock == null ? "--" : i.toolsLock, null));
-            out.add(new Group("ENGINE COMPUTER", l));
+            out.add(new Group("Engine computer", l));
         }
 
         l = new ArrayList<>();
@@ -114,7 +114,7 @@ public final class CenterSystem {
                 i.maxCoolantF == null ? null : ok(i.maxCoolantF <= Specs.COOLANT_HI_F)));
         l.add(new Line("Stalls · glitches", (i.stalls == null ? "--" : i.stalls) + " · " + (i.glitches == null ? "--" : i.glitches),
                 i.stalls == null ? null : ok(i.stalls == 0 && (i.glitches == null || i.glitches == 0))));
-        out.add(new Group("TRIP", l));
+        out.add(new Group("Trip", l));
 
         l = new ArrayList<>();
         l.add(new Line("GPS speed", f(i.gpsMph, "%.1f", "mph"), null));
@@ -124,7 +124,7 @@ public final class CenterSystem {
         l.add(new Line("Roll · pitch", i.rollDeg == null || i.pitchDeg == null ? "--"
                 : String.format(Locale.US, "%.1f° · %.1f°", i.rollDeg, i.pitchDeg), null));
         l.add(new Line("G now", f(i.gNow, "%.2f", "g"), null));
-        out.add(new Group("MOTION · GPS", l));
+        out.add(new Group("Motion · GPS", l));
 
         l = new ArrayList<>();
         l.add(new Line("Codes seen", i.codesSeen == null ? "none on record" : i.codesSeen, i.codesSeen == null ? Specs.OK : Specs.CHECK));
@@ -136,7 +136,7 @@ public final class CenterSystem {
                 : String.format(Locale.US, "%.0f → %.0f %%", i.idleTrimFrom, i.idleTrimTo), null));
         l.add(new Line("Last power run", i.lastPower == null ? "--" : i.lastPower, null));
         l.add(new Line("Last brake test", i.lastBrake == null ? "--" : i.lastBrake, null));
-        out.add(new Group("HISTORY", l));
+        out.add(new Group("History", l));
 
         l = new ArrayList<>();
         l.add(new Line("Tablet temp", f(i.tabletTempF, "%.0f", "°F"), i.tabletTempF == null ? null : ok(i.tabletTempF < 113)));
@@ -148,7 +148,7 @@ public final class CenterSystem {
                 : i.oilDueMi >= 0 ? String.format(Locale.US, "in %,d mi", Math.round(i.oilDueMi)) : String.format(Locale.US, "%,d mi over", Math.round(-i.oilDueMi)),
                 i.oilDueMi == null ? null : ok(i.oilDueMi >= 0)));
         l.add(new Line("App build", i.build == null ? "--" : i.build, null));
-        out.add(new Group("TABLET · SERVICE", l));
+        out.add(new Group("Tablet · service", l));
         return out;
     }
 

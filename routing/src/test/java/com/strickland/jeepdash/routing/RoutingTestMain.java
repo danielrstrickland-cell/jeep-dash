@@ -147,6 +147,47 @@ public class RoutingTestMain {
                 && BRouterEngine.isUnpaved("highway=residential surface=gravel") && !BRouterEngine.isUnpaved("highway=residential"), "unpaved");
     }
 
+    /** The scenic profile reads with the tag table, routes over the Dreieich data, and fills in the route's statistics from the real tags. */
+    public static void scenicProfileRoutesAndFillsStats() {
+        BRouterEngine.Result r = go("scenic.brf", NavRoute.Kind.CAR, 49.9955, 8.7100, 50.0040, 8.7300, Double.NaN);
+        check(r.route != null, "no scenic route: " + r.error + " / " + r.raw);
+        check(r.stats != null && r.stats.totalM > 500, "stats total " + (r.stats == null ? -1 : r.stats.totalM));
+        check(Math.abs(r.stats.totalM - r.route.totalM()) < r.route.totalM() * 0.02 + 5, "stats length " + r.stats.totalM + " vs route " + r.route.totalM());
+        check(!r.stats.highwayM.isEmpty() && r.stats.highwayM.equals(r.highwayM), "metres by highway filled: " + r.stats.highwayM);
+        check(!Double.isNaN(r.route.totalS()) && r.route.totalS() > 60, "the kinematic model gives a time " + r.route.totalS());
+        check(r.stats.unpavedM == r.unpavedM, "unpaved metres agree");
+        check(r.stats.riverM <= r.stats.totalM && r.stats.forestM <= r.stats.totalM && r.stats.scenicM >= Math.max(r.stats.riverM, r.stats.forestM) - 1e-6, "scenic shares are sane");
+        System.out.println("  scenic: " + (int) r.stats.totalM + " m, lights " + r.stats.lights + ", river " + (int) r.stats.riverM + " m, forest " + (int) r.stats.forestM
+                + " m, town " + (int) r.stats.townM + " m, unpaved " + (int) r.stats.unpavedM + " m, " + r.stats.highwayM);
+    }
+
+    /** The switches reach the profile (allow_dirt, avoid_toll, avoid_drawbridges) and a via route adds the legs' statistics up. */
+    public static void scenicSwitchesAndViaRoute() {
+        java.util.Map<String, String> sw = new java.util.HashMap<>();
+        sw.put("allow_dirt", "1");
+        sw.put("avoid_toll", "0");
+        sw.put("avoid_drawbridges", "1");
+        File p = new File(profiles(), "scenic.brf");
+        BRouterEngine.Result dirt = BRouterEngine.route(segments(), p, NavRoute.Kind.CAR, 49.9955, 8.7100, 50.0040, 8.7300, Double.NaN, "Test", 60000, 64, sw, null);
+        check(dirt.route != null, "route with switches: " + dirt.error + " / " + dirt.raw);
+        BRouterEngine.Result def = go("scenic.brf", NavRoute.Kind.CAR, 49.9955, 8.7100, 50.0040, 8.7300, Double.NaN);
+        check(def.stats.unpavedM <= dirt.stats.unpavedM + 1 || def.stats.unpavedM == 0, "dirt off never has more dirt than dirt on");
+        BRouterEngine.Result via = BRouterEngine.routeVia(segments(), p, NavRoute.Kind.CAR, 49.9955, 8.7100, new double[][]{{50.0000, 8.7200}}, 50.0040, 8.7300,
+                Double.NaN, "Test", 60000, 64, null, null);
+        check(via.route != null, "via route: " + via.error + " / " + via.raw);
+        check(Math.abs(via.stats.totalM - via.route.totalM()) < via.route.totalM() * 0.02 + 5, "via stats length " + via.stats.totalM + " vs " + via.route.totalM());
+        check(via.stats.totalM >= def.stats.totalM - 5, "going through a waypoint is not shorter than the direct way");
+    }
+
+    /** With dirt off the scenic profile never takes an unpaved road; the car profile over the same pair may. */
+    public static void scenicNeverUsesDirtUnlessAllowed() {
+        double[][] pairs = {{49.9955, 8.7100, 50.0040, 8.7300}, {50.000491, 8.723037, 50.002899, 8.712737}, {50.002515, 8.720897, 49.997510, 8.723658}};
+        for (double[] q : pairs) {
+            BRouterEngine.Result r = go("scenic.brf", NavRoute.Kind.CAR, q[0], q[1], q[2], q[3], Double.NaN);
+            if (r.route != null) check(r.stats.unpavedM == 0, "dirt on a scenic route with dirt off: " + r.stats.unpavedM + " m");
+        }
+    }
+
     /** The way tags' maxspeed comes back per node, as the router's own buckets (Germany's data: km/h). */
     public static void speedLimitsComeFromTheWayTags() {
         BRouterEngine.Result r = go("car.brf", NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN);
@@ -164,7 +205,7 @@ public class RoutingTestMain {
         int mid = r.route.size() / 2;
         java.util.List<double[]> avoid = new java.util.ArrayList<>();
         avoid.add(new double[]{r.route.lat[mid], r.route.lon[mid], 60, Double.NaN});
-        BRouterEngine.Result a = BRouterEngine.route(segments(), new File(profiles(), "car.brf"), NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN, "Test", 60000, 64, avoid);
+        BRouterEngine.Result a = BRouterEngine.route(segments(), new File(profiles(), "car.brf"), NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN, "Test", 60000, 64, null, avoid);
         if (a.route != null) {
             for (int i = 0; i < a.route.size(); i++)
                 check(com.strickland.jeepdash.core.TrailLog.metres(a.route.lat[i], a.route.lon[i], r.route.lat[mid], r.route.lon[mid]) >= 50, "route passes through the no-go at node " + i);
@@ -172,7 +213,7 @@ public class RoutingTestMain {
         } else System.out.println("  avoid: no way round: " + a.error);
         // a cost-only spot still finds a route
         avoid.set(0, new double[]{r.route.lat[mid], r.route.lon[mid], 60, 300});
-        BRouterEngine.Result c = BRouterEngine.route(segments(), new File(profiles(), "car.brf"), NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN, "Test", 60000, 64, avoid);
+        BRouterEngine.Result c = BRouterEngine.route(segments(), new File(profiles(), "car.brf"), NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN, "Test", 60000, 64, null, avoid);
         check(c.route != null, "a cost-only spot never blocks the route: " + c.error);
     }
 

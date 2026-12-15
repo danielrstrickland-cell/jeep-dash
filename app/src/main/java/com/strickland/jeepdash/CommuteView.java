@@ -156,21 +156,20 @@ final class CommuteView {
         t.setText(s);
         t.setTextColor(color);
         t.setTextSize(size);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         return t;
     }
 
     private TextView label(String s) {
-        TextView t = text(s, 12, DIM, false);
-        t.setLetterSpacing(0.15f);
-        t.setPadding(0, px(8), 0, px(6));
+        TextView t = text(s, 13, DIM, false);
+        t.setPadding(0, px(8), 0, px(8));
         return t;
     }
 
     private TextView chip(String s, boolean on, Runnable click) {
         TextView t = text(s, 14, TEXT, false);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(px(12), px(7), px(12), px(7));
+        t.setPadding(px(12), px(8), px(12), px(8));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(on ? CHIP_ON : CHIP);
         bg.setCornerRadius(20 * dp);
@@ -198,7 +197,7 @@ final class CommuteView {
         LinearLayout top = new LinearLayout(ctx);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = label("COMMUTE · " + fromName().toUpperCase(Locale.US) + " → " + toName().toUpperCase(Locale.US));
+        TextView title = label("Commute · " + fromName() + " → " + toName());
         title.setPadding(0, 0, 0, 0);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         top.addView(chip("⇄ Reverse", false, () -> { forward = !forward; selected = 0; refresh(); }), lp(-2, -2, 6, 0));
@@ -233,13 +232,13 @@ final class CommuteView {
         // the three numbers
         LinearLayout nums = new LinearLayout(ctx);
         nums.setOrientation(LinearLayout.HORIZONTAL);
-        nums.addView(bigNumber(CommuteStats.min1(a.usual.medianMin()), "MIN USUAL (MEDIAN)", TEXT), new LinearLayout.LayoutParams(0, -2, 1));
-        nums.addView(bigNumber(CommuteStats.min1(a.fastestMin), "MIN FASTEST WAY", GOOD), new LinearLayout.LayoutParams(0, -2, 1));
+        nums.addView(bigNumber(CommuteStats.min1(a.usual.medianMin()), "min usual (median)", TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        nums.addView(bigNumber(CommuteStats.min1(a.fastestMin), "min fastest way", GOOD), new LinearLayout.LayoutParams(0, -2, 1));
         String range = Math.round(a.minMin) + "–" + Math.round(a.maxMin);
-        nums.addView(bigNumber(range, a.tripCount() >= 10 ? "MIN RANGE (USUAL SPREAD)" : "MIN RANGE", TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+        nums.addView(bigNumber(range, a.tripCount() >= 10 ? "min range (usual spread)" : "min range", TEXT), new LinearLayout.LayoutParams(0, -2, 1));
         head.addView(nums, lp(-1, -2, 0, 10));
         // ---- ways you could go
-        head.addView(label("WAYS YOU COULD GO"));
+        head.addView(label("Ways you could go"));
         boolean anyEstimate = false;
         for (int i = 0; i < res.ways.size(); i++) {
             CommuteAlt.Way w = res.ways.get(i);
@@ -261,16 +260,16 @@ final class CommuteView {
         }
         // ---- ways to save time
         LinearLayout tips = card();
-        tips.addView(label("WAYS TO SAVE TIME"));
+        tips.addView(label("Ways to save time"));
         if (res.tips.isEmpty()) tips.addView(text("Nothing stands out in your trips yet: no leave time, way or stretch clearly beats the rest on at least 3 drives.", 14, DIM, false));
         for (CommuteTips.Tip t : res.tips) tips.addView(tipRow(t), lp(-1, -2, 0, 6));
         leftCol.addView(tips, lp(-1, -2, 0, 10));
         // ---- right: the bars
         LinearLayout chart = card();
-        chart.addView(label("TRIP TIME BY WHEN YOU LEAVE"));
+        chart.addView(label("Trip time by when you leave"));
         chart.addView(new BarChart(ctx, a), new LinearLayout.LayoutParams(-1, px(190)));
         chart.addView(text("Bars: median minutes of your trips leaving in each 15 min. Outlined bars have fewer than 3 trips.", 12, DIM, false), lp(-1, -2, 0, 4));
-        chart.addView(label("ROUTE COLORS"));
+        chart.addView(label("Route colors"));
         LinearLayout key = new LinearLayout(ctx);
         key.setOrientation(LinearLayout.HORIZONTAL);
         key.addView(text("▬ ", 15, GOOD, true));
@@ -294,7 +293,7 @@ final class CommuteView {
         LinearLayout l = new LinearLayout(ctx);
         l.setOrientation(LinearLayout.VERTICAL);
         l.addView(text(value, 30, color, true));
-        l.addView(text(caption, 11, DIM, false));
+        l.addView(text(caption, 12, DIM, false));
         return l;
     }
 
@@ -324,7 +323,7 @@ final class CommuteView {
     }
 
     private View tipRow(CommuteTips.Tip t) {
-        String glyph = t.kind == CommuteTips.Kind.DEPART ? "⏱  " : t.kind == CommuteTips.Kind.FASTER ? "↗  " : t.kind == CommuteTips.Kind.SLOWEST ? "⚠  " : "ⓘ  ";
+        String glyph = "";
         TextView v = text(glyph + t.text, 14, t.kind == CommuteTips.Kind.NEEDS_DATA ? AMBER : TEXT, false);
         if (t.way != null) {
             final int idx = res.ways.indexOf(t.way);
@@ -450,7 +449,7 @@ final class CommuteView {
         move.setText("Move here");
         move.setTextSize(15);
         move.setTextColor(0xff1f6fd0);
-        move.setPadding(px(4), px(10), px(16), px(10));
+        move.setPadding(px(4), px(12), px(16), px(12));
         move.setOnClickListener(v -> {
             double[] c = host.mapCenter();
             if (c == null) { Toast.makeText(ctx, "The map has no position yet.", Toast.LENGTH_SHORT).show(); return; }
@@ -461,7 +460,7 @@ final class CommuteView {
         clear.setText("Find automatically");
         clear.setTextSize(15);
         clear.setTextColor(0xff1f6fd0);
-        clear.setPadding(px(4), px(10), px(4), px(10));
+        clear.setPadding(px(4), px(12), px(4), px(12));
         clear.setOnClickListener(v -> {
             if (isHome) su.clearHome(); else su.clearWork();
             name.setText(isHome ? "Home" : "Work");

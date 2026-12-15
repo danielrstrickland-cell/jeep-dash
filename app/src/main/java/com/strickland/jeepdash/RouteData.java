@@ -22,14 +22,14 @@ import okhttp3.Response;
 
 /**
  * What offline routing keeps on the tablet, under files/map/route: the routing segment files (segments/*.rd5, one per 5 by 5
- * degree square, fetched from brouter.de with a map area), the two profiles (profiles/car.brf and jeep4wd.brf, copied from the
+ * degree square, fetched from brouter.de with a map area), the three profiles (profiles/car.brf, jeep4wd.brf and scenic.brf, copied from the
  * app) and the tag table beside them (profiles/lookups.dat: the server's copy when it was fetched with the segments, otherwise the
  * app's own). Downloads resume where they stopped and a file is only put in place once it is whole.
  */
 final class RouteData {
     private RouteData() { }
 
-    static final String CAR = "car.brf", JEEP = "jeep4wd.brf";
+    static final String CAR = "car.brf", JEEP = "jeep4wd.brf", SCENIC = "scenic.brf";
     private static final String TABLE = "lookups.dat", SERVER_TABLE = "lookups.server.dat";
 
     static File segmentDir(Context c) { return MapKit.dir(c, "route/segments"); }
@@ -103,7 +103,7 @@ final class RouteData {
      */
     static File prepare(Context c, String profile) throws IOException {
         File dir = profileDir(c);
-        for (String p : new String[]{CAR, JEEP}) {
+        for (String p : new String[]{CAR, JEEP, SCENIC}) {
             byte[] want = asset(c, p);
             File f = new File(dir, p);
             if (!f.isFile() || f.length() != want.length || !java.util.Arrays.equals(read(f), want)) write(f, want);

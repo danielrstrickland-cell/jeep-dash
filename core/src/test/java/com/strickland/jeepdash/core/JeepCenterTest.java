@@ -15,7 +15,7 @@ public class JeepCenterTest {
 
     public static void jeepGroupsAreTheSixInOrder() {
         List<CenterRows.Group> g = CenterRows.jeep();
-        String[] want = {"ENGINE", "FUEL", "IGNITION · IDLE", "TRANS", "ELECTRICAL", "SWITCHES"};
+        String[] want = {"Engine", "Fuel", "Ignition · idle", "Trans", "Electrical", "Switches"};
         T.eq(want.length, g.size(), "six groups");
         for (int i = 0; i < want.length; i++) T.eq(want[i], g.get(i).title, "group " + i);
         for (CenterRows.Group grp : g) T.ok(!grp.rows.isEmpty(), grp.title + " has rows");
@@ -193,7 +193,7 @@ public class JeepCenterTest {
         i.backupResult = "matches 17/17"; i.backupAtMs = 0L; i.unsentLogs = 2; i.oilDueMi = 2610.0; i.build = "dash-228";
         List<CenterSystem.Group> g = CenterSystem.groups(i, UTC, Vehicle.JEEP);
         T.eq(6, g.size(), "six groups on the Jeep");
-        T.eq("LINK · DONGLE", g.get(0).title, "first");
+        T.eq("Link · dongle", g.get(0).title, "first");
         T.eq(Specs.OK, g.get(0).lines.get(5).flag, "socket volts ok");
         T.eq(CenterSystem.PART, g.get(1).lines.get(0).value, "part number");
         T.eq(Specs.OK, g.get(1).lines.get(1).flag, "backup matches");

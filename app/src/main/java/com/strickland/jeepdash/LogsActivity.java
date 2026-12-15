@@ -66,7 +66,7 @@ public class LogsActivity extends GlassActivity {
         String line = (entries == null ? "Reading the files…" : CenterLogs.summary(entries)) + "  ·  auto-share: " + DriveShare.status(this);
         TextView s = HomeGlassUi.text(this, line, 14, ink.dim, HomeGlassUi.REG);
         s.setSingleLine(false);
-        s.setPadding(0, px(8), 0, px(14));
+        s.setPadding(0, px(8), 0, px(16));
         top.addView(s);
         LinearLayout bar = new LinearLayout(this);
         TextView all = pill("Share all unsent", PRIMARY);
@@ -91,7 +91,7 @@ public class LogsActivity extends GlassActivity {
         list.addView(caps(entries == null ? "Every log" : "Every log · " + entries.size()));
         if (entries != null && entries.isEmpty()) {
             TextView t = HomeGlassUi.text(this, "No logs yet.", 15, ink.dim, HomeGlassUi.REG);
-            t.setPadding(0, px(14), 0, 0);
+            t.setPadding(0, px(16), 0, 0);
             list.addView(t);
         }
         if (entries != null) {
@@ -110,7 +110,7 @@ public class LogsActivity extends GlassActivity {
         note.setPadding(0, px(16), 0, 0);
         list.addView(note);
         LinearLayout.LayoutParams ll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ll.topMargin = px(18);
+        ll.topMargin = px(16);
         body.addView(list, ll);
     }
 

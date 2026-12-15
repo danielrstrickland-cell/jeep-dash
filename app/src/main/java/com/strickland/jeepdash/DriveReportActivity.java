@@ -103,18 +103,18 @@ public class DriveReportActivity extends GlassActivity {
         cols.addView(column("Trail logs", CenterLogs.only(all, CenterLogs.Kind.TRAIL), 0xFF3DDC84, 0.9f, 0f), colLp());
         cols.setMinimumHeight(px(320));
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cl.topMargin = px(18);
+        cl.topMargin = px(16);
         body.addView(cols, cl);
         TextView note = HomeGlassUi.text(this, "Tap a file to open it (or share it when no app opens it); hold to share. Power runs, brake tests and trail logs are armed from the dash menu.",
                 12, ink.faint, HomeGlassUi.REG);
         note.setSingleLine(false);
-        note.setPadding(px(6), px(12), 0, 0);
+        note.setPadding(px(8), px(12), 0, 0);
         body.addView(note);
     }
 
     private LinearLayout.LayoutParams colLp() {
         LinearLayout.LayoutParams l = lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        l.leftMargin = px(18);
+        l.leftMargin = px(16);
         return l;
     }
 
@@ -217,7 +217,7 @@ public class DriveReportActivity extends GlassActivity {
         p.addView(caps(title + (logs == null ? "" : " · " + es.size())));
         if (logs == null || es.isEmpty()) {
             TextView t = HomeGlassUi.text(this, logs == null ? "Reading the files…" : "none yet", 15, ink.dim, HomeGlassUi.REG);
-            t.setPadding(0, px(14), 0, 0);
+            t.setPadding(0, px(16), 0, 0);
             p.addView(t);
         }
         boolean first = true;

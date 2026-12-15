@@ -102,7 +102,7 @@ final class OffRoadUi {
         notes = store.notes();
         alerts = store.alerts();
         warnView = text("", 16, Color.WHITE, true);
-        warnView.setPadding(px(16), px(10), px(16), px(10));
+        warnView.setPadding(px(16), px(12), px(16), px(12));
         warnView.setGravity(Gravity.CENTER);
         warnView.setVisibility(View.GONE);
         compass = new CompassView(c);
@@ -119,7 +119,7 @@ final class OffRoadUi {
         t.setText(s);
         t.setTextColor(color);
         t.setTextSize(size);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         return t;
     }
 
@@ -138,7 +138,7 @@ final class OffRoadUi {
 
     private TextView button(String s, Runnable click) {
         TextView t = text(s, 14, TEXT, false);
-        t.setPadding(px(12), px(9), px(12), px(9));
+        t.setPadding(px(12), px(8), px(12), px(8));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(CHIP);
         bg.setCornerRadius(10 * dp);
@@ -161,9 +161,8 @@ final class OffRoadUi {
     }
 
     private TextView label(String s) {
-        TextView t = text(s, 12, DIM, false);
-        t.setLetterSpacing(0.15f);
-        t.setPadding(0, px(10), 0, px(4));
+        TextView t = text(s, 13, DIM, false);
+        t.setPadding(0, px(12), 0, px(4));
         return t;
     }
 
@@ -184,9 +183,9 @@ final class OffRoadUi {
         bg.setCornerRadius(14 * dp);
         bg.setStroke(Math.round(dp), EDGE);
         c.setBackground(bg);
-        c.setPadding(px(14), px(10), px(14), px(12));
+        c.setPadding(px(16), px(12), px(16), px(12));
 
-        c.addView(label("COMPASS"));
+        c.addView(label("Compass"));
         LinearLayout cr = row();
         cr.addView(compass, new LinearLayout.LayoutParams(px(96), px(96)));
         LinearLayout ct = new LinearLayout(ctx);
@@ -214,7 +213,7 @@ final class OffRoadUi {
         c.addView(tb, gap(6));
 
         // trail difficulty notes
-        c.addView(label("TRAIL NOTES"));
+        c.addView(label("Trail notes"));
         LinearLayout lv = row();
         for (TrailNotes.Level l : TrailNotes.Level.values())
             lv.addView(chip(l.label, noteLevel == l, () -> { noteLevel = l; rebuild.run(); }), lv.getChildCount() == 0 ? new LinearLayout.LayoutParams(-2, -2) : side());
@@ -225,7 +224,7 @@ final class OffRoadUi {
             for (int i = 0; i < Math.min(3, near.size()); i++) {
                 final TrailNotes.Note n = near.get(i);
                 TextView t = text(n.title() + " · " + MapSearch.distanceText(TrailLog.metres(lat, lon, n.lat, n.lon)) + (n.text.isEmpty() ? "" : "\n" + n.text), 12, TEXT, false);
-                t.setPadding(0, px(6), 0, 0);
+                t.setPadding(0, px(8), 0, 0);
                 t.setOnClickListener(v -> noteForm(n));
                 c.addView(t);
             }
@@ -233,7 +232,7 @@ final class OffRoadUi {
         if (notes.isEmpty()) c.addView(text("Notes you save stay on the tablet and show on the map as coloured dots.", 11, DIM, false), gap(4));
 
         // alert pins
-        c.addView(label("ALERT PINS (your own reports)"));
+        c.addView(label("Alert pins (your own reports)"));
         LinearLayout ar = row();
         LinearLayout ar2 = row();
         AlertPins.Type[] ts = AlertPins.Type.values();
@@ -258,7 +257,7 @@ final class OffRoadUi {
                 shown++;
                 String learned = AlertPins.learnedText(s, TimeZone.getDefault());
                 TextView t = text(s.type.label + " · " + MapSearch.distanceText(d) + (learned.isEmpty() ? "" : "\n" + learned) + "  (tap to remove)", 12, TEXT, false);
-                t.setPadding(0, px(6), 0, 0);
+                t.setPadding(0, px(8), 0, 0);
                 t.setOnClickListener(v -> new AlertDialog.Builder(ctx).setTitle("Remove this " + s.type.label.toLowerCase(Locale.US) + " pin?")
                         .setPositiveButton("Remove", (dd, w) -> { alerts.remove(s); store.saveAlerts(alerts); marksDirty = true; rebuild.run(); }).setNegativeButton("Keep", null).show());
                 c.addView(t);
@@ -266,7 +265,7 @@ final class OffRoadUi {
         }
 
         // fuel and limits
-        c.addView(label("FUEL AND SPEED LIMIT"));
+        c.addView(label("Fuel and speed limit"));
         LinearLayout fr = row();
         fr.addView(button(fuelBusy ? "Looking..." : "Fuel stops on route", this::findFuel));
         if (!fuel.isEmpty()) fr.addView(button("Hide", () -> { fuel = new ArrayList<>(); marksDirty = true; rebuild.run(); }), side());
@@ -276,7 +275,7 @@ final class OffRoadUi {
             NavTracker t = nav.tracker();
             double along = t != null && t.matched() ? t.alongM() : 0;
             TextView tv = text(FuelStops.text(s, along), 12, TEXT, false);
-            tv.setPadding(0, px(6), 0, 0);
+            tv.setPadding(0, px(8), 0, 0);
             tv.setOnClickListener(v -> { stopFollow.run(); surface.goTo(s.lat, s.lon, 15.5); });
             c.addView(tv);
         }

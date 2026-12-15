@@ -135,10 +135,10 @@ public class CodesActivity extends GlassActivity {
         lower.setOrientation(LinearLayout.HORIZONTAL);
         lower.addView(historyPanel(), lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         LinearLayout.LayoutParams dp2 = lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.8f);
-        dp2.leftMargin = px(18);
+        dp2.leftMargin = px(16);
         lower.addView(detailPanel(), dp2);
         LinearLayout.LayoutParams ll = lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
-        ll.topMargin = px(18);
+        ll.topMargin = px(16);
         ll.height = ViewGroup.LayoutParams.WRAP_CONTENT;
         body.addView(lower, ll);
         lower.setMinimumHeight(px(300));
@@ -155,14 +155,14 @@ public class CodesActivity extends GlassActivity {
         left.addView(caps("Stored now"));
         String big = stored == null ? "—" : stored.isEmpty() ? "No codes" : stored.size() + (stored.size() == 1 ? " code" : " codes");
         TextView n = HomeGlassUi.text(this, big, 56, ink.text, HomeGlassUi.THIN);
-        n.setPadding(0, px(10), 0, 0);
+        n.setPadding(0, px(12), 0, 0);
         left.addView(n);
         if (!note.isEmpty()) {
             TextView t = HomeGlassUi.text(this, note, 13, ink.dim, HomeGlassUi.REG);
             t.setSingleLine(false);
             t.setMaxLines(3);
             t.setMaxWidth(px(260));
-            t.setPadding(0, px(6), 0, 0);
+            t.setPadding(0, px(8), 0, 0);
             left.addView(t);
         }
         p.addView(left, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -203,7 +203,7 @@ public class CodesActivity extends GlassActivity {
         box(r, 16, 12);
         r.addView(HomeGlassUi.dot(this, ink.bad, 10));
         TextView c = HomeGlassUi.text(this, label(code), 20, ink.text, HomeGlassUi.REG);
-        c.setPadding(px(14), 0, px(24), 0);
+        c.setPadding(px(16), 0, px(24), 0);
         r.addView(c);
         r.addView(HomeGlassUi.text(this, describe(code), 16, ink.dim, HomeGlassUi.REG), lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         TextView tap = HomeGlassUi.text(this, "tap for details", 13, ink.faint, HomeGlassUi.REG);
@@ -227,7 +227,7 @@ public class CodesActivity extends GlassActivity {
         if (!jeep || h.isEmpty()) {
             TextView t = HomeGlassUi.text(this, !jeep ? "The dash keeps code history for the Jeep only." : "No code has been seen on record.", 15, ink.dim, HomeGlassUi.REG);
             t.setSingleLine(false);
-            t.setPadding(0, px(14), 0, 0);
+            t.setPadding(0, px(16), 0, 0);
             p.addView(t);
             return p;
         }
@@ -240,13 +240,13 @@ public class CodesActivity extends GlassActivity {
             boolean now_ = stored != null && stored.contains(e.code);
             r.addView(HomeGlassUi.dot(this, now_ ? ink.bad : now - e.lastMs < RECENT_MS ? ink.warn : ink.faint, 10));
             TextView c = HomeGlassUi.text(this, label(e.code), 20, ink.text, HomeGlassUi.REG);
-            c.setPadding(px(14), 0, 0, 0);
+            c.setPadding(px(16), 0, 0, 0);
             r.addView(c, lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             r.addView(HomeGlassUi.text(this, e.reads + "×", 16, ink.dim, HomeGlassUi.REG));
             final int code = e.code;
             r.setOnClickListener(v -> select(code));
             LinearLayout.LayoutParams l = rowLp();
-            if (p.getChildCount() == 1) l.topMargin = px(14);
+            if (p.getChildCount() == 1) l.topMargin = px(16);
             p.addView(r, l);
         }
         return p;
@@ -261,14 +261,14 @@ public class CodesActivity extends GlassActivity {
             p.addView(caps("Details"));
             TextView t = HomeGlassUi.text(this, stored == null ? "Read the codes to see them here." : "Nothing to show: no code is stored or on record.", 15, ink.dim, HomeGlassUi.REG);
             t.setSingleLine(false);
-            t.setPadding(0, px(14), 0, 0);
+            t.setPadding(0, px(16), 0, 0);
             p.addView(t);
             return p;
         }
         p.addView(caps(label(selected) + (e != null ? " · last seen " + when(e.lastMs) : nowStored ? " · stored now" : "")));
         TextView d = HomeGlassUi.text(this, describe(selected), 20, ink.text, HomeGlassUi.REG);
         d.setSingleLine(false);
-        d.setPadding(0, px(12), 0, px(14));
+        d.setPadding(0, px(12), 0, px(16));
         p.addView(d);
         LinearLayout figs = new LinearLayout(this);
         if (e != null) {
@@ -282,7 +282,7 @@ public class CodesActivity extends GlassActivity {
         else {
             TextView honest = HomeGlassUi.text(this, "The dash keeps no history for this car; the code is shown while it is stored.", 13, ink.faint, HomeGlassUi.REG);
             honest.setSingleLine(false);
-            honest.setPadding(0, px(14), 0, px(14));
+            honest.setPadding(0, px(16), 0, px(16));
             p.addView(honest);
         }
         TextView look = pill("Look up on Google", PLAIN);
@@ -297,12 +297,12 @@ public class CodesActivity extends GlassActivity {
         if (sn == null) {
             TextView none = HomeGlassUi.text(this, "No values were logged when this code set; they will be from now on.", 13, ink.faint, HomeGlassUi.REG);
             none.setSingleLine(false);
-            none.setPadding(0, px(14), 0, px(14));
+            none.setPadding(0, px(16), 0, px(16));
             p.addView(none);
             return;
         }
         TextView cap = HomeGlassUi.text(this, "when it set, " + whenSet(sn.ms), 13, ink.dim, HomeGlassUi.REG);
-        cap.setPadding(0, px(14), 0, px(6));
+        cap.setPadding(0, px(16), 0, px(8));
         p.addView(cap);
         int[] cols = {CodeSnapshots.RPM, CodeSnapshots.COOLANT, CodeSnapshots.STFT, CodeSnapshots.LTFT, CodeSnapshots.MAP};
         String[] units = {"", " F", "%", "%", " kPa"};
@@ -324,14 +324,14 @@ public class CodesActivity extends GlassActivity {
                 cell.addView(HomeGlassUi.text(this, CodeSnapshots.LABELS[i], 12, ink.faint, HomeGlassUi.REG));
                 cell.addView(new Trace(this, y, ink.info, ink.faint), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(46)));
                 LinearLayout.LayoutParams l = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-                l.rightMargin = px(10);
+                l.rightMargin = px(12);
                 graphs.addView(cell, l);
             }
             LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            gl.topMargin = px(10);
+            gl.topMargin = px(12);
             p.addView(graphs, gl);
             TextView span = HomeGlassUi.text(this, "the minute before it, to the moment it set", 12, ink.faint, HomeGlassUi.REG);
-            span.setPadding(0, px(4), 0, px(14));
+            span.setPadding(0, px(4), 0, px(16));
             p.addView(span);
         } else {
             View gap = new View(this);

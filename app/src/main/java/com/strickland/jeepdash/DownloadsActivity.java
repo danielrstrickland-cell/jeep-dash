@@ -127,7 +127,7 @@ public class DownloadsActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
-        root.setPadding(px(10), px(8), px(10), px(8));
+        root.setPadding(px(12), px(8), px(12), px(8));
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -142,7 +142,7 @@ public class DownloadsActivity extends Activity {
         bar.addView(toggle, gapped());
         root.addView(bar);
         noteView = mono("", 12, AMBER, false);
-        noteView.setPadding(px(6), px(4), px(6), px(2));
+        noteView.setPadding(px(8), px(4), px(8), px(2));
         root.addView(noteView);
         ScrollView sv = new ScrollView(this);
         list = new LinearLayout(this);
@@ -155,7 +155,7 @@ public class DownloadsActivity extends Activity {
 
     // ---------------- drawing the list ----------------
 
-    private static final String[] SECTIONS = {"RUNNING", "WAITING", "PAUSED", "FAILED"};
+    private static final String[] SECTIONS = {"Running", "Waiting", "Paused", "Failed"};
 
     private static int section(DownloadService.Row r) {
         if (r.failed) return 3;
@@ -195,35 +195,35 @@ public class DownloadsActivity extends Activity {
             for (DownloadService.Row r : rows) if (section(r) == s) in.add(r);
             if (in.isEmpty()) continue;
             any = true;
-            list.addView(mono(SECTIONS[s] + " (" + in.size() + ")", 12, HEAD, true), pad(px(6), px(10), px(6), px(2)));
-            for (DownloadService.Row r : in) list.addView(rowView(r, rows), pad(0, px(3), 0, px(3)));
+            list.addView(mono(SECTIONS[s] + " (" + in.size() + ")", 12, HEAD, true), pad(px(8), px(12), px(8), px(2)));
+            for (DownloadService.Row r : in) list.addView(rowView(r, rows), pad(0, px(4), 0, px(4)));
         }
         if (!recent.isEmpty()) {
             any = true;
             LinearLayout head = new LinearLayout(this);
             head.setOrientation(LinearLayout.HORIZONTAL);
             head.setGravity(Gravity.CENTER_VERTICAL);
-            head.addView(mono("DONE RECENTLY (" + recent.size() + ")", 12, HEAD, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            head.addView(mono("Done recently (" + recent.size() + ")", 12, HEAD, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             TextView clear = button("Clear list");
             clear.setOnClickListener(v -> { DownloadService.clearRecent(this); shownSig = ""; render(); });
             head.addView(clear);
-            list.addView(head, pad(px(6), px(12), px(6), px(2)));
+            list.addView(head, pad(px(8), px(12), px(8), px(2)));
             SimpleDateFormat f = new SimpleDateFormat("EEE h:mm a", Locale.US);
             for (DownloadQueue.Recent r : recent) {
                 boolean done = "Done".equals(r.result);
                 TextView t = mono(r.result + " · " + r.title + " · " + f.format(new Date(r.endedMs)) + (r.detail.isEmpty() ? "" : "\n" + r.detail), 12, done ? GOOD : DIM, false);
-                t.setPadding(px(10), px(6), px(10), px(6));
+                t.setPadding(px(12), px(8), px(12), px(8));
                 t.setBackgroundColor(PANEL);
-                list.addView(t, pad(0, px(3), 0, px(3)));
+                list.addView(t, pad(0, px(4), 0, px(4)));
             }
         }
         if (!any) {
             TextView t = mono("Nothing is downloading. Downloads you start (the manual, a map area, the Butler voice) show up here, "
                     + "and stay here after the app restarts.", 13, DIM, false);
-            t.setPadding(px(8), px(14), px(8), px(8));
+            t.setPadding(px(8), px(16), px(8), px(8));
             list.addView(t);
         }
-        list.addView(mono("ADDRESS PACKS (street address search, offline)", 12, HEAD, true), pad(px(6), px(14), px(6), px(2)));
+        list.addView(mono("Address packs (street address search, offline)", 12, HEAD, true), pad(px(6), px(14), px(6), px(2)));
         for (final com.strickland.jeepdash.core.AddressSources.County cty : com.strickland.jeepdash.core.AddressSources.COUNTIES) {
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
@@ -250,14 +250,14 @@ public class DownloadsActivity extends Activity {
         list.addView(mono("The manual and the maps download side by side, each in its own lane with its own speed limits (charm.li 2 at a time, "
                 + "2 requests a second). A job waiting for Wi-Fi or a busy server does not hold up the other lanes. Move to top puts a job "
                 + "ahead of the other jobs of its own lane. Pause keeps what is already downloaded; Cancel takes the job out of the list "
-                + "but keeps what it stored, so starting it again carries on.", 11, DIM, false), pad(px(8), px(14), px(8), px(10)));
+                + "but keeps what it stored, so starting it again carries on.", 11, DIM, false), pad(px(8), px(16), px(8), px(12)));
     }
 
     private View rowView(final DownloadService.Row r, List<DownloadService.Row> all) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setBackgroundColor(PANEL);
-        c.setPadding(px(10), px(8), px(10), px(8));
+        c.setPadding(px(12), px(8), px(12), px(8));
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.addView(mono(r.title, 14, TEXT, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -276,7 +276,7 @@ public class DownloadsActivity extends Activity {
         lv.track.addView(lv.fill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0));
         lv.track.addView(lv.rest, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(6));
-        tp.setMargins(0, px(5), 0, px(3));
+        tp.setMargins(0, px(4), 0, px(4));
         c.addView(lv.track, tp);
         lv.stats = mono("", 12, DIM, false);
         c.addView(lv.stats);
@@ -388,7 +388,7 @@ public class DownloadsActivity extends Activity {
 
     private LinearLayout.LayoutParams gapped() {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(px(3), px(4), px(3), px(4));
+        lp.setMargins(px(4), px(4), px(4), px(4));
         return lp;
     }
 

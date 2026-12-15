@@ -126,6 +126,7 @@ public final class TestMain {
             ButlerTest.class,
             SettingsTest.class,
             HomeGlassTest.class,
+            ScenicTest.class,
     };
 
     public static void main(String[] args) {
