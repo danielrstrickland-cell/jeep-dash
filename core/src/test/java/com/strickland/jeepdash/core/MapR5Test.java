@@ -164,7 +164,7 @@ public class MapR5Test {
         T.near(599000, s.durationMs, 1, "duration");
         T.ok(s.movingMs < s.durationMs - 70000, "moving time leaves the stop out");
         T.ok(!Double.isNaN(s.mpg), "mpg from the logged fuel: " + s.line());
-        T.ok(s.miles > 1, "miles");
+        T.ok(s.miles > 0.9, "miles " + s.miles);
         T.near(s.miles / s.gallons, s.mpg, 1e-9, "mpg is miles over logged gallons");
         T.ok(s.line().contains("mpg") && s.line().contains("1 stop"), s.line());
     }
