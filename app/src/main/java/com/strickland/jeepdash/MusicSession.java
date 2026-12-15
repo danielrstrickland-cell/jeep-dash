@@ -217,6 +217,23 @@ final class MusicSession implements MediaSessionManager.OnActiveSessionsChangedL
 
     String title() { return meta(MediaMetadata.METADATA_KEY_TITLE); }
 
+    /** The song's length in ms, or -1 when the music app does not say. */
+    long durationMs() {
+        MediaController c = followed;
+        MediaMetadata m = c == null ? null : c.getMetadata();
+        long d = m == null ? -1 : m.getLong(MediaMetadata.METADATA_KEY_DURATION);
+        return d > 0 ? d : -1;
+    }
+
+    /** The album art the music app gives, or null. */
+    android.graphics.Bitmap art() {
+        MediaController c = followed;
+        MediaMetadata m = c == null ? null : c.getMetadata();
+        if (m == null) return null;
+        android.graphics.Bitmap b = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+        return b != null ? b : m.getBitmap(MediaMetadata.METADATA_KEY_ART);
+    }
+
     String artist() {
         String a = meta(MediaMetadata.METADATA_KEY_ARTIST);
         return a != null ? a : meta(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);

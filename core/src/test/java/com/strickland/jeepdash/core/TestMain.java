@@ -114,6 +114,7 @@ public final class TestMain {
             MapTest.class,
             MapR2Test.class,
             SettingsTest.class,
+            HomeGlassTest.class,
     };
 
     public static void main(String[] args) {

@@ -708,6 +708,25 @@ public class LinkService extends Service {
         values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, c.milesLeft(), now);
     }
 
+    // ---------------- Home's trip and ten-minute graph ----------------
+
+    private final com.strickland.jeepdash.core.TripMeter trip = new com.strickland.jeepdash.core.TripMeter();
+    private final com.strickland.jeepdash.core.HomeSeries rpmSeries = new com.strickland.jeepdash.core.HomeSeries(),
+            battSeries = new com.strickland.jeepdash.core.HomeSeries();
+
+    /** Ticker thread, once a second: real rpm and road speed for the Trip card, rpm and battery for the graph. */
+    private void feedHome(long t) {
+        Double rpm = values.get("rpm", t), mph = values.get("speed", t), volts = values.get("batt_v", t);
+        if (volts == null) volts = values.get("dongle_v", t);
+        trip.add(rpm, mph, t);
+        rpmSeries.add(rpm, t);
+        battSeries.add(volts, t);
+    }
+
+    public com.strickland.jeepdash.core.TripMeter trip() { return trip; }
+    public com.strickland.jeepdash.core.HomeSeries rpmSeries() { return rpmSeries; }
+    public com.strickland.jeepdash.core.HomeSeries battSeries() { return battSeries; }
+
     // ---------------- maintenance odometer (Jeep) ----------------
 
     private long maintTickAt = -1;
@@ -2264,6 +2283,7 @@ public class LinkService extends Service {
 
         // once a second
         long t = now();
+        feedHome(t);
         Poller r = runner;
         if (r != countedRunner) {
             countedRunner = r;
