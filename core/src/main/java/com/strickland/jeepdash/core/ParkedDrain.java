@@ -102,6 +102,12 @@ public final class ParkedDrain {
 
     public synchronized int count() { return pts.size(); }
 
+    /** The newest filed socket-volts reading, or null when none was ever filed. */
+    public synchronized Double lastVolts() { return pts.isEmpty() ? null : pts.get(pts.size() - 1).v; }
+
+    /** When the newest reading was filed (wall-clock ms), or null when none was. */
+    public synchronized Long lastWallMs() { return pts.isEmpty() ? null : pts.get(pts.size() - 1).wall; }
+
     // ---------------- waking from parked ----------------
 
     /**

@@ -23,7 +23,7 @@ public final class DashMenu {
             CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan", SCAN_GM = "scan_gm", FULL_TEST = "full_test", FLASH_CHECK = "flash_check", POWER_RUN = "power_run", BRAKE_TEST = "brake_test", TRAIL = "trail", FIND_LINK = "find_link", TESTS = "tests",
             AUTO_START = "auto_start", DRIVE_REPORT = "drive_report", UPDATE = "update", LISTEN = "listen", PROBE = "probe", TUNE_LOG = "tune_log",
             TRUCK = "truck", ADD_TRUCK = "add_truck", QUALITY = "quality", FPS = "fps", PROFILE = "profile", GFX_TOGGLES = "gfx_toggles", GFX_SCALE = "gfx_scale", RES = "res", MODEL_DETAIL = "model_detail", EFFECTS = "effects", CALM = "calm",
-            HEAT = "heat", CRASH = "crash", JEEP_CENTER = "jeep_center";
+            HEAT = "heat", CRASH = "crash", JEEP_CENTER = "jeep_center", KINDLE = "kindle";
 
     /** What the menu needs to know, filled in by the dash each time it opens. */
     public static final class State {
@@ -41,6 +41,7 @@ public final class DashMenu {
         public boolean musicButton;
         public String volume = "OFF";          // SpeedVolume.Strength name
         public String autoStart;               // the chosen device's name; null when off
+        public boolean kindleBoard;            // the Kindle status board web server is on
         public double speedCorrectionPct;
         public boolean canEdit, snap;
         public String normalProgress;          // the learning alerts' progress line; null once learned
@@ -166,6 +167,7 @@ public final class DashMenu {
 
         List<Entry> app = new ArrayList<>();
         app.add(new Entry(AUTO_START, "Auto-start with Bluetooth device: " + (s.autoStart == null ? "off" : s.autoStart)));
+        app.add(new Entry(KINDLE, "Kindle board (e-ink status page on port 8080): " + onOff(s.kindleBoard)));
         app.add(new Entry(UPDATE, "Check for update"));
         app.add(new Entry(CRASH, "Last crash report (to send for a fix)"));
         add(out, "App", app);

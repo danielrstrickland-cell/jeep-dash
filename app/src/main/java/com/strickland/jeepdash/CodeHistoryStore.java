@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.strickland.jeepdash.core.CodeHistory;
+import com.strickland.jeepdash.core.KindleBoard;
 
 import java.util.List;
 import java.util.TimeZone;
@@ -15,7 +16,7 @@ import java.util.TimeZone;
 final class CodeHistoryStore {
     private CodeHistoryStore() { }
 
-    private static final String KEY = "code_history", READ_KEY = "code_history_read";
+    private static final String KEY = "code_history", READ_KEY = "code_history_read", LAST_READ_KEY = "code_last_read";
     private static CodeHistory history;
 
     private static synchronized CodeHistory get(Context c) {
@@ -30,7 +31,8 @@ final class CodeHistoryStore {
         CodeHistory h = get(c);
         h.record(codes, System.currentTimeMillis());
         c.getApplicationContext().getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE).edit()
-                .putString(KEY, h.toText()).putBoolean(READ_KEY, true).apply();
+                .putString(KEY, h.toText()).putBoolean(READ_KEY, true)
+                .putString(LAST_READ_KEY, KindleBoard.lastReadText(System.currentTimeMillis(), codes)).apply();   // the codes standing at the newest read (the Kindle board's open codes)
     }
 
     /** The History section's text, or null when no code has ever been seen. */
@@ -44,5 +46,10 @@ final class CodeHistoryStore {
         CodeHistory h = get(c);
         boolean everRead = !h.isEmpty() || c.getApplicationContext().getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE).getBoolean(READ_KEY, false);
         return everRead ? h.seenSince(sinceMs) : null;
+    }
+
+    /** The Kindle board's open codes: the list from the newest read (nothing is filled in until codes have been read once). */
+    static synchronized void fill(Context c, KindleBoard.Data d) {
+        KindleBoard.fillCodes(d, get(c), c.getApplicationContext().getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE).getString(LAST_READ_KEY, null));
     }
 }

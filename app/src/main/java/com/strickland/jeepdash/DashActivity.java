@@ -44,6 +44,7 @@ import com.strickland.jeepdash.core.Motion;
 import com.strickland.jeepdash.core.NowPlaying;
 import com.strickland.jeepdash.core.Param;
 import com.strickland.jeepdash.core.QualityMode;
+import com.strickland.jeepdash.core.SettingsModel;
 import com.strickland.jeepdash.core.TabletWatch;
 import com.strickland.jeepdash.core.SilveradoFace;
 import com.strickland.jeepdash.core.SpeedCorrection;
@@ -159,14 +160,36 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         askPermissions();
         sweepPending = b == null && getIntent().getBooleanExtra("sweep", false);
         if (b == null) UpdateChecker.check(this, buildNumber(), false);
-        if (b == null && getIntent().getBooleanExtra(HomeNav.EXTRA_MENU, false)) root.post(this::showMenu);     // Home's Settings tile
+        if (b == null && getIntent().getBooleanExtra(HomeNav.EXTRA_MENU, false)) root.post(this::showMenu);     // the dash menu opened directly
+        if (b == null) pendingEntry = getIntent().getStringExtra(HomeNav.EXTRA_ENTRY);                           // a row of the Settings screen
     }
+
+    /** A dash-menu entry the Settings screen asked for; it runs once the link service is bound (some entries need it). */
+    private String pendingEntry;
 
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         setIntent(i);
         if (i.getBooleanExtra(HomeNav.EXTRA_MENU, false) && root != null) root.post(this::showMenu);
+        String entry = i.getStringExtra(HomeNav.EXTRA_ENTRY);
+        if (entry != null && root != null) {
+            if (service != null) root.post(() -> runEntry(entry));
+            else pendingEntry = entry;
+        }
+    }
+
+    /** Picks up what the Settings screen changed in the saved settings while the dash was behind it. */
+    private void syncSettings() {
+        if (!SettingsActivity.takeDirty()) return;
+        view.chrome.snap = prefs.getBoolean("snap", true);
+        view.chrome.music = MusicSession.buttonOn(this);
+        if (!view.chrome.music) music.stop();                 // onStart starts it when it is on
+        if (holoOn) {
+            applyQuality();
+            applyFps();
+        }
+        view.invalidate();
     }
 
     /** Auto brightness: the light sensor (or sunset) runs only while the XP look is in front and set to Auto. */
@@ -202,7 +225,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         }
     }
 
-    private static String lookName(String id) {
+    static String lookName(String id) {
         switch (id) {
             case "jeep": return "JEEP STYLE";
             case "retro": case "p_retro": return "80s DIGITAL";
@@ -295,6 +318,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         if (scene != null) sceneLive(true);
         if (loop != null) loop.start();
         ui.post(everySecond);
+        syncSettings();
         syncNight();
         startLink();
         bound = bindService(new Intent(this, LinkService.class), this, Context.BIND_AUTO_CREATE);
@@ -336,6 +360,11 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         pushActiveParams();
         service.addListener(this);
         if (Catalog.silverado()) TruckLinkDialog.offerIfNeeded(this, service);     // no truck link setting saved yet
+        if (pendingEntry != null) {
+            final String entry = pendingEntry;
+            pendingEntry = null;
+            root.post(() -> runEntry(entry));
+        }
     }
 
     @Override
@@ -1358,6 +1387,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         if (service != null) s.volume = service.volumeFollowsSpeed().name();
         s.autoStart = prefs.getString(AutoStartReceiver.DEVICE, null) == null ? null
                 : prefs.getString(AutoStartReceiver.NAME, "on");
+        s.kindleBoard = KindleServer.get(this).wanted();
         s.speedCorrectionPct = service != null ? service.speedCorrection()
                 : prefs.getFloat(Catalog.vehicle().key("speed_corr"), 0);
         s.canEdit = view.chrome.canEdit;
@@ -1505,6 +1535,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 else startActivity(new Intent(this, TuneLogActivity.class));
                 break;
             case DashMenu.AUTO_START: chooseAutoStart(); break;
+            case DashMenu.KINDLE: KindleDialog.show(this); break;
             case DashMenu.UPDATE: UpdateChecker.check(this, buildNumber(), true); break;
             case DashMenu.CRASH: showLastCrash(); break;
             case DashMenu.TRUCK: showHoloSettings(); break;
@@ -1543,6 +1574,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case DashMenu.EFFECTS: toggle(HoloSettingsDialog.EFFECTS); break;
             case DashMenu.CALM: toggle(HoloSettingsDialog.CALM); break;
             case DashMenu.HEAT: toggle(TabletHealth.PREF_PROTECT); break;
+            case SettingsModel.AUTO_SHARE: showAutoShare(); break;
             default: break;
         }
     }

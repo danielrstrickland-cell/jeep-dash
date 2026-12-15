@@ -80,6 +80,7 @@ public final class TestMain {
             CarMotionTest.class,
             GravityTest.class,
             DashMenuTest.class,
+            KindleBoardTest.class,
             DriveReportTest.class,
             LinkReportTest.class,
             VizLooksTest.class,
@@ -115,6 +116,7 @@ public final class TestMain {
             NavTest.class,
             MapDlTest.class,
             ButlerTest.class,
+            SettingsTest.class,
     };
 
     public static void main(String[] args) {
