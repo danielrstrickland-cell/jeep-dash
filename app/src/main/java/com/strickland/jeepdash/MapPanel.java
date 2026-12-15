@@ -1638,8 +1638,14 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             for (String line : legacyLines(a, r != null && r.has(MapDl.Layer.PUBLIC))) c.addView(text(line, 13, TEXT, false), gap(3));
         }
         if (r != null) {
+            MapDlStore.LayerRec cl = r.layer(MapDl.Layer.COUNTY), sl = r.layer(MapDl.Layer.SATELLITE);
+            String im = MapDl.imagery(cl == null ? null : cl.state, r.countyZoom, sl == null ? null : sl.state, MapLimits.SAT_MAX_ZOOM, (r.south + r.north) / 2);
+            c.addView(text(im, 13, cl != null && cl.state == MapDl.State.DONE ? GOOD : TEXT, true), gap(3));
             for (MapDlStore.LayerRec l : r.layers.values()) {
-                TextView t = text(l.line(), 13, stateColor(l.state), false);
+                String line = l.line();
+                if (l.layer == MapDl.Layer.COUNTY && r.countyZoom > 0) line = line.replaceFirst(": ", ", zoom " + r.countyZoom + ": ");
+                else if (l.layer == MapDl.Layer.SATELLITE) line = line.replaceFirst(": ", " (USGS), zoom " + MapLimits.SAT_MAX_ZOOM + ": ");
+                TextView t = text(line, 13, stateColor(l.state), false);
                 c.addView(t, gap(3));
             }
         }

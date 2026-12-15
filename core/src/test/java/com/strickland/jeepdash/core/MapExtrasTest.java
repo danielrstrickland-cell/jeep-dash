@@ -259,4 +259,15 @@ public class MapExtrasTest {
         T.eq(4, MapDl.plan(false, false, false, false).size(), "the old plan is unchanged");
         T.ok(MapDl.line(MapDl.Layer.TRAIL, MapDl.State.FAILED, 0, 0, 0, -1, "server said 403 (refused)", "").equals("Florida Trail: Failed: server said 403 (refused)"), "line wording");
     }
+
+    public static void imageryLineSaysWhichPhotos() {
+        T.near(0.53, MapDl.metresPerPixel(18, 26.7), 0.01, "zoom 18 at West Palm Beach");
+        String cty = MapDl.imagery(MapDl.State.DONE, 19, MapDl.State.DONE, 18, 26.87);
+        T.ok(cty.contains("county 2025, zoom 19") && cty.contains("27 cm") && cty.contains("sharpest"), cty);
+        String usgs = MapDl.imagery(null, 0, MapDl.State.DONE, 18, 26.7);
+        T.ok(usgs.contains("USGS satellite, zoom 18") && usgs.contains("no county photos"), usgs);
+        String part = MapDl.imagery(MapDl.State.RUNNING, 20, MapDl.State.DONE, 18, 26.7);
+        T.ok(part.contains("USGS") && part.contains("county 2025 photos: not finished"), part);
+        T.ok(MapDl.imagery(null, 0, null, 18, 26.7).contains("none, map only"), "map only");
+    }
 }

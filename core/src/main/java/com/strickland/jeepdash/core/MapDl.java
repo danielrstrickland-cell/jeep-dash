@@ -279,4 +279,30 @@ public final class MapDl {
     public static String ev(String area, Layer layer, String what, String detail) {
         return (area == null ? "?" : area) + " | " + (layer == null ? "-" : layer.key) + " | " + what + (detail == null || detail.isEmpty() ? "" : " | " + detail);
     }
+
+    // ---------------- which photos an area has offline ----------------
+
+    /** Ground metres per pixel of a 256 px tile at this zoom and latitude. */
+    public static double metresPerPixel(int zoom, double lat) {
+        return 156543.034 * Math.cos(Math.toRadians(lat)) / (1L << Math.max(0, zoom));
+    }
+
+    private static String mpp(int zoom, double lat) {
+        double m = metresPerPixel(zoom, lat);
+        return m < 1 ? String.format(Locale.US, "about %.0f cm per pixel", m * 100) : String.format(Locale.US, "about %.1f m per pixel", m);
+    }
+
+    /**
+     * The one line that says how sharp an area's offline photos are: the county 2025 aerials (sharpest), the USGS satellite, or
+     * none. A layer counts only when it is Done; one still downloading says so. countyZoom 0 = no county layer.
+     */
+    public static String imagery(State county, int countyZoom, State sat, int satZoom, double lat) {
+        if (county == State.DONE && countyZoom > 0)
+            return "Offline photos: county 2025, zoom " + countyZoom + " (" + mpp(countyZoom, lat) + ", the sharpest)";
+        String c = county != null && countyZoom > 0 && county != State.DONE
+                ? " · county 2025 photos: " + (county == State.FAILED ? "failed" : county == State.SKIPPED ? "skipped" : "not finished") : "";
+        if (sat == State.DONE) return "Offline photos: USGS satellite, zoom " + satZoom + " (" + mpp(satZoom, lat) + ")" + (c.isEmpty() ? " · no county photos for this area" : c);
+        if (sat != null) return "Offline photos: USGS satellite not finished" + c;
+        return "Offline photos: none, map only" + c + " (online, the photos still show)";
+    }
 }
