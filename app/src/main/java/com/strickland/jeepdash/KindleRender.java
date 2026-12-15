@@ -62,7 +62,7 @@ final class KindleRender {
         val.setTextAlign(Paint.Align.RIGHT);
         float valW = val.measureText(value);
         c.drawText(value, R, top + height / 2 + 17, val);
-        c.drawText(fit(label.toUpperCase(java.util.Locale.US), lab, R - X - valW - 20), X, note == null ? top + height / 2 + 9 : top + 13 + 24, lab);
+        c.drawText(fit(label, lab, R - X - valW - 20), X, note == null ? top + height / 2 + 9 : top + 13 + 24, lab);
         if (note != null) c.drawText(fit(note, nt, R - X - valW - 20), X, top + 57, nt);
         rule(c, top + height - 2, 2);
         return top + height;
@@ -79,7 +79,7 @@ final class KindleRender {
         c.drawRect(R - 4, top, R, top + height, ink);
         float lx = X + PAD + 4;
         float base = top + 4 + 14 + 25;
-        String text = label.toUpperCase(java.util.Locale.US);
+        String text = label;
         if (inverted) {
             float w = lab.measureText(text);
             c.drawRect(lx, top + 18, lx + w + 20, top + 50, ink);

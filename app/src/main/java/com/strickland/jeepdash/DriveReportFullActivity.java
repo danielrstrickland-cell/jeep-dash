@@ -61,7 +61,7 @@ public class DriveReportFullActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(BG);
-        root.setPadding(px(16), px(10), px(16), px(10));
+        root.setPadding(px(16), px(12), px(16), px(12));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -72,7 +72,7 @@ public class DriveReportFullActivity extends Activity {
         TextView title = text(jeep ? "Jeep drive report" : "Cayenne drive report", 20, TEXT, true);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setPadding(px(14), 0, px(8), 0);
+        title.setPadding(px(16), 0, px(8), 0);
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         tabLast = pill("Last drive", true);
         tabTrends = pill("Trends", false);
@@ -89,7 +89,7 @@ public class DriveReportFullActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(body);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
-        sp.topMargin = px(10);
+        sp.topMargin = px(12);
         root.addView(scroll, sp);
         setContentView(root);
         show(false);
@@ -104,7 +104,8 @@ public class DriveReportFullActivity extends Activity {
         t.setText(s);
         t.setTextSize(sp);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setFontFeatureSettings("tnum");
         return t;
     }
 
@@ -113,7 +114,7 @@ public class DriveReportFullActivity extends Activity {
         t.setGravity(Gravity.CENTER);
         t.setMinHeight(px(44));
         t.setMinWidth(px(88));
-        t.setPadding(px(14), px(6), px(14), px(6));
+        t.setPadding(px(16), px(8), px(16), px(8));
         paint(t, on);
         return t;
     }
@@ -165,15 +166,15 @@ public class DriveReportFullActivity extends Activity {
         row.setOrientation(wide() ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         body.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        card(row, d.coldStart() ? "WARM-UP (cold start " + Math.round(d.startCoolantF) + " F)" : "WARM-UP (warm start)", new String[][]{
+        card(row, d.coldStart() ? "Warm-up (cold start " + Math.round(d.startCoolantF) + " F)" : "Warm-up (warm start)", new String[][]{
                 {"Coolant to 180 F", min(d.coolantWarmMin), Double.isNaN(d.coolantWarmMin) ? "w" : "g"},
                 {"Oil to 175 F", min(d.oilWarmMin), Double.isNaN(d.oilWarmMin) ? "w" : "g"},
                 {"Fuel trim while cold", num(d.coldTrim, "%+.1f", " %"), Double.isNaN(d.coldTrim) ? "n" : Math.abs(d.coldTrim) > 10 ? "w" : "g"}});
-        card(row, "BOOST", new String[][]{
+        card(row, "Boost", new String[][]{
                 {"Pulls on boost", String.valueOf(d.pulls), "n"},
                 {"Short of target", d.shortPulls == 0 ? "none" : d.shortPulls + (d.shortPulls == 1 ? " pull" : " pulls"), d.shortPulls == 0 ? "g" : "w"},
                 {"Peak boost", num(d.peakBoost, "%.1f", " psi"), "n"}});
-        card(row, "BANKS AT WARM IDLE", new String[][]{
+        card(row, "Banks at warm idle", new String[][]{
                 {"Bank gap", num(d.bankGap, "%.1f", " %"), Double.isNaN(d.bankGap) ? "n" : Math.abs(d.bankGap) >= DriveReport.BANK_NOTICE ? "w" : "g"},
                 {"Cam gap", num(d.camGap, "%.1f", " deg"), Double.isNaN(d.camGap) ? "n" : d.camGap > 6 ? "w" : "g"},
                 {"Idle seen", Double.isNaN(d.bankGap) ? "no warm idle" : "yes", "n"}});
@@ -186,24 +187,24 @@ public class DriveReportFullActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(wide() ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         body.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        card(row, d.startCoolantF < JeepDriveReport.WARM_F ? "WARM-UP (started " + Math.round(d.startCoolantF) + " F)" : "WARM-UP (warm start)", new String[][]{
+        card(row, d.startCoolantF < JeepDriveReport.WARM_F ? "Warm-up (started " + Math.round(d.startCoolantF) + " F)" : "Warm-up (warm start)", new String[][]{
                 {"Coolant to 180 F", Double.isNaN(d.warmMin) ? (d.startCoolantF >= JeepDriveReport.WARM_F ? "started warm" : "not reached") : min(d.warmMin), "n"}});
-        card(row, "WARM IDLE", new String[][]{
+        card(row, "Warm idle", new String[][]{
                 {"Manifold pressure", num(d.idleMap, "%.0f", " kPa"), "n"},
                 {"Long-term fuel trim", num(d.idleLtft, "%+.1f", " %"), Double.isNaN(d.idleLtft) ? "n" : Math.abs(d.idleLtft) > 15 ? "w" : "g"},
                 {"Idle speed steadiness", num(d.idleRpmSd, "%.0f", " rpm SD"), "n"}});
-        card(row, "RUNNING", new String[][]{
+        card(row, "Running", new String[][]{
                 {"Lowest volts", num(d.minVolts, "%.1f", " V"), Double.isNaN(d.minVolts) ? "n" : d.minVolts < 13 ? "w" : "g"},
                 {"Stalls", String.valueOf(d.stalls), d.stalls == 0 ? "g" : "w"}});
     }
 
     private void showJeepTrends() {
         TextView h = text("Idle fuel trim at warm idle, last " + jdrives.size() + " drives (oldest on the left)", 15, MUTED, false);
-        h.setPadding(0, 0, 0, px(6));
+        h.setPadding(0, 0, 0, px(8));
         body.addView(h);
         body.addView(new Spark(this, JeepDriveReport.series(jdrives, r -> r.idleLtft), "%+.1f %%"), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(wide() ? 130 : 110)));
         TextView m = text("Warm idle manifold pressure over the same drives", 15, MUTED, false);
-        m.setPadding(0, px(12), 0, px(6));
+        m.setPadding(0, px(12), 0, px(8));
         body.addView(m);
         body.addView(new Spark(this, JeepDriveReport.series(jdrives, r -> r.idleMap), "%.0f kPa"), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(wide() ? 130 : 110)));
         TextView n = text("Figures only: the dash does not say what a change means.", 15, MUTED, false);
@@ -249,7 +250,7 @@ public class DriveReportFullActivity extends Activity {
     private void card(LinearLayout row, String title, String[][] lines) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(px(14), px(10), px(14), px(10));
+        c.setPadding(px(16), px(12), px(16), px(12));
         GradientDrawable g = new GradientDrawable();
         g.setColor(CARD);
         g.setCornerRadius(px(12));
@@ -272,20 +273,20 @@ public class DriveReportFullActivity extends Activity {
             v.setGravity(Gravity.END);
             r.addView(a, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             LinearLayout.LayoutParams vp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            vp.leftMargin = px(10);
+            vp.leftMargin = px(12);
             r.addView(v, vp);
             c.addView(r);
         }
         LinearLayout.LayoutParams p = row.getOrientation() == LinearLayout.HORIZONTAL
                 ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1)
                 : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        if (row.getChildCount() > 0) { if (row.getOrientation() == LinearLayout.HORIZONTAL) p.leftMargin = px(10); else p.topMargin = px(10); }
+        if (row.getChildCount() > 0) { if (row.getOrientation() == LinearLayout.HORIZONTAL) p.leftMargin = px(12); else p.topMargin = px(12); }
         row.addView(c, p);
     }
 
     private void showTrends() {
         TextView h = text("Bank gap at warm idle, last " + drives.size() + " drives (oldest on the left)", 15, MUTED, false);
-        h.setPadding(0, 0, 0, px(6));
+        h.setPadding(0, 0, 0, px(8));
         body.addView(h);
         Bars bars = new Bars(this);
         body.addView(bars, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(wide() ? 150 : 130)));

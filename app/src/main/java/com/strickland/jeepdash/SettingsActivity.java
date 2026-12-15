@@ -196,7 +196,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         if (showLeft) {
             LinearLayout left = new LinearLayout(this);
             left.setOrientation(LinearLayout.VERTICAL);
-            left.setPadding(px(wide ? 18 : 20), px(14), px(wide ? 14 : 20), 0);
+            left.setPadding(px(wide ? 18 : 20), px(16), px(wide ? 14 : 20), 0);
             TextView title = text("Settings", 30, pal.text, true);
             title.setPadding(px(4), px(8), 0, px(12));
             left.addView(title);
@@ -206,12 +206,12 @@ public class SettingsActivity extends Activity implements ServiceConnection {
                 sv.setVerticalScrollBarEnabled(false);
                 leftList = new LinearLayout(this);
                 leftList.setOrientation(LinearLayout.VERTICAL);
-                leftList.setPadding(0, px(10), 0, px(20));
+                leftList.setPadding(0, px(12), 0, px(20));
                 sv.addView(leftList);
                 left.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
                 fillSections();
             } else {                                                  // a phone's search results sit under the search box
-                rightBody.setPadding(0, px(4), 0, px(30));
+                rightBody.setPadding(0, px(4), 0, px(32));
                 left.addView(rightScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
             }
             if (wide) {
@@ -224,10 +224,10 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             }
         }
         if (wide) {
-            rightBody.setPadding(px(24), px(14), px(28), px(30));
+            rightBody.setPadding(px(24), px(16), px(28), px(32));
             root.addView(rightScroll, new LinearLayout.LayoutParams(0, -1, 1f));
         } else if (!showLeft) {                                       // a phone's section
-            rightBody.setPadding(px(16), px(8), px(16), px(30));
+            rightBody.setPadding(px(16), px(8), px(16), px(32));
             root.addView(rightScroll, new LinearLayout.LayoutParams(-1, -1));
         }
         if (!wide && showLeft && query.isEmpty()) { rightScroll = null; rightBody = null; }     // the list only
@@ -245,7 +245,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         search.setSingleLine();
         search.setInputType(InputType.TYPE_CLASS_TEXT);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        search.setPadding(px(14), px(10), px(14), px(10));
+        search.setPadding(px(16), px(12), px(16), px(12));
         search.setBackground(round(blend(pal.panel, pal.bg, 0.0f), 12, 0));
         search.setText(query);
         search.setSelection(query.length());
@@ -274,7 +274,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(px(8), px(7), px(8), px(7));
+            item.setPadding(px(8), px(8), px(8), px(8));
             item.setTag(s.id);
             TextView badge = text(s.glyph, 15, Color.WHITE, true);
             badge.setGravity(Gravity.CENTER);
@@ -329,7 +329,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         if (s == null) return;
         if (!wide) {                                                 // phone: a back link above the title
             TextView back = text("‹ Settings", 16, pal.accent, false);
-            back.setPadding(px(2), px(10), px(12), px(6));
+            back.setPadding(px(2), px(12), px(12), px(8));
             back.setOnClickListener(v -> { phoneList = true; build(); });
             rightBody.addView(back);
         }
@@ -337,9 +337,8 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         title.setPadding(px(4), px(wide ? 6 : 2), 0, px(8));
         rightBody.addView(title);
         for (SettingsModel.Group g : s.groups) {
-            TextView gt = text(g.title.toUpperCase(Locale.US), 12, pal.dim, false);
-            gt.setLetterSpacing(0.12f);
-            gt.setPadding(px(16), px(14), 0, px(6));
+            TextView gt = text(g.title, 13, pal.dim, false);
+            gt.setPadding(px(16), px(16), 0, px(8));
             rightBody.addView(gt);
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
@@ -373,7 +372,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         List<Row> hits = SettingsSearch.filter(sections, query);
         TextView head = text(hits.isEmpty() ? "Nothing matches “" + query.trim() + "”" : hits.size() + (hits.size() == 1 ? " setting" : " settings"),
                 16, pal.dim, false);
-        head.setPadding(px(4), px(10), 0, px(10));
+        head.setPadding(px(4), px(12), 0, px(12));
         rightBody.addView(head);
         if (hits.isEmpty()) return;
         LinearLayout card = new LinearLayout(this);
@@ -384,7 +383,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             if (i > 0) card.addView(rule());
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
-            item.setPadding(px(16), px(11), px(16), px(11));
+            item.setPadding(px(16), px(12), px(16), px(12));
             item.addView(text(r.title, 16, pal.text, false));
             String where = r.section().title + "  ›  " + r.group().title;
             TextView w = text(where, 12, pal.accent, false);
@@ -432,7 +431,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(px(54));
-        row.setPadding(px(16), px(8), px(14), px(8));
+        row.setPadding(px(16), px(8), px(16), px(8));
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.addView(text(r.title, 16, pal.text, false));
@@ -449,7 +448,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
                 String v = valueOf(r);
                 if (v != null && !v.isEmpty()) {
                     TextView t = text(v, 15, pal.dim, false);
-                    t.setPadding(px(10), 0, px(6), 0);
+                    t.setPadding(px(12), 0, px(8), 0);
                     t.setMaxWidth(px(260));
                     t.setSingleLine();
                     t.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -464,7 +463,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
                 if (v != null && !v.isEmpty()) {
                     TextView t = text(v, 15, r.id.equals(SettingsModel.DONGLE_STATUS) && service != null
                             && service.status() == LinkService.Status.LIVE ? pal.good : pal.dim, false);
-                    t.setPadding(px(10), 0, 0, 0);
+                    t.setPadding(px(12), 0, 0, 0);
                     t.setMaxWidth(px(260));
                     row.addView(t);
                 }
@@ -493,14 +492,14 @@ public class SettingsActivity extends Activity implements ServiceConnection {
     private View segments(final Row r) {
         LinearLayout seg = new LinearLayout(this);
         seg.setOrientation(LinearLayout.HORIZONTAL);
-        seg.setPadding(px(3), px(3), px(3), px(3));
+        seg.setPadding(px(4), px(4), px(4), px(4));
         seg.setBackground(round(pal.bg2, 10, pal.edge));
         int now = choiceIndex(r);
         for (int i = 0; i < r.options.size(); i++) {
             final int idx = i;
             TextView t = text(r.options.get(i), 14, i == now ? pal.text : pal.dim, false);
             t.setGravity(Gravity.CENTER);
-            t.setPadding(px(wide ? 14 : 9), px(7), px(wide ? 14 : 9), px(7));
+            t.setPadding(px(wide ? 14 : 9), px(8), px(wide ? 14 : 9), px(8));
             if (i == now) t.setBackground(round(pal.edge, 8, 0));
             t.setOnClickListener(v -> { if (idx != now) chose(r, idx); });
             seg.addView(t);

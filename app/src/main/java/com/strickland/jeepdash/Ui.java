@@ -205,5 +205,5 @@ final class Ui {
             NUM = InputType.TYPE_CLASS_NUMBER, DEC = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL,
             URL = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI;
 
-    static Typeface bold() { return Typeface.DEFAULT_BOLD; }
+    static Typeface bold() { return Typeface.create("sans-serif-medium", Typeface.NORMAL); }
 }

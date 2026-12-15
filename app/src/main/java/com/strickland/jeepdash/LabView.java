@@ -96,7 +96,7 @@ final class LabView extends LinearLayout {
                 + "It reads only while this screen is open, one value about every 0.6 s, in between the normal live-data reads.", 12, DIM, false), pad(8, 6, 8, 6));
 
         // explorer
-        LinearLayout ex = card("EXPLORER");
+        LinearLayout ex = card("Explorer");
         LinearLayout r1 = row();
         kindBtn = button(kind.title);
         kindBtn.setOnClickListener(v -> {
@@ -119,18 +119,18 @@ final class LabView extends LinearLayout {
         r1.addView(add, gap());
         ex.addView(r1);
         result = mono("Pick a source and tap Read once. F4 00-EF, 14 01-69, 1A/22 01-04, RAM 8000-8A4B, flash 00000-3FFFF.", 12, DIM, false);
-        result.setPadding(px(8), px(4), px(8), px(6));
+        result.setPadding(px(8), px(4), px(8), px(8));
         ex.addView(result);
 
         // watch list
-        LinearLayout wl = card("WATCH LIST  (up to " + LabWatch.MAX + ", read one by one, about 1.7 per second in all)");
+        LinearLayout wl = card("Watch list  (up to " + LabWatch.MAX + ", read one by one, about 1.7 per second in all)");
         watchHolder = new LinearLayout(act);
         watchHolder.setOrientation(VERTICAL);
         wl.addView(watchHolder);
         redrawWatch();
 
         // snapshots
-        LinearLayout sn = card("SNAPSHOTS  (change one thing, take another, diff: the byte that moved is the clue)");
+        LinearLayout sn = card("Snapshots  (change one thing, take another, diff: the byte that moved is the clue)");
         noteIn = edit("note: brake pressed, A/C on ...", "");
         noteIn.setInputType(InputType.TYPE_CLASS_TEXT);
         sn.addView(noteIn, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -156,11 +156,11 @@ final class LabView extends LinearLayout {
         sn.addView(snapHolder);
         redrawSnaps();
         diffText = mono("", 12, AMBER, false);
-        diffText.setPadding(px(8), px(4), px(8), px(6));
+        diffText.setPadding(px(8), px(4), px(8), px(8));
         sn.addView(diffText);
 
         // export
-        LinearLayout xp = card("EXPORT  (labels, snapshots and the watch log, to Downloads/JeepDash, named \"" + vehicle.logTag() + " lab-date\")");
+        LinearLayout xp = card("Export  (labels, snapshots and the watch log, to Downloads/JeepDash, named \"" + vehicle.logTag() + " lab-date\")");
         LinearLayout r3 = row();
         TextView csv = button("Export CSV");
         csv.setOnClickListener(v -> export(false));
@@ -176,12 +176,12 @@ final class LabView extends LinearLayout {
         r3.addView(clr, gap());
         xp.addView(r3);
         exportInfo = mono("", 12, DIM, false);
-        exportInfo.setPadding(px(8), px(2), px(8), px(6));
+        exportInfo.setPadding(px(8), px(2), px(8), px(8));
         xp.addView(exportInfo);
         redrawExportInfo();
 
         // trace
-        LinearLayout tr = card("TRACE  (what was sent to the dongle and what came back)");
+        LinearLayout tr = card("Trace  (what was sent to the dongle and what came back)");
         LinearLayout r4 = row();
         traceFilter = edit("command: f4 14 26 1a ...", "");
         r4.addView(traceFilter, new LayoutParams(px(220), ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -193,7 +193,7 @@ final class LabView extends LinearLayout {
         r4.addView(rf, gap());
         tr.addView(r4);
         traceView = mono("", 10, RAW, false);
-        traceView.setPadding(px(8), px(2), px(8), px(6));
+        traceView.setPadding(px(8), px(2), px(8), px(8));
         tr.addView(traceView);
         redrawTrace();
     }
@@ -319,7 +319,7 @@ final class LabView extends LinearLayout {
         }
         for (LabWatch.Entry e : watch.entries()) {
             LinearLayout row = row();
-            row.setPadding(px(8), px(3), px(8), px(3));
+            row.setPadding(px(8), px(4), px(8), px(4));
             TextView key = mono(e.source.key(), 14, HEAD, true);
             row.addView(key, new LayoutParams(px(110), ViewGroup.LayoutParams.WRAP_CONTENT));
             TextView val = mono(e.lastData == null ? "--" : LabDecode.hex(e.lastData).toUpperCase(Locale.US), 14, e.lastData == null ? DIM : GOOD, true);
@@ -504,7 +504,7 @@ final class LabView extends LinearLayout {
     private TextView button(String s) {
         TextView t = mono(s, 13, TEXT, false);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(px(10), px(7), px(10), px(7));
+        t.setPadding(px(12), px(8), px(12), px(8));
         t.setBackground(HomeGlassUi.fill(act, BTN, 14));
         t.setClickable(true);
         return t;
@@ -520,7 +520,7 @@ final class LabView extends LinearLayout {
         e.setHintTextColor(DIM);
         e.setTypeface(Typeface.MONOSPACE);
         e.setBackground(HomeGlassUi.fill(act, BTN, 10));
-        e.setPadding(px(8), px(7), px(8), px(7));
+        e.setPadding(px(8), px(8), px(8), px(8));
         return e;
     }
 
@@ -535,7 +535,7 @@ final class LabView extends LinearLayout {
         LinearLayout c = new LinearLayout(act);
         c.setOrientation(VERTICAL);
         c.setBackground(HomeGlassUi.panel(act, ink, 18));
-        c.setPadding(px(10), px(6), px(10), px(8));
+        c.setPadding(px(12), px(8), px(12), px(8));
         c.addView(mono(title, 12, HEAD, true), pad(8, 6, 8, 4));
         LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = px(8);
@@ -545,7 +545,7 @@ final class LabView extends LinearLayout {
 
     private LayoutParams gap() {
         LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(px(3), px(4), px(3), px(4));
+        lp.setMargins(px(4), px(4), px(4), px(4));
         return lp;
     }
 

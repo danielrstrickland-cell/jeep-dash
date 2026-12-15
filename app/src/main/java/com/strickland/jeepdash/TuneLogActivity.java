@@ -174,7 +174,8 @@ public class TuneLogActivity extends Activity implements ServiceConnection, Link
         TextView t = new TextView(this);
         t.setTextSize(size);
         t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setFontFeatureSettings("tnum");
         return t;
     }
 
@@ -208,7 +209,7 @@ public class TuneLogActivity extends Activity implements ServiceConnection, Link
         scroll.setBackgroundColor(BG);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(20), dp(14), dp(20), dp(14));
+        col.setPadding(dp(20), dp(16), dp(20), dp(16));
         scroll.addView(col);
 
         TextView title = text(22, Color.WHITE, true);
@@ -217,7 +218,7 @@ public class TuneLogActivity extends Activity implements ServiceConnection, Link
 
         if (speedCard != null) {
             TextView card = text(16, Color.WHITE, true);
-            card.setPadding(dp(14), dp(10), dp(14), dp(10));
+            card.setPadding(dp(16), dp(12), dp(16), dp(12));
             card.setBackground(box(Color.rgb(24, 70, 52), 8));
             card.setText(speedCard);
             col.addView(card, full(8));
@@ -241,7 +242,7 @@ public class TuneLogActivity extends Activity implements ServiceConnection, Link
 
             LinearLayout words = new LinearLayout(this);
             words.setOrientation(LinearLayout.VERTICAL);
-            words.setPadding(dp(14), 0, dp(8), 0);
+            words.setPadding(dp(16), 0, dp(8), 0);
             TextView name = text(18, Color.WHITE, true);
             name.setText(p.name);
             TextView desc = text(13, Color.LTGRAY, false);
@@ -264,7 +265,7 @@ public class TuneLogActivity extends Activity implements ServiceConnection, Link
 
         LinearLayout stepBox = new LinearLayout(this);
         stepBox.setOrientation(LinearLayout.VERTICAL);
-        stepBox.setPadding(dp(14), dp(10), dp(14), dp(10));
+        stepBox.setPadding(dp(16), dp(12), dp(16), dp(12));
         stepBox.setBackground(box(PANEL, 8));
         TextView st = text(13, ACCENT, true);
         st.setText(selected.stepTitle(step));
@@ -362,7 +363,7 @@ public class TuneLogActivity extends Activity implements ServiceConnection, Link
             if (p == null) continue;
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setPadding(dp(12), dp(6), dp(12), dp(6));
+            tile.setPadding(dp(12), dp(8), dp(12), dp(8));
             tile.setBackground(box(PANEL, 8));
             TextView label = text(12, Color.LTGRAY, false);
             label.setText(p.name);
@@ -373,7 +374,7 @@ public class TuneLogActivity extends Activity implements ServiceConnection, Link
             tile.addView(value);
             GridLayout.LayoutParams lp = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f));
             lp.width = 0;
-            lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
             grid.addView(tile, lp);
             tileParams.add(p);
             tileValues.add(value);
@@ -384,7 +385,7 @@ public class TuneLogActivity extends Activity implements ServiceConnection, Link
 
         LinearLayout stepRow = new LinearLayout(this);
         stepRow.setGravity(Gravity.CENTER_VERTICAL);
-        stepRow.setPadding(dp(12), dp(6), dp(12), dp(6));
+        stepRow.setPadding(dp(12), dp(8), dp(12), dp(8));
         stepRow.setBackground(box(PANEL, 8));
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
@@ -408,7 +409,7 @@ public class TuneLogActivity extends Activity implements ServiceConnection, Link
         Button send = button("Send to Claude", Color.rgb(40, 100, 190));
         send.setOnClickListener(v -> stopAndSave(true, null));
         LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        half.setMargins(dp(3), 0, dp(3), 0);
+        half.setMargins(dp(4), 0, dp(4), 0);
         bottom.addView(stop, half);
         bottom.addView(send, half);
         col.addView(bottom, full(6));

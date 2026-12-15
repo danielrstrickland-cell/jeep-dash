@@ -55,22 +55,22 @@ public final class CenterRows {
     /** The Jeep's groups, in the order they are drawn. */
     public static List<Group> jeep() {
         List<Group> g = new ArrayList<>();
-        g.add(new Group("ENGINE", rows(n("rpm", "RPM", 0), n("target_idle", "Target idle", 0), n("load", "Load", 1), n("map_kpa", "Manifold", 0),
+        g.add(new Group("Engine", rows(n("rpm", "RPM", 0), n("target_idle", "Target idle", 0), n("load", "Load", 1), n("map_kpa", "Manifold", 0),
                 n("map_v", "MAP sensor", 2), n("baro", "Barometer", 1), n("throttle", "Throttle", 1), n("coolant", "Coolant", 0), n("iat", "Intake air", 0),
                 n("speed", "Road speed", 0), n("since_start_min", "Since start", 1), n("closed_loop_min", "Closed loop", 1))));
-        g.add(new Group("FUEL", rows(n("stft", "STFT", 1), n("ltft", "LTFT", 1), n(LearnedTrim.CELL, "Trim cell", 0), n("inj_ms", "Injector", 2),
+        g.add(new Group("Fuel", rows(n("stft", "STFT", 1), n("ltft", "LTFT", 1), n(LearnedTrim.CELL, "Trim cell", 0), n("inj_ms", "Injector", 2),
                 n(InjectorFlow.DUTY, "Inj duty", 1), n("o2_front", "O2 up", 2), n("o2_rear", "O2 down", 2), n("fuel_v", "Fuel sender", 2))));
-        g.add(new Group("IGNITION · IDLE", rows(n("spark", "Timing", 1), n("iac", "IAC actual", 0), n("iac_cmd", "IAC cmd", 0),
+        g.add(new Group("Ignition · idle", rows(n("spark", "Timing", 1), n("iac", "IAC actual", 0), n("iac_cmd", "IAC cmd", 0),
                 n("knock_v", "Knock sensor", 2), n(SensorVolts.TPS, "Throttle sensor", 2), n(SensorVolts.TPS_MIN, "TPS learned min", 2),
                 new Row(Misfire.CYLS, "Misfires", "cyl:count", 0, Kind.MISFIRES))));
-        g.add(new Group("TRANS", rows(n("gear", "Gear (rpm/speed)", 0), n(Gears.SLIP, "Converter slip", 0),
+        g.add(new Group("Trans", rows(n("gear", "Gear (rpm/speed)", 0), n(Gears.SLIP, "Converter slip", 0),
                 new Row(GovPressure.TARGET, "Gov press tgt", "raw", 0, Kind.PSI_RAW),
                 new Row(GovPressure.ACTUAL, "Gov press act", "raw", 0, Kind.PSI_RAW),
                 new Row(GovPressure.ERROR, "Gov press err", "raw", 0, Kind.PSI_RAW))));
-        g.add(new Group("ELECTRICAL", rows(n("batt_v", "Battery (PCM)", 1), n("charge_v", "Charge target", 1), n(Catalog.SOCKET_V, "Socket (dongle)", 2),
+        g.add(new Group("Electrical", rows(n("batt_v", "Battery (PCM)", 1), n("charge_v", "Charge target", 1), n(Catalog.SOCKET_V, "Socket (dongle)", 2),
                 n("batt_temp", "Battery temp", 0), n(SensorVolts.COOLANT, "Coolant sensor", 2), n(SensorVolts.IAT, "Intake air sensor", 2),
                 n(CrankTest.PANEL, "Last start", 1))));
-        g.add(new Group("SWITCHES", rows(new Row(Switches.RAW, "Input word $110", "", 0, Kind.BINARY),
+        g.add(new Group("Switches", rows(new Row(Switches.RAW, "Input word $110", "", 0, Kind.BINARY),
                 new Row(Switches.RAW, "bit 6 P/N or brake", "", 0, Kind.BINARY),
                 new Row(JeepPanels.CODE_COUNT, "Codes, 30 days", "codes", 0, Kind.COUNT))));
         return Collections.unmodifiableList(g);
@@ -81,7 +81,7 @@ public final class CenterRows {
         List<Row> rows = new ArrayList<>();
         for (Param p : params) if (!p.tablet) rows.add(new Row(p.id, p.name, p.unit, p.unit.equals("rpm") ? 0 : 1, Kind.NUMBER));
         List<Group> g = new ArrayList<>();
-        g.add(new Group("VALUES", rows));
+        g.add(new Group("Values", rows));
         return g;
     }
 

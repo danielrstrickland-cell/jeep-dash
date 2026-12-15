@@ -120,7 +120,7 @@ abstract class GlassActivity extends Activity implements ServiceConnection {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(ink.bg);
-        root.setPadding(px(24), px(18), px(24), px(14));
+        root.setPadding(px(24), px(16), px(24), px(16));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -188,17 +188,16 @@ abstract class GlassActivity extends Activity implements ServiceConnection {
     protected final LinearLayout glassPanel(int tint, float glowX, float glowY, float glowStrength) {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
-        p.setPadding(px(26), px(22), px(26), px(22));
+        p.setPadding(px(24), px(24), px(24), px(24));
         Glass g = new Glass(this, ink, 26);
         if (tint != 0) { g.glowAt(glowX, glowY, glowStrength); g.tint(tint); }
         p.setBackground(g);
         return p;
     }
 
-    /** Small caps section header. */
+    /** Section header, sentence case. */
     protected final TextView caps(String s) {
-        TextView t = HomeGlassUi.text(this, s.toUpperCase(Locale.US), 12, ink.dim, HomeGlassUi.MED);
-        t.setLetterSpacing(0.14f);
+        TextView t = HomeGlassUi.text(this, s, 13, ink.dim, HomeGlassUi.MED);
         return t;
     }
 
@@ -220,7 +219,7 @@ abstract class GlassActivity extends Activity implements ServiceConnection {
         t.setGravity(Gravity.CENTER);
         t.setMinHeight(px(50));
         t.setMinWidth(px(120));
-        t.setPadding(px(24), px(10), px(24), px(10));
+        t.setPadding(px(24), px(12), px(24), px(12));
         GradientDrawable g = new GradientDrawable();
         g.setColor(fill);
         g.setCornerRadius(px(28));

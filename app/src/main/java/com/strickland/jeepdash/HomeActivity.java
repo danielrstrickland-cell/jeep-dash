@@ -135,15 +135,15 @@ public class HomeActivity extends Activity implements ServiceConnection {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(ink.bg);
-        root.setPadding(px(20), px(14), px(20), px(14));
+        root.setPadding(px(20), px(16), px(20), px(16));
         Ui.fitSystemBars(root);
 
         root.addView(topBar(), new LinearLayout.LayoutParams(-1, -2));
 
         grid = new WireGrid(this);
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        gp.topMargin = px(14);
-        gp.bottomMargin = px(14);
+        gp.topMargin = px(16);
+        gp.bottomMargin = px(16);
         root.addView(grid, gp);
         float[] colWeight = {0.86f, 1.25f, 1.2f};
         for (int i = 0; i < 3; i++) {
@@ -169,7 +169,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setPadding(px(6), px(6), px(6), px(6));
+        toolbar.setPadding(px(8), px(8), px(8), px(8));
         Glass tg = new Glass(this, ink, 20);
         toolbar.setBackground(tg);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, -2);
@@ -235,7 +235,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
     private View pill(View inner) {
         FrameLayout f = new FrameLayout(this);
         f.setBackground(new Glass(this, ink, 14));
-        f.setPadding(px(16), px(11), px(16), px(11));
+        f.setPadding(px(16), px(12), px(16), px(12));
         f.addView(inner, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         f.setLayoutParams(new LinearLayout.LayoutParams(-2, px(44)));
         return f;
@@ -286,8 +286,8 @@ public class HomeActivity extends Activity implements ServiceConnection {
         View s = new View(this);
         s.setBackgroundColor(ink.day ? 0x1A000000 : 0x1FFFFFFF);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, px(1)), px(26));
-        lp.leftMargin = px(6);
-        lp.rightMargin = px(6);
+        lp.leftMargin = px(8);
+        lp.rightMargin = px(8);
         s.setLayoutParams(lp);
         return s;
     }
@@ -296,13 +296,13 @@ public class HomeActivity extends Activity implements ServiceConnection {
         LinearLayout b = new LinearLayout(this);
         b.setOrientation(LinearLayout.HORIZONTAL);
         b.setGravity(Gravity.CENTER_VERTICAL);
-        b.setPadding(px(16), px(12), px(18), px(12));
+        b.setPadding(px(16), px(12), px(16), px(12));
         int fg = on ? ink.accentText : ink.text;
         if (on) b.setBackground(HomeGlassUi.fill(this, ink.day ? 0xFF4B5BFF : 0xF0EEEEF6, 13));
         Tool t = new Tool(this, icon, fg);
         b.addView(t, new LinearLayout.LayoutParams(px(20), px(20)));
         TextView tx = HomeGlassUi.text(this, label, 16, fg, on ? HomeGlassUi.MED : HomeGlassUi.REG);
-        tx.setPadding(px(9), 0, 0, 0);
+        tx.setPadding(px(8), 0, 0, 0);
         b.addView(tx);
         b.setOnClickListener(l);
         return b;
@@ -326,16 +326,16 @@ public class HomeActivity extends Activity implements ServiceConnection {
             view = new FrameLayout(HomeActivity.this);
             glass = new Glass(HomeActivity.this, ink, 26);
             view.setBackground(glass);
-            view.setPadding(px(14), px(12), px(14), px(14));
+            view.setPadding(px(16), px(12), px(16), px(16));
             LinearLayout inner = new LinearLayout(HomeActivity.this);
             inner.setOrientation(LinearLayout.VERTICAL);
             LinearLayout head = new LinearLayout(HomeActivity.this);
             head.setOrientation(LinearLayout.HORIZONTAL);
             head.setGravity(Gravity.CENTER_VERTICAL);
-            head.setPadding(px(4), px(2), px(4), px(10));
+            head.setPadding(px(4), px(2), px(4), px(12));
             head.addView(HomeGlassUi.dot(HomeActivity.this, ink.text, 7));
             TextView t = HomeGlassUi.text(HomeActivity.this, title(w), 16, ink.text, HomeGlassUi.REG);
-            t.setPadding(px(9), 0, 0, 0);
+            t.setPadding(px(8), 0, 0, 0);
             head.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
             right = HomeGlassUi.text(HomeActivity.this, "", 13, ink.dim, HomeGlassUi.REG);
             head.addView(right);
@@ -369,7 +369,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
 
         View editBtn(int icon, View.OnClickListener l) {
             Tool t = new Tool(HomeActivity.this, icon, ink.text);
-            t.setPadding(px(9), px(9), px(9), px(9));
+            t.setPadding(px(8), px(8), px(8), px(8));
             t.setOnClickListener(l);
             t.setLayoutParams(new LinearLayout.LayoutParams(px(40), px(40)));
             return t;
@@ -418,9 +418,9 @@ public class HomeActivity extends Activity implements ServiceConnection {
         LinearLayout p = new LinearLayout(this);
         p.setOrientation(LinearLayout.VERTICAL);
         p.setBackground(HomeGlassUi.panel(this, ink, 16));
-        p.setPadding(px(14), px(8), px(14), px(8));
+        p.setPadding(px(16), px(8), px(16), px(8));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, weight > 0 ? 0 : -2, weight);
-        if (parent.getChildCount() > 0) lp.topMargin = px(10);
+        if (parent.getChildCount() > 0) lp.topMargin = px(12);
         parent.addView(p, lp);
         return p;
     }
@@ -430,16 +430,16 @@ public class HomeActivity extends Activity implements ServiceConnection {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, px(5), 0, px(5));
+        r.setPadding(0, px(4), 0, px(4));
         r.addView(HomeGlassUi.dot(this, dotColor, 7));
         TextView l = HomeGlassUi.text(this, label, textSp, ink.dim, HomeGlassUi.REG);
-        l.setPadding(px(10), 0, px(8), 0);
+        l.setPadding(px(12), 0, px(8), 0);
         r.addView(l, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout chip = new LinearLayout(this);
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.BOTTOM | Gravity.END);
         chip.setBackground(HomeGlassUi.fill(this, ink.chip, 10));
-        chip.setPadding(px(12), px(6), px(12), px(6));
+        chip.setPadding(px(12), px(8), px(12), px(8));
         chip.setMinimumWidth(px(104));
         TextView v = HomeGlassUi.text(this, "--", textSp + 3, ink.text, HomeGlassUi.REG);
         TextView u = HomeGlassUi.text(this, unit, 12, ink.faint, HomeGlassUi.REG);
@@ -485,13 +485,13 @@ public class HomeActivity extends Activity implements ServiceConnection {
         LinearLayout codeRow = new LinearLayout(this);
         codeRow.setOrientation(LinearLayout.HORIZONTAL);
         codeRow.setGravity(Gravity.CENTER_VERTICAL);
-        codeRow.setPadding(0, px(5), 0, px(5));
+        codeRow.setPadding(0, px(4), 0, px(4));
         codeRow.addView(HomeGlassUi.dot(this, ink.bad, 7));
         TextView cl = HomeGlassUi.text(this, "Trouble codes", 16, ink.dim, HomeGlassUi.REG);
-        cl.setPadding(px(10), 0, 0, 0);
+        cl.setPadding(px(12), 0, 0, 0);
         codeRow.addView(cl, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView codes = HomeGlassUi.text(this, "--", 15, ink.text, HomeGlassUi.MED);
-        codes.setPadding(px(12), px(5), px(12), px(5));
+        codes.setPadding(px(12), px(4), px(12), px(4));
         codes.setOnClickListener(v -> { if (service != null) CodesDialog.show(this, service); else HomeNav.open(this, HomeTiles.CODES); });
         codeRow.addView(codes);
         alerts.addView(codeRow);
@@ -548,7 +548,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         box.addView(head);
         HomeGlassUi.Graph g = new HomeGlassUi.Graph(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 0, 1f);
-        lp.topMargin = px(6);
+        lp.topMargin = px(8);
         g.setMinimumHeight(px(48));
         box.addView(g, lp);
         final long[] last = {0};
@@ -633,7 +633,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         TextView v = HomeGlassUi.text(this, "--", 56, ink.text, HomeGlassUi.THIN);
         Param pr = Catalog.byId(c.w.param);
         TextView u = HomeGlassUi.text(this, pr == null ? "" : pr.unit, 16, ink.faint, HomeGlassUi.REG);
-        u.setPadding(px(8), 0, 0, px(10));
+        u.setPadding(px(8), 0, 0, px(12));
         sp.addView(v);
         sp.addView(u);
         p.addView(sp);
@@ -675,7 +675,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
                     cell.addView(plus, new LinearLayout.LayoutParams(px(58), px(58)));
                     TextView l = HomeGlassUi.text(this, off.isEmpty() ? "All shown" : "Add app", 13, ink.dim, HomeGlassUi.REG);
                     l.setGravity(Gravity.CENTER);
-                    l.setPadding(0, px(6), 0, 0);
+                    l.setPadding(0, px(8), 0, 0);
                     cell.addView(l);
                     cell.setOnClickListener(v -> addApps(off));
                     continue;
@@ -688,7 +688,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
                 cell.addView(ic, new LinearLayout.LayoutParams(px(58), px(58)));
                 TextView l = HomeGlassUi.text(this, t.title, 13, ink.dim, HomeGlassUi.REG);
                 l.setGravity(Gravity.CENTER);
-                l.setPadding(0, px(6), 0, 0);
+                l.setPadding(0, px(8), 0, 0);
                 cell.addView(l);
                 if (editing) {
                     cell.setOnClickListener(v -> hideApp(t, tiles.size()));
@@ -785,7 +785,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         row.addView(art, new LinearLayout.LayoutParams(px(132), px(132)));
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
-        words.setPadding(px(18), 0, 0, 0);
+        words.setPadding(px(16), 0, 0, 0);
         row.addView(words, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView title = HomeGlassUi.text(this, "Nothing playing", 22, ink.text, HomeGlassUi.REG);
         TextView artist = HomeGlassUi.text(this, "Tap to open your music", 14, ink.dim, HomeGlassUi.REG);
@@ -805,7 +805,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         Tool prev = new Tool(this, Tool.PREV, ink.text), next = new Tool(this, Tool.NEXT, ink.text);
         Tool play = new Tool(this, Tool.PLAY, ink.accentText);
         play.setBackground(HomeGlassUi.fill(this, ink.day ? 0xFF4B5BFF : 0xF0EEEEF6, 13));
-        play.setPadding(px(15), px(11), px(15), px(11));
+        play.setPadding(px(16), px(12), px(16), px(12));
         prev.setPadding(px(12), px(12), px(12), px(12));
         next.setPadding(px(12), px(12), px(12), px(12));
         ctl.addView(prev, new LinearLayout.LayoutParams(px(48), px(48)));
@@ -877,11 +877,11 @@ public class HomeActivity extends Activity implements ServiceConnection {
             surface.setMaxFps(FPS);
             box.addView(surface, new FrameLayout.LayoutParams(-1, -1));
             note = HomeGlassUi.text(c, "", 15, ink.text, HomeGlassUi.REG);
-            note.setPadding(px(14), px(8), px(14), px(8));
+            note.setPadding(px(16), px(8), px(16), px(8));
             note.setBackground(HomeGlassUi.fill(c, ink.day ? 0xEEFFFFFF : 0xE6161618, 12));
             box.addView(note, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
             TextView credit = HomeGlassUi.text(c, MapLimits.ATTRIBUTION, 9, ink.dim, HomeGlassUi.REG);
-            credit.setPadding(px(8), px(3), px(8), px(3));
+            credit.setPadding(px(8), px(4), px(8), px(4));
             box.addView(credit, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END));
         }
 

@@ -194,7 +194,7 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
                 l = ins.getSystemWindowInsetLeft(); t = ins.getSystemWindowInsetTop();
                 r = ins.getSystemWindowInsetRight(); bt = ins.getSystemWindowInsetBottom();
             }
-            v.setPadding(l + px(10), t + px(4), r + px(10), bt);          // the screen starts below the status bar
+            v.setPadding(l + px(12), t + px(4), r + px(12), bt);          // the screen starts below the status bar
             return ins;
         });
 
@@ -205,7 +205,7 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         TextView back = button("Back", false);
         back.setOnClickListener(v -> finish());
         top.addView(back);
-        TextView title = mono(vehicle.logTag().toUpperCase(Locale.US) + " CENTER", 18, TEXT, true);
+        TextView title = mono(vehicle.logTag() + " Center", 18, TEXT, true);
         title.setPadding(px(12), 0, px(12), 0);
         top.addView(title);
         liveChip = chip("LIVE");
@@ -329,7 +329,7 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setBackgroundColor(PANEL);
-            card.addView(mono(g.title, 12, HEAD, true), pad(px(8), px(6), px(8), px(4)));
+            card.addView(mono(g.title, 12, HEAD, true), pad(px(8), px(8), px(8), px(4)));
             for (CenterRows.Row r : g.rows) card.addView(rowView(r));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = px(8);
@@ -346,7 +346,7 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(px(8), px(5), px(8), px(5));
+        row.setPadding(px(8), px(4), px(8), px(4));
         TextView label = mono(r.label, 14, TEXT, false);
         label.setSingleLine(true);
         row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -559,7 +559,7 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setBackgroundColor(PANEL);
-            card.addView(mono(g.title, 12, HEAD, true), pad(px(8), px(6), px(8), px(4)));
+            card.addView(mono(g.title, 12, HEAD, true), pad(px(8), px(8), px(8), px(4)));
             for (CenterSystem.Line ln : g.lines) card.addView(sysLine(ln));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = px(8);
@@ -585,7 +585,7 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundColor(PANEL);
-        card.addView(mono("OFFLINE", 12, HEAD, true), pad(px(8), px(6), px(8), px(4)));
+        card.addView(mono("Offline", 12, HEAD, true), pad(px(8), px(8), px(8), px(4)));
         card.addView(mono(OfflineAll.running() ? OfflineAll.progress() : offlineText, 14, TEXT, false), pad(px(8), px(2), px(8), px(4)));
         TextView b = button(OfflineAll.running() ? "Stop the download" : "Download everything for offline", false);
         b.setOnClickListener(v -> {
@@ -603,7 +603,7 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
     private View sysLine(CenterSystem.Line ln) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setPadding(px(8), px(5), px(8), px(5));
+        row.setPadding(px(8), px(4), px(8), px(4));
         row.addView(mono(ln.label, 14, TEXT, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView v = mono(ln.value, 14, Specs.CHECK.equals(ln.flag) ? AMBER : Specs.OK.equals(ln.flag) ? GOOD : TEXT, true);
         v.setGravity(Gravity.END);
@@ -710,7 +710,7 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         });
         body.addView(read, gapped());
         String h = vehicle == Vehicle.JEEP ? CodeHistoryStore.text(this) : null;
-        body.addView(mono(vehicle == Vehicle.JEEP ? "HISTORY" : "", 12, HEAD, true), pad(px(8), px(12), px(8), px(4)));
+        body.addView(mono(vehicle == Vehicle.JEEP ? "History" : "", 12, HEAD, true), pad(px(8), px(12), px(8), px(4)));
         body.addView(mono(vehicle != Vehicle.JEEP ? "Read the codes with the button; the dash keeps code history for the Jeep only."
                 : h == null ? "No code has been seen on record." : h, 14, h == null ? DIM : AMBER, false), pad(px(8), 0, px(8), 0));
     }
@@ -719,9 +719,9 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         body.addView(button("Drive report (warm-up, idle MAP and trim, volts, trends)", true), gapped());
         body.getChildAt(0).setOnClickListener(v -> child(new Intent(this, DriveReportFullActivity.class)));
         List<CenterLogs.Entry> all = allLogs();
-        reportList("POWER RUNS", CenterLogs.only(all, CenterLogs.Kind.POWER));
-        reportList("BRAKE TESTS", CenterLogs.only(all, CenterLogs.Kind.BRAKE));
-        reportList("TRAIL LOGS", CenterLogs.only(all, CenterLogs.Kind.TRAIL));
+        reportList("Power runs", CenterLogs.only(all, CenterLogs.Kind.POWER));
+        reportList("Brake tests", CenterLogs.only(all, CenterLogs.Kind.BRAKE));
+        reportList("Trail logs", CenterLogs.only(all, CenterLogs.Kind.TRAIL));
         body.addView(note("Tap a file to open it (or share it when no app opens it). Power runs, brake tests and trail logs are armed from the dash menu."));
     }
 
@@ -795,7 +795,7 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
     private View logRow(CenterLogs.Entry e, boolean open) {
         TextView t = mono(CenterLogs.line(e, TimeZone.getDefault()), 12, TEXT, false);
         t.setSingleLine(true);
-        t.setPadding(px(8), px(7), px(8), px(7));
+        t.setPadding(px(8), px(8), px(8), px(8));
         t.setOnClickListener(v -> { if (open) openFile(e); else shareEntry(e); });
         t.setOnLongClickListener(v -> { shareEntry(e); return true; });
         return t;
@@ -918,13 +918,13 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
 
     private TextView note(String s) {
         TextView t = mono(s, 12, DIM, false);
-        t.setPadding(px(8), px(10), px(8), px(10));
+        t.setPadding(px(8), px(12), px(8), px(12));
         return t;
     }
 
     private TextView chip(String s) {
         TextView t = mono(s, 13, GOOD, false);
-        t.setPadding(px(10), px(6), px(10), px(6));
+        t.setPadding(px(12), px(8), px(12), px(8));
         t.setBackgroundColor(BTN);
         return t;
     }
@@ -942,7 +942,7 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
 
     private LinearLayout.LayoutParams gapped() {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(px(3), px(4), px(3), px(4));
+        lp.setMargins(px(4), px(4), px(4), px(4));
         return lp;
     }
 

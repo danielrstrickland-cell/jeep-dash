@@ -103,7 +103,7 @@ public class EngineTestsActivity extends GlassActivity {
 
         LinearLayout top = row();
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(0, 0, 0, dp(10));
+        top.setPadding(0, 0, 0, dp(12));
         top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         chipRpm = chip(top);
         chipCoolant = chip(top);
@@ -126,11 +126,11 @@ public class EngineTestsActivity extends GlassActivity {
         park.setTextColor(TXT);
         park.setChecked(parked);
         park.setTextSize(16);
-        park.setPadding(dp(8), dp(10), dp(8), dp(10));
+        park.setPadding(dp(8), dp(12), dp(8), dp(12));
         park.setBackground(box(PANEL, AMBER));
         left.addView(park, matchWrap());
 
-        left.addView(header("ENGINE RUNNING · WARM IDLE"));
+        left.addView(header("Engine running · warm idle"));
         GridLayout cyls = grid(4);
         for (int c = 1; c <= 8; c++) addButton(cyls, "cyl" + c + "_off", "Cyl " + c, "off 10 s", 1);
         left.addView(cyls, matchWrap());
@@ -142,7 +142,7 @@ public class EngineTestsActivity extends GlassActivity {
         addButton(more, "purge_open", "Purge fully open", "canister check", 1);
         left.addView(more, matchWrap());
 
-        left.addView(header("KEY ON · ENGINE OFF"));
+        left.addView(header("Key on · engine off"));
         GridLayout koeo = grid(3);
         addButton(koeo, "koeo_purge", "Purge click", "5 s", 1);
         addButton(koeo, "koeo_iac", "Idle air motor", "5 s", 1);
@@ -151,7 +151,7 @@ public class EngineTestsActivity extends GlassActivity {
         TextView note = text("Each test stops on its own after its time, on Stop, if rpm falls below 500, coolant passes "
                 + "230°F, the Jeep moves, or readings stop. The engine computer also ends a running test by itself if "
                 + "the app stops asking. Leaving this screen stops the test.", 12, DIM);
-        note.setPadding(0, dp(10), 0, 0);
+        note.setPadding(0, dp(12), 0, 0);
         left.addView(note);
         buildTools(left);
 
@@ -170,8 +170,8 @@ public class EngineTestsActivity extends GlassActivity {
         liveLeft.addView(liveTime);
         LinearLayout nums = row();
         liveRpm = number(nums, "RPM");
-        liveTrim = number(nums, "SHORT TRIM");
-        liveMap = number(nums, "MANIFOLD kPa");
+        liveTrim = number(nums, "Short trim");
+        liveMap = number(nums, "Manifold kPa");
         liveTrimLabel = (TextView) ((LinearLayout) liveTrim.getParent()).getChildAt(1);
         liveMapLabel = (TextView) ((LinearLayout) liveMap.getParent()).getChildAt(1);
         liveLeft.addView(nums);
@@ -181,7 +181,7 @@ public class EngineTestsActivity extends GlassActivity {
         liveBar.setBackground(box(AMBER, AMBER));
         liveBarTrack.addView(liveBar, new LinearLayout.LayoutParams(0, dp(6), 0));
         LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
-        trackLp.topMargin = dp(10);
+        trackLp.topMargin = dp(12);
         liveLeft.addView(liveBarTrack, trackLp);
         liveNote = text("", 13, DIM);
         liveLeft.addView(liveNote);
@@ -196,7 +196,7 @@ public class EngineTestsActivity extends GlassActivity {
 
         LinearLayout res = column();
         res.setBackground(box(PANEL, PANEL));
-        res.setPadding(dp(16), dp(10), dp(16), dp(10));
+        res.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout.LayoutParams resLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
         resLp.topMargin = dp(12);
         right.addView(res, resLp);
@@ -204,7 +204,7 @@ public class EngineTestsActivity extends GlassActivity {
         for (int c = 1; c <= 8; c++) {
             LinearLayout r = row();
             r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(0, dp(3), 0, dp(3));
+            r.setPadding(0, dp(4), 0, dp(4));
             r.addView(text("Cyl " + c, 15, TXT), new LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.WRAP_CONTENT));
             LinearLayout track = row();
             track.setBackground(box(BTN, BTN));
@@ -217,7 +217,7 @@ public class EngineTestsActivity extends GlassActivity {
             val.setGravity(Gravity.END);
             r.addView(val, new LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.WRAP_CONTENT));
             TextView n = text("", 14, DIM);
-            n.setPadding(dp(14), 0, 0, 0);
+            n.setPadding(dp(16), 0, 0, 0);
             r.addView(n, new LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT));
             res.addView(r);
             dropBar.add(bar);
@@ -239,7 +239,7 @@ public class EngineTestsActivity extends GlassActivity {
         boxLp.topMargin = dp(16);
         left.addView(box, boxLp);
         TextView head = text("Engine tools (changes settings for a while)", 15, AMBER);
-        head.setTypeface(Typeface.DEFAULT_BOLD);
+        head.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         box.addView(head);
         gateText = text("", 12, DIM);
         gateText.setPadding(0, dp(4), 0, dp(4));
@@ -271,7 +271,7 @@ public class EngineTestsActivity extends GlassActivity {
         hold.addView(back, cell(1));
         box.addView(hold, matchWrap());
 
-        box.addView(header("RESET LEARNED VALUES · ENGINE OFF · NO UNDO"));
+        box.addView(header("Reset learned values · engine off · no undo"));
         GridLayout reset = grid(2);
         addTool(reset, "reset_trim", "Reset fuel trims", "saves the values first");
         addTool(reset, "reset_iac", "Reset idle air", "saves the values first");
@@ -287,7 +287,7 @@ public class EngineTestsActivity extends GlassActivity {
                 + "above passes in this key-on, and lock again at key-off. The computer forgets set idle at key-off and gives it back on its own. "
                 + "Set idle needs Park ticked, a warm idle and 0 mph; the others need the engine off. Leaving this screen gives everything back.",
                 12, DIM);
-        note.setPadding(0, dp(10), 0, 0);
+        note.setPadding(0, dp(12), 0, 0);
         box.addView(note);
     }
 
@@ -348,17 +348,17 @@ public class EngineTestsActivity extends GlassActivity {
             elapsed = x.ms - first;
         }
         if (t.kind == EngineTools.Kind.IDLE) {
-            liveTrimLabel.setText("TARGET IDLE");
-            liveMapLabel.setText("SENDS");
+            liveTrimLabel.setText("Target idle");
+            liveMapLabel.setText("Sends");
             liveTrim.setText(last == null || last.targetIdle == null ? "—" : String.format(Locale.US, "%.0f", last.targetIdle));
             liveMap.setText(String.valueOf(run.sendCount()));
         } else if (t.kind == EngineTools.Kind.RESET) {
-            liveTrimLabel.setText("LONG TRIM %");
-            liveMapLabel.setText("IDLE AIR STEPS");
+            liveTrimLabel.setText("Long trim %");
+            liveMapLabel.setText("Idle air steps");
             liveTrim.setText(last == null || last.ltft == null ? "—" : String.format(Locale.US, "%+.1f", last.ltft));
             liveMap.setText(last == null || last.iac == null ? "—" : String.format(Locale.US, "%.0f", last.iac));
         } else {
-            liveTrimLabel.setText("SENDS");
+            liveTrimLabel.setText("Sends");
             liveMapLabel.setText("");
             liveTrim.setText(String.valueOf(run.sendCount()));
             liveMap.setText("");
@@ -379,8 +379,8 @@ public class EngineTestsActivity extends GlassActivity {
     }
 
     private void resetLiveLabels() {
-        liveTrimLabel.setText("SHORT TRIM");
-        liveMapLabel.setText("MANIFOLD kPa");
+        liveTrimLabel.setText("Short trim");
+        liveMapLabel.setText("Manifold kPa");
     }
 
     private List<ActuatorTests.Test> cylinders() {
@@ -570,7 +570,7 @@ public class EngineTestsActivity extends GlassActivity {
         b.setGravity(Gravity.CENTER);
         b.setTextColor(TXT);
         b.setTextSize(16);
-        b.setPadding(dp(6), dp(10), dp(6), dp(10));
+        b.setPadding(dp(8), dp(12), dp(8), dp(12));
         b.setBackground(box(BTN, EDGE));
         android.text.SpannableString s = new android.text.SpannableString(label + "\n" + sub);
         s.setSpan(new android.text.style.RelativeSizeSpan(0.7f), label.length() + 1, s.length(), 0);
@@ -590,14 +590,13 @@ public class EngineTestsActivity extends GlassActivity {
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED),
                 GridLayout.spec(GridLayout.UNDEFINED, span, 1f));
         lp.width = 0;
-        lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
         return lp;
     }
 
     private TextView header(String s) {
-        TextView t = text(s, 12, DIM);
-        t.setLetterSpacing(0.1f);
-        t.setPadding(0, dp(12), 0, dp(6));
+        TextView t = text(s, 13, DIM);
+        t.setPadding(0, dp(12), 0, dp(8));
         return t;
     }
 
@@ -608,14 +607,14 @@ public class EngineTestsActivity extends GlassActivity {
         c.addView(text(label, 11, DIM));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.rightMargin = dp(28);
-        lp.topMargin = dp(6);
+        lp.topMargin = dp(8);
         parent.addView(c, lp);
         return v;
     }
 
     private TextView chip(LinearLayout parent) {
         TextView t = text("", 13, DIM);
-        t.setPadding(dp(10), dp(5), dp(10), dp(5));
+        t.setPadding(dp(12), dp(4), dp(12), dp(4));
         t.setBackground(box(BTN, BTN));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = dp(8);
