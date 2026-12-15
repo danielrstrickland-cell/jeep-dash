@@ -150,4 +150,18 @@ final class SearchDb {
         }
         return out;
     }
+
+    /** Gas stations (OpenMapTiles poi class "fuel", named ones) inside a box, from the stored index: names and {lat, lon}. Offline; a worker thread. */
+    List<MapSearch.Hit> fuelIn(double south, double west, double north, double east) {
+        List<MapSearch.Hit> out = new ArrayList<>();
+        if (!dbFile.isFile()) return out;
+        try (SQLiteDatabase db = open();
+             Cursor c = db.rawQuery("SELECT name, kind, cls, lat, lon FROM places WHERE kind = 'poi' AND cls = 'fuel' AND lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? LIMIT 2000",
+                     new String[]{String.valueOf(south), String.valueOf(north), String.valueOf(west), String.valueOf(east)})) {
+            while (c.moveToNext()) out.add(new MapSearch.Hit(c.getString(0), c.getString(1), c.getString(2), c.getDouble(3), c.getDouble(4), false, null));
+        } catch (RuntimeException e) {
+            Diag.warn("MAP", "fuel query failed: " + e);
+        }
+        return out;
+    }
 }

@@ -147,6 +147,35 @@ public class RoutingTestMain {
                 && BRouterEngine.isUnpaved("highway=residential surface=gravel") && !BRouterEngine.isUnpaved("highway=residential"), "unpaved");
     }
 
+    /** The way tags' maxspeed comes back per node, as the router's own buckets (Germany's data: km/h). */
+    public static void speedLimitsComeFromTheWayTags() {
+        BRouterEngine.Result r = go("car.brf", NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN);
+        check(r.route != null && r.limits != null, "limits present");
+        check(r.limits.lo.length == r.route.size() && r.limits.hi.length == r.route.size(), "one entry per route node");
+        int known = 0;
+        for (int i = 0; i < r.limits.hi.length; i++) if (!Double.isNaN(r.limits.hi[i])) { known++; check(r.limits.lo[i] <= r.limits.hi[i] && r.limits.hi[i] <= 80, "sane limit " + r.limits.hi[i]); }
+        System.out.println("  limits: " + known + " of " + r.limits.hi.length + " nodes have a tagged limit");
+    }
+
+    /** A road-closed pin on the route (hard no-go) makes the router go another way or say it cannot; it never routes through. */
+    public static void avoidSpotKeepsTheRouteOutOfIt() {
+        BRouterEngine.Result r = go("car.brf", NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN);
+        check(r.route != null, "base route");
+        int mid = r.route.size() / 2;
+        java.util.List<double[]> avoid = new java.util.ArrayList<>();
+        avoid.add(new double[]{r.route.lat[mid], r.route.lon[mid], 60, Double.NaN});
+        BRouterEngine.Result a = BRouterEngine.route(segments(), new File(profiles(), "car.brf"), NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN, "Test", 60000, 64, avoid);
+        if (a.route != null) {
+            for (int i = 0; i < a.route.size(); i++)
+                check(com.strickland.jeepdash.core.TrailLog.metres(a.route.lat[i], a.route.lon[i], r.route.lat[mid], r.route.lon[mid]) >= 50, "route passes through the no-go at node " + i);
+            System.out.println("  avoid: detour " + Math.round(a.route.totalM() - r.route.totalM()) + " m longer");
+        } else System.out.println("  avoid: no way round: " + a.error);
+        // a cost-only spot still finds a route
+        avoid.set(0, new double[]{r.route.lat[mid], r.route.lon[mid], 60, 300});
+        BRouterEngine.Result c = BRouterEngine.route(segments(), new File(profiles(), "car.brf"), NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN, "Test", 60000, 64, avoid);
+        check(c.route != null, "a cost-only spot never blocks the route: " + c.error);
+    }
+
     public static void main(String[] args) {
         int passed = 0, failed = 0;
         for (Method m : RoutingTestMain.class.getDeclaredMethods()) {

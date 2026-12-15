@@ -92,6 +92,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private final Context ctx;
     private final SharedPreferences prefs;
     private final float dp;
+    /** One at a time, low priority: reading a whole drive log for its trip card. */
+    private static final java.util.concurrent.ExecutorService TRIPS = java.util.concurrent.Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "map-trip"); t.setPriority(Thread.MIN_PRIORITY); return t; });
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
     private final MapSurface surface;
     private final LassoView lasso;
@@ -101,7 +103,9 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private CommuteView commute;
     private ScrollView rightScroll;
     private TextView followBtn, wayBtn, banner, recenter, attribution;
-    private final TextView[] readVal = new TextView[6];
+    private final TextView[] readVal = new TextView[7];
+    private OffRoadUi off;
+    private boolean offOpen;
 
     private ViewMode viewMode = ViewMode.THEME;
     private boolean publicLand = true;
@@ -187,6 +191,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         double lat = prefs.contains(P_LAT) ? prefs.getFloat(P_LAT, 0) : MapPresets.HOME_LAT, lon = prefs.contains(P_LON) ? prefs.getFloat(P_LON, 0) : MapPresets.HOME_LON;
         surface = new MapSurface(ctx, false, lat, lon, prefs.contains(P_LAT) ? 13 : MapPresets.HOME_ZOOM);
         surface.setEvents(this);
+        off = new OffRoadUi(ctx, surface, nav, searchDb, this::rebuildView, () -> { if (follow) { follow = false; refreshButtons(); } });
         addView(surface, new LayoutParams(-1, -1));
         lasso = new LassoView(ctx);
         addView(lasso, new LayoutParams(-1, -1));
@@ -205,6 +210,9 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         buildRight();
         buildBottom();
         buildBanners();
+        FrameLayout.LayoutParams wl = new FrameLayout.LayoutParams(px(560), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        wl.topMargin = px(76);
+        addView(off.warnView(), wl);
         buildCommute();
         refreshButtons();
         applyView();
@@ -236,6 +244,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         main.removeCallbacksAndMessages(null);
         DownloadService.removeListener(dlListener);
         rebuildPosted = false;
+        off.stop();
         savePosition();
         LinkService s = host.service();
         if (s != null && positionOn) s.wantPosition("map", false);
@@ -255,6 +264,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         reloadPublic();
         surface.setDrive(drive == null ? MapGeoJson.EMPTY : MapGeoJson.segments(drive, MapDrives.values(drive, metric), metric, MapPerf.SIMPLIFY_DRIVE_M));
         if (commute != null) commute.onMapReady();
+        off.onMapReady();
         navVersion = -1;
     }
 
@@ -331,6 +341,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         // frame budget: the full rate only while the Jeep moves (or a finger is on the map), the low rate standing still
         surface.setMoving(mph != null && mph > MapPerf.STILL_MPH || gpsMph != null && gpsMph > MapPerf.STILL_MPH);
         syncNav();
+        off.tick(v, now, haveFix ? lat : null, haveFix ? lon : null, brg, mph, wb);
         double ft = wb.altitudeFt();
         Double alt = v.get(DrivePositions.ALT, now);
         if (Double.isNaN(ft) && alt != null) ft = alt * 3.28084;
@@ -343,6 +354,9 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         readVal[4].setText(n < 2 ? "--" : MapGeoJson.miles(wb.distanceM()));
         readVal[5].setText(cool == null ? "--" : Math.round(cool) + "F");
         readVal[5].setTextColor(cool != null && cool >= 225 ? BAD : cool != null && cool >= 210 ? AMBER : TEXT);
+        String lim = off.limitText();
+        if (!lim.contentEquals(readVal[6].getText())) readVal[6].setText(lim);
+        readVal[6].setTextColor(off.overLimit() ? BAD : TEXT);
 
         // what is wrong, in words
         banner.setTranslationY(turnBanner.getVisibility() == VISIBLE ? turnBanner.getHeight() + px(8) : 0);
@@ -462,6 +476,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         });
         left.addView(wayBtn, gap(8));
         left.addView(button("☰  Drives", this::showDrives), gap(8));
+        left.addView(button("⛰  Off-road", () -> { offOpen = !offOpen; rebuildView(); }), gap(8));
         left.addView(button("↩  Route back", this::routeBack), gap(8));
         left.addView(button("⏱  Commute", this::openCommute), gap(8));
         left.addView(button("♪  Voice", () -> ButlerSettingsDialog.show(ctx, nav)), gap(8));
@@ -498,6 +513,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         if (nc != null) rightCol.addView(nc, gap(0));
         View pc = pinCard();
         if (pc != null) rightCol.addView(pc, gap(nc == null ? 0 : 10));
+        if (offOpen || off.hasTrip()) rightCol.addView(off.card(Double.isNaN(lastLat) ? null : lastLat, Double.isNaN(lastLon) ? null : lastLon), gap(nc == null && pc == null ? 0 : 10));
         viewCard = card();
         viewCard.addView(label("VIEW"));
         LinearLayout r1 = row();
@@ -627,6 +643,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             if (!driveNote.isEmpty()) viewCard.addView(text(driveNote, 12, AMBER, false), gap(2));
             viewCard.addView(button("Clear drive", () -> {
                 drive = null;
+                off.closeTrip();
                 driveName = "";
                 driveNote = "";
                 surface.setDrive(MapGeoJson.EMPTY);
@@ -657,7 +674,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         bg.setStroke(Math.round(dp), EDGE);
         bar.setBackground(bg);
         bar.setPadding(px(18), px(10), px(18), px(8));
-        String[] names = {"MPH", "HEADING", "ELEV FT", "GRADE", "WAY BACK", "COOLANT"};
+        String[] names = {"MPH", "HEADING", "ELEV FT", "GRADE", "WAY BACK", "COOLANT", "LIMIT"};
         for (int i = 0; i < names.length; i++) {
             LinearLayout cell = new LinearLayout(ctx);
             cell.setOrientation(LinearLayout.VERTICAL);
@@ -1061,6 +1078,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
                         + (ok ? "" : it.gps == MapDrives.Gps.NO_FIX ? "  ·  no GPS fix was recorded" : "  ·  no GPS in this log"), 12, Color.GRAY, false);
                 sub.setPadding(px(8), 0, px(8), px(8));
                 list.addView(sub);
+                if (ok) tripLine(it, sub);
                 if (ok) {
                     View.OnClickListener open = v -> { dlg[0].dismiss(); openDrive(it); };
                     t.setOnClickListener(open);
@@ -1070,6 +1088,26 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             ScrollView sv = new ScrollView(ctx);
             sv.addView(list);
             dlg[0] = new AlertDialog.Builder(ctx).setTitle("Drives (drawn from the positions each log recorded)").setView(sv).setNegativeButton("Close", null).show();
+        });
+    }
+
+    /** Adds the trip card line (distance, time, stops, mpg only if the log's fuel counter was complete) under a drive in the list: from the saved trips, else worked out once in the background and saved. */
+    private void tripLine(final MapDrives.Item it, final TextView sub) {
+        final OffRoadStore store = new OffRoadStore(ctx);
+        final String base = sub.getText().toString();
+        String saved = store.trips().get(it.entry.name);
+        if (saved != null) { sub.setText(base + "\n" + saved); return; }
+        TRIPS.execute(() -> {
+            String line;
+            try {
+                com.strickland.jeepdash.core.TripSummary ts = com.strickland.jeepdash.core.TripSummary.of(MapDrives.readSync(ctx, it.entry.where));
+                line = ts == null ? "no trip card (too few GPS fixes)" : ts.line();
+            } catch (java.io.IOException | RuntimeException e) {
+                return;
+            }
+            store.putTrip(it.entry.name, line);
+            final String l = line;
+            main.post(() -> sub.setText(base + "\n" + l));
         });
     }
 
@@ -1083,6 +1121,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             }
             drive = track;
             driveName = it.entry.name;
+            off.openTrip(track);
+            offOpen = true;
             follow = false;
             showDrive();
             double minLa = 90, maxLa = -90, minLo = 180, maxLo = -180;

@@ -97,4 +97,30 @@ public final class OffRoad {
         for (String l : text.split("\n")) { Pin p = decodePin(l); if (p != null) out.add(p); }
         return out;
     }
+
+    /** The map's one off-road source: points with a colour and a label. */
+    public static final class Marks {
+        private final StringBuilder sb = new StringBuilder("{\"type\":\"FeatureCollection\",\"features\":[");
+        private boolean first = true;
+        public Marks add(double lat, double lon, String color, String label) {
+            if (!first) sb.append(',');
+            first = false;
+            sb.append("{\"type\":\"Feature\",\"properties\":{\"c\":\"").append(TrailNotes.json(color)).append("\",\"n\":\"").append(TrailNotes.json(label == null ? "" : label))
+                    .append("\"},\"geometry\":{\"type\":\"Point\",\"coordinates\":[").append(String.format(Locale.US, "%.6f,%.6f", lon, lat)).append("]}}");
+            return this;
+        }
+        public String json() { return sb.toString() + "]}"; }
+    }
+
+    public static final String TRUCK_COLOR = "#00c8ff", FUEL_COLOR = "#ffb300", REPLAY_COLOR = "#ffffff";
+
+    public static String alertColor(AlertPins.Type t) {
+        switch (t) {
+            case POLICE: return "#3a6bff";
+            case SPEED_TRAP: return "#ff7a00";
+            case CRASH: return "#ff2d2d";
+            case CLOSED: return "#b00020";
+            default: return "#ffd60a";
+        }
+    }
 }

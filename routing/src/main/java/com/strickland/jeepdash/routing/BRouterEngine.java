@@ -33,6 +33,8 @@ public final class BRouterEngine {
         public final java.util.Map<String, Double> highwayM;
         /** Metres of the route on unpaved ground (a surface tag that is not paved, or a track with no surface tag). */
         public final double unpavedM;
+        /** Posted limits per route node from the way tags (maxspeed buckets), or null when none known. */
+        public com.strickland.jeepdash.core.SpeedLimit.Track limits;
 
         Result(NavRoute route, String error, String raw, long tookMs, java.util.Map<String, Double> highwayM, double unpavedM) {
             this.route = route;
@@ -53,6 +55,15 @@ public final class BRouterEngine {
      */
     public static Result route(File segmentDir, File profile, NavRoute.Kind kind, double fromLat, double fromLon, double toLat, double toLon,
                                double startBearing, String destName, long maxMs, int memoryMb) {
+        return route(segmentDir, profile, kind, fromLat, fromLon, toLat, toLon, startBearing, destName, maxMs, memoryMb, null);
+    }
+
+    /**
+     * The same with places to avoid: each {lat, lon, radiusM, weight}; weight NaN = the route never goes through, else a cost added for going
+     * through it (BRouter's no-go points).
+     */
+    public static Result route(File segmentDir, File profile, NavRoute.Kind kind, double fromLat, double fromLon, double toLat, double toLon,
+                               double startBearing, String destName, long maxMs, int memoryMb, List<double[]> avoid) {
         long t0 = System.nanoTime();
         synchronized (LOCK) {
             try {
@@ -69,6 +80,17 @@ public final class BRouterEngine {
                 List<OsmNodeNamed> wp = new ArrayList<>();
                 wp.add(node("from", fromLat, fromLon));
                 wp.add(node("to", toLat, toLon));
+                if (avoid != null && !avoid.isEmpty()) {
+                    rc.nogopoints = new ArrayList<>();
+                    int k = 0;
+                    for (double[] a : avoid) {
+                        OsmNodeNamed ng = node("avoid" + (k++), a[0], a[1]);
+                        ng.radius = a[2];
+                        ng.nogoWeight = a[3];
+                        ng.isNogo = true;
+                        rc.nogopoints.add(ng);
+                    }
+                }
                 RoutingEngine re = new RoutingEngine(null, null, segmentDir, wp, rc);
                 re.quite = true;
                 re.doRun(maxMs);
@@ -91,22 +113,33 @@ public final class BRouterEngine {
      */
     public static Result routeVia(File segmentDir, File profile, NavRoute.Kind kind, double fromLat, double fromLon, double[][] via,
                                   double toLat, double toLon, double startBearing, String destName, long maxMs, int memoryMb) {
-        if (via == null || via.length == 0) return route(segmentDir, profile, kind, fromLat, fromLon, toLat, toLon, startBearing, destName, maxMs, memoryMb);
+        return routeVia(segmentDir, profile, kind, fromLat, fromLon, via, toLat, toLon, startBearing, destName, maxMs, memoryMb, null);
+    }
+
+    public static Result routeVia(File segmentDir, File profile, NavRoute.Kind kind, double fromLat, double fromLon, double[][] via,
+                                  double toLat, double toLon, double startBearing, String destName, long maxMs, int memoryMb, List<double[]> avoid) {
+        if (via == null || via.length == 0) return route(segmentDir, profile, kind, fromLat, fromLon, toLat, toLon, startBearing, destName, maxMs, memoryMb, avoid);
         long t0 = System.nanoTime();
         NavRoute acc = null;
         java.util.Map<String, Double> hw = new java.util.TreeMap<>();
         double unpaved = 0, curLat = fromLat, curLon = fromLon;
+        com.strickland.jeepdash.core.SpeedLimit.Track lim = null;
+        boolean limOk = true;
         for (int i = 0; i <= via.length; i++) {
             double la = i < via.length ? via[i][0] : toLat, lo = i < via.length ? via[i][1] : toLon;
-            Result r = route(segmentDir, profile, kind, curLat, curLon, la, lo, i == 0 ? startBearing : Double.NaN, destName, maxMs, memoryMb);
+            Result r = route(segmentDir, profile, kind, curLat, curLon, la, lo, i == 0 ? startBearing : Double.NaN, destName, maxMs, memoryMb, avoid);
             if (r.route == null) return r;
             acc = acc == null ? r.route : NavRoute.join(acc, r.route, destName);
             for (java.util.Map.Entry<String, Double> e : r.highwayM.entrySet()) hw.merge(e.getKey(), e.getValue(), Double::sum);
             unpaved += r.unpavedM;
+            limOk &= r.limits != null;
+            lim = lim == null ? r.limits : com.strickland.jeepdash.core.SpeedLimit.Track.join(lim, r.limits);
             curLat = la;
             curLon = lo;
         }
-        return new Result(acc, null, null, (System.nanoTime() - t0) / 1000000, hw, unpaved);
+        Result res = new Result(acc, null, null, (System.nanoTime() - t0) / 1000000, hw, unpaved);
+        res.limits = limOk ? lim : null;
+        return res;
     }
 
     private static OsmNodeNamed node(String name, double lat, double lon) {
@@ -127,6 +160,10 @@ public final class BRouterEngine {
         boolean times = true;
         java.util.Map<String, Double> byHighway = new java.util.TreeMap<>();
         double unpaved = 0;
+        double[] limLo = new double[n], limHi = new double[n];
+        java.util.Arrays.fill(limLo, Double.NaN);
+        java.util.Arrays.fill(limHi, Double.NaN);
+        boolean anyLimit = false;
         for (int i = 0; i < n; i++) {
             OsmPathElement e = track.nodes.get(i);
             lat[i] = (e.getILat() - 90000000) / 1e6;
@@ -139,6 +176,8 @@ public final class BRouterEngine {
                 String hw = tag(tags, "highway");
                 if (hw != null) byHighway.merge(hw, d, Double::sum);
                 if (isUnpaved(tags)) unpaved += d;
+                double[] lim = com.strickland.jeepdash.core.SpeedLimit.parse(tag(tags, "maxspeed"));
+                if (lim != null) { limLo[i] = lim[0]; limHi[i] = lim[1]; anyLimit = true; }
             }
         }
         if (time[n - 1] <= 0) times = false;
@@ -148,7 +187,9 @@ public final class BRouterEngine {
         for (int i = 0; i < h.length; i++) { idx[i] = h[i][0]; cmd[i] = h[i][1]; exit[i] = h[i][2]; }
         NavRoute r = NavRoute.fromHints(kind, lat, lon, times ? time : null, idx, cmd, exit, destName);
         if (r == null) return fail("The router gave no usable route.", null, t0);
-        return new Result(r, null, track.message, (System.nanoTime() - t0) / 1000000, byHighway, unpaved);
+        Result res = new Result(r, null, track.message, (System.nanoTime() - t0) / 1000000, byHighway, unpaved);
+        res.limits = new com.strickland.jeepdash.core.SpeedLimit.Track(limLo, limHi);
+        return res;
     }
 
     /** One tag's value out of BRouter's "key=value key=value" text, or null. */

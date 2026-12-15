@@ -254,4 +254,11 @@ public class MapR5Test {
         T.ok(Double.isNaN(n.get(0)[3]), "road closed: never through");
         T.ok(n.get(1)[3] == AlertPins.AVOID_COST, "police: a cost");
     }
+
+    public static void marksAreOneGeoJsonSource() {
+        String j = new OffRoad.Marks().add(LA, LO, OffRoad.TRUCK_COLOR, "Truck").add(LA, LO + 0.01, OffRoad.alertColor(AlertPins.Type.POLICE), "Po\"lice").json();
+        T.ok(j.startsWith("{\"type\":\"FeatureCollection\"") && j.endsWith("]}"), j);
+        T.ok(j.contains("\"n\":\"Truck\"") && j.contains("Po\\\"lice") && j.contains("[-80.407800,26.885600]"), j);
+        T.eq("{\"type\":\"FeatureCollection\",\"features\":[]}", new OffRoad.Marks().json(), "empty");
+    }
 }
