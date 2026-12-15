@@ -47,7 +47,7 @@ The XP look's Brightness setting is Auto (default), Always light or Always dark.
 
 **Map home and presets.** With no GPS fix and no remembered position the map opens on West Palm Beach. In Download area, one tap on "Delray Beach to Jupiter" (the coast and the western communities) or "Port St. Lucie" (a small box, about 6 by 6 miles, that you can redraw) outlines the area; it is cut into parts the same way as a drawn area. The Theme view now follows the dash's current look (dark, Holo, XP, 80s) instead of always being dark.
 
-**Map satellite (Jeep only).** View > Satellite shows USGS The National Map imagery (public domain, US only) with roads, street names, trails and house numbers drawn on top. In Download area there is a "Satellite imagery" box with its estimated size; it is off by default. When ticked, the imagery for each part downloads beside the map part, on Wi-Fi only and at most 3 requests at a time, because it is a free government service. Without it, Satellite needs a connection. The credit "Imagery: USGS The National Map" stays on screen.
+**Map satellite (Jeep only).** View > Satellite shows USGS The National Map imagery (public domain, US only) with roads, street names, trails and house numbers drawn on top. In Download area there is a "Satellite imagery" box with its estimated size; it is off by default. When ticked, the imagery for each part downloads beside the map part, on Wi-Fi only and at most 3 requests at a time, because it is a free government service. Without it, Satellite needs a connection. The credit "Imagery: USGS The National Map" stays on screen. Imagery goes to zoom 18, about 2 ft a pixel (sharp enough to see cars and trail ruts), so it is big: roughly 3 GB for Delray Beach to Jupiter and about 150 MB for the Port St. Lucie box; a small area like home or Corbett is the best use.
 
 **Map public land (Jeep only).** Overlays > Public land draws national, state and local public land from the USGS PAD-US database as a hatched green fill with its name. Public land is one of the layers of an area's download: the app fetches the polygons for that area (a small download) and keeps them on the tablet, so the overlay works offline; if that fetch fails the other layers carry on, the area shows "Public land: Failed: " with the reason, and Retry (or "Fetch public land again" in the area's menu) tries again. Tap a green area to see its name, who manages it and whether the public may enter (open, restricted or closed). It is a guide, not a legal boundary: read the posted signs.
 
@@ -192,6 +192,19 @@ readings are things in the room: the wall TV shows speed and rpm, a battery tend
 coolant and a scan tool shows fuel trims. On the highway choose the gauge look: Cinematic (a clean strip along the
 bottom) or Dash cam (readings round the edge with a REC mark). Highway demo shows the highway while parked, with
 the road moving and the wheels turning as if at 55 mph; the gauges keep showing the real readings.
+
+**Map ground (Setup > Look > 3D truck, Jeep only).** A switch in the Holo settings, off by default, for the Drive scene: instead of the painted
+garage and highway, the truck stands on the real ground where the Jeep is. The ground is the satellite picture you downloaded
+for that area in the Map tab, laid over the real shape of the land from the downloaded terrain, about 600 metres across with
+the far part fading into the sky. The truck points the way the GPS says the Jeep is heading and leans with the slope under it,
+the camera rides behind it, and the current route (purple) and the way back (white dots) are painted on the ground. As you
+drive, a new piece of ground is made every couple of hundred metres. Where no satellite picture is stored it paints the
+downloaded map instead (roads, water, woods, buildings); where no terrain is stored the ground is flat. It uses only what is
+already on the tablet and only the real GPS position: with no GPS fix, or outside every downloaded area, you get the garage
+and highway as before, and the line under the switch says why ("Map ground: waiting for GPS" or "Map ground: no offline
+imagery here"). After dark the ground is shown dim. It is built for this tablet's weak graphics chip: the picture and the
+shape are worked out on the processor in the background, and the graphics chip only gets one picture and one sheet to draw.
+The Highway demo keeps the painted highway while it is on.
 
 **Quality mode (Setup > Look).** Ultra: 30 frames a second, sharpest picture, soft shadow under the truck,
 strongest glow. High (normal): 60 frames a second, dropping to 30 when nothing moves or changes. Power saver: 30

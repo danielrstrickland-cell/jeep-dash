@@ -179,8 +179,8 @@ public class MapR2Test {
 
     public static void satelliteTileMathAndStyle() {
         GeoPoly psl = MapPresets.PORT_ST_LUCIE.poly();
-        long z16 = MapTiles.tiles(psl, 0, MapLimits.SAT_MAX_ZOOM);
-        T.ok(z16 > 300 && z16 < 2000, "a 6 x 6 mi box is a few hundred imagery tiles: " + z16);
+        long z18 = MapTiles.tiles(psl, 0, MapLimits.SAT_MAX_ZOOM);
+        T.ok(z18 > 3000 && z18 < 15000, "a 6 x 6 mi box is several thousand imagery tiles to z18: " + z18);
         Map<String, Object> st = MapTest.parse(MapStyle.buildSatelliteDownload());
         T.ok(((Map<?, ?>) st.get("sources")).size() == 1, "the satellite download style has only the imagery source");
         String hybrid = MapStyle.build(MapStyle.Theme.SATELLITE, true);

@@ -18,3 +18,17 @@ The paintings are baked offline, so the app draws them unlit with no post-proces
 
 Materials: `tools/materials/scenery.mat`, compiled with `matc` from the Filament release that matches the app.
 Lighting maps: `tools/make_ibl.py` (garage and highway).
+
+## Map ground proof
+
+`GroundProof.java` checks the Map ground sums (`core/.../GroundPatch.java`) on real data from a desktop. It builds the
+square the tablet would build for downtown West Palm Beach (26.7145, -80.0535, or a place you give it) from the real
+AWS Terrarium terrain tiles: the heights and mesh from zoom 12 (what the tablet stores), compared with the zoom 15
+terrain; and a picture stitched tile by tile with the same tile placement the tablet uses for satellite tiles (the
+USGS imagery cannot be fetched from a build machine, so it stitches the zoom 15 terrain tiles painted by height: the
+street grid shows), with a sample line and dots baked on like the route and breadcrumb. It writes `ground.png`
+(north up, a red box the size of the truck in the middle) and prints the height summary and timings.
+
+    javac -d /tmp/core $(find core/src/main -name '*.java')
+    javac -cp /tmp/core -d /tmp/proof tools/scene/GroundProof.java
+    java -Djava.awt.headless=true -cp /tmp/core:/tmp/proof GroundProof out [lat lon]

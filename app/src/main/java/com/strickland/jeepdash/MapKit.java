@@ -31,6 +31,11 @@ final class MapKit {
 
     private static boolean ready;
 
+    /** A reserved name (RFC 2606 .invalid) for the download styles; requests to it are answered on the tablet, never sent out. */
+    static final String STYLE_HOST = "jeepdash-style.invalid";
+
+    private static String styleAddress(File f) { return "https://" + STYLE_HOST + "/map/" + f.getName(); }
+
     /** Safe to call many times; must run before a MapView is made. */
     static synchronized void init(Context c) {
         if (ready) return;
@@ -43,8 +48,26 @@ final class MapKit {
         d.setMaxRequests(16);
         // the USGS imagery server is a free government service: at most 3 requests at once there
         final java.util.concurrent.Semaphore usgs = new java.util.concurrent.Semaphore(MapLimits.SAT_PARALLEL);
+        final File styles = new File(app.getFilesDir(), "map");
         OkHttpClient client = new OkHttpClient.Builder()
                 .dispatcher(d)
+                // MapLibre's offline downloader fetches everything through the network client, the style too, so a file:// style
+                // never downloads anything. The download styles get an https address on a reserved name that never leaves the tablet,
+                // answered here from the files the app wrote.
+                .addInterceptor(chain -> {
+                    okhttp3.Request req = chain.request();
+                    if (!STYLE_HOST.equals(req.url().host())) return chain.proceed(req);
+                    String name = req.url().pathSegments().isEmpty() ? "" : req.url().pathSegments().get(req.url().pathSegments().size() - 1);
+                    File f = new File(styles, name);
+                    if (!name.startsWith("download-style") || !f.isFile()) {
+                        return new okhttp3.Response.Builder().request(req).protocol(okhttp3.Protocol.HTTP_1_1).code(404).message("no style")
+                                .body(okhttp3.ResponseBody.create(new byte[0], null)).build();
+                    }
+                    byte[] b = java.nio.file.Files.readAllBytes(f.toPath());
+                    return new okhttp3.Response.Builder().request(req).protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("OK")
+                            .header("Content-Type", "application/json")
+                            .body(okhttp3.ResponseBody.create(b, okhttp3.MediaType.parse("application/json"))).build();
+                })
                 .addInterceptor(chain -> {
                     okhttp3.Request req = chain.request().newBuilder().header("User-Agent", ua).build();
                     if (!MapLimits.SAT_HOST.equals(req.url().host())) return chain.proceed(req);
@@ -74,7 +97,7 @@ final class MapKit {
     }
 
     /**
-     * The style the offline downloads use, as a file:// address (a download takes a style address, not JSON text). It has the same
+     * The style the offline downloads use, as an address the app answers itself (a download takes a style address, not JSON text). It has the same
      * sources as every look, so the tiles it fetches are the ones every look shows. Rewritten each time so it follows the app.
      */
     static String downloadStyleUrl(Context c) throws IOException {
@@ -84,13 +107,13 @@ final class MapKit {
         try (FileOutputStream o = new FileOutputStream(f)) {
             o.write(MapStyle.build(MapStyle.Theme.DARK, true).getBytes(StandardCharsets.UTF_8));
         }
-        return "file://" + f.getAbsolutePath();
+        return styleAddress(f);
     }
 
-    /** The map download style without terrain (terrain has its own download), as a file:// address. */
+    /** The map download style without terrain (terrain has its own download), as an address the app answers itself. */
     static String vecDownloadStyleUrl(Context c) throws IOException { return styleFile(c, "download-style-vec.json", MapStyle.buildVectorDownload()); }
 
-    /** The terrain download style (elevation tiles only), as a file:// address. */
+    /** The terrain download style (elevation tiles only), as an address the app answers itself. */
     static String demDownloadStyleUrl(Context c) throws IOException { return styleFile(c, "download-style-dem.json", MapStyle.buildTerrainDownload()); }
 
     private static String styleFile(Context c, String name, String json) throws IOException {
@@ -100,10 +123,10 @@ final class MapKit {
         try (FileOutputStream o = new FileOutputStream(f)) {
             o.write(json.getBytes(StandardCharsets.UTF_8));
         }
-        return "file://" + f.getAbsolutePath();
+        return styleAddress(f);
     }
 
-    /** The satellite download style (imagery only), as a file:// address. */
+    /** The satellite download style (imagery only), as an address the app answers itself. */
     static String satDownloadStyleUrl(Context c) throws IOException {
         File dir = new File(c.getFilesDir(), "map");
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("no folder " + dir);
@@ -111,7 +134,7 @@ final class MapKit {
         try (FileOutputStream o = new FileOutputStream(f)) {
             o.write(MapStyle.buildSatelliteDownload().getBytes(StandardCharsets.UTF_8));
         }
-        return "file://" + f.getAbsolutePath();
+        return styleAddress(f);
     }
 
     /** The folder for what the map keeps on the tablet (spots, public land, search index). */

@@ -55,6 +55,7 @@ public final class TestMain {
             WatchLayoutTest.class,
             DriveSceneTest.class,
             DriveArtTest.class,
+            GroundTest.class,
             LampLogicTest.class,
             KwpTest.class,
             SciCodesTest.class,

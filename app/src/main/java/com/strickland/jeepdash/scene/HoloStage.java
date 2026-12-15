@@ -19,7 +19,8 @@ import java.nio.ByteBuffer;
 /**
  * The Holo face's 3D scene: the truck on its platform under a dark studio light with a cyan rim from behind,
  * moving with the motion model (TruckMotion via MotionFeed). Or the Drive scene: the same truck in a painted garage
- * while parked and in a rolling shot on a painted highway once it moves (Backdrop, DriveScene). Tap: it spins round once and settles. Hold: the hood
+ * while parked and in a rolling shot on a painted highway once it moves (Backdrop, DriveScene), or, with Map ground on,
+ * on the real ground where the Jeep is (MapGround, core GroundPatch). Tap: it spins round once and settles. Hold: the hood
  * (or else the liftgate) opens, and closes on the next hold or once the truck drives off.
  */
 public final class HoloStage implements Stage {
@@ -57,6 +58,16 @@ public final class HoloStage implements Stage {
     private ColorGrading plain;
     private int place;
     private float lastLight = -1;
+    // Map ground (Holo settings): in the Drive scene, the truck on the real ground where the Jeep is, when the GPS
+    // has a fix and the map's imagery for the spot is on the tablet. Otherwise the garage and highway as before.
+    private GroundSource groundSource;
+    private MapGround ground;
+    /** A third place beside DriveArt.GARAGE and HIGHWAY. */
+    private static final int MAP = 4;
+    /** The chase camera: behind the truck, about 11 m back and 3.5 m up through a wider lens, the horizon a quarter of the way down. */
+    static final double MAP_FOV_DEG = 45, MAP_ZOOM = 0.62, MAP_PITCH_DEG = 0;
+    /** After dark (by the clock) the ground and sky are shown this bright and the truck's light is turned down to match. */
+    static final float MAP_NIGHT = 0.3f;
     private android.graphics.Bitmap pendingTv;
     /** The truck's turn in the Drive scene: its front and driver's side toward the camera. The scenery lies along it. */
     static final double DRIVE_YAW_DEG = -45;
@@ -136,6 +147,42 @@ public final class HoloStage implements Stage {
         }
     }
 
+    /**
+     * Map ground on (a source of position and pictures) or off (null). It only shows in the Drive scene, and only
+     * while the source has a GPS fix and stored imagery for the spot.
+     */
+    public void setMapGround(GroundSource source) {
+        if (source == groundSource) return;
+        groundSource = source;
+        if (!attached || !drive) return;
+        if (source == null) dropGround();
+        else makeGround();
+        host.requestFrame();
+    }
+
+    /** True while the truck is standing on the Map ground (not the garage or highway). */
+    public boolean onMapGround() { return drive && place == MAP; }
+
+    private void makeGround() {
+        if (ground != null || groundSource == null || host == null) return;
+        try {
+            ground = new MapGround(context, host.engine, host.scene);
+            final SceneHost h = host;
+            ground.onChange(h::requestFrame);
+        } catch (java.io.IOException | RuntimeException ex) {
+            ground = null;
+            groundSource.note("Map ground: the 3D view could not make it");
+        }
+    }
+
+    private void dropGround() {
+        if (ground == null) return;
+        if (place == MAP) place = 0;            // the next frame puts the garage or highway back
+        ground.destroy();
+        ground = null;
+        lastYaw = Double.NaN;
+    }
+
     private Ibl light(String asset, float lux) {
         try {
             Ibl l = Ibl.load(host.engine, ModelStore.asset(context, asset), lux);
@@ -175,12 +222,14 @@ public final class HoloStage implements Stage {
         if (backdrop != null && pendingTv != null) backdrop.setTv(pendingTv);
         place = 0;
         lastLight = -1;
+        makeGround();
         Trail.step("drive scene: in");
     }
 
     private void leaveDrive() {
         if (host == null) return;
         Engine e = host.engine;
+        dropGround();
         if (backdrop != null) backdrop.destroy();
         backdrop = null;
         host.scene.setIndirectLight(ibl == null ? null : ibl.light);
@@ -206,11 +255,13 @@ public final class HoloStage implements Stage {
         place = 0;
     }
 
-    /** Swaps the scenery and the truck's light to the garage or the highway. */
+    /** Swaps the scenery and the truck's light to the garage, the highway or the Map ground (lit like the highway). */
     private void place(int where) {
         place = where;
-        boolean road = where == com.strickland.jeepdash.core.DriveArt.HIGHWAY;
-        if (backdrop != null) backdrop.show(where);
+        boolean road = where != com.strickland.jeepdash.core.DriveArt.GARAGE;
+        if (backdrop != null) backdrop.show(where == MAP ? 0 : where);
+        if (ground != null) ground.show(where == MAP);
+        lastYaw = Double.NaN;                   // the camera differs between the places
         Ibl l = road ? highwayIbl : garageIbl;
         if (l == null) l = ibl;
         host.scene.setIndirectLight(l == null ? null : l.light);
@@ -233,7 +284,7 @@ public final class HoloStage implements Stage {
 
     /** The truck's light through a dip to black (0..1). */
     private void dim(float light) {
-        boolean road = place == com.strickland.jeepdash.core.DriveArt.HIGHWAY;
+        boolean road = place != com.strickland.jeepdash.core.DriveArt.GARAGE;
         LightManager lm = host.engine.getLightManager();
         int k = lm.getInstance(key);
         if (k != 0) lm.setIntensity(k, (road ? SUN_LUX : GARAGE_KEY_LUX) * light);
@@ -418,36 +469,41 @@ public final class HoloStage implements Stage {
         // the highway demo: the scene, the wheels and the lamps run as if rolling; the gauges keep the real readings
         double speed = com.strickland.jeepdash.core.DriveScene.shown(feed.motion.speedMps(), drive && state.roadDemo);
         if (speed > 1.5 && hood.target() > 0) hood.setTarget(0);      // driving off closes it
-        if (drive) {
-            world.step(dt, speed);
-            int where = world.highway() ? com.strickland.jeepdash.core.DriveArt.HIGHWAY : com.strickland.jeepdash.core.DriveArt.GARAGE;
-            if (where != place) place(where);
-            float light = (float) world.light();
-            if (backdrop != null) backdrop.update(world, light * (float) Math.pow(2, exposureEv));
-            if (light != lastLight) {
-                dim(light);
-                lastLight = light;
-            }
-            state.highway = world.highway();
-            state.sceneLight = light;
-            busy |= world.moving() || state.roadDemo && !world.highway();
-        }
-        // the pull out of the garage and the backing in turn the wheels too (the catch-up on the highway is the road's speed already)
-        double along = drive ? world.offset() : 0;
-        double rolled = drive && !world.highway() ? along - lastAlong : speed * dt;
-        lastAlong = along;
-        wheel = (wheel + rolled / com.strickland.jeepdash.core.TruckMotion.TIRE_RADIUS_M) % (2 * Math.PI);
-        lamps.step(dt, speed);
-        busy |= lamps.changing();
         if (nowMs - nightCheckedMs > 60_000 || nightCheckedMs == 0) {
             nightCheckedMs = nowMs;
             night = com.strickland.jeepdash.core.NightHours.dark(com.strickland.jeepdash.core.NightHours.AUTO,
                     java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));
         }
+        // Map ground: only with a real position and stored imagery for it; the highway demo keeps the painted highway
+        boolean map = drive && ground != null && groundSource != null && !state.roadDemo && ground.frame(nowMs, dt, groundSource);
+        if (drive) {
+            world.step(dt, speed);
+            int where = map ? MAP : world.highway() ? com.strickland.jeepdash.core.DriveArt.HIGHWAY : com.strickland.jeepdash.core.DriveArt.GARAGE;
+            if (where != place) place(where);
+            // no dip to black on the Map ground: the truck is where it is
+            float light = map ? (night ? MAP_NIGHT : 1f) : (float) world.light();
+            if (backdrop != null && !map) backdrop.update(world, light * (float) Math.pow(2, exposureEv));
+            if (light != lastLight) {
+                dim(light);
+                lastLight = light;
+            }
+            state.highway = map || world.highway();
+            state.sceneLight = map ? 1f : light;
+            busy |= world.moving() || state.roadDemo && !world.highway() || map && ground.moving(nowMs);
+        }
+        // the pull out of the garage and the backing in turn the wheels too (the catch-up on the highway is the road's speed already)
+        double along = drive && !map ? world.offset() : 0;
+        double rolled = drive && !map && !world.highway() ? along - lastAlong : speed * dt;
+        lastAlong = along;
+        wheel = (wheel + rolled / com.strickland.jeepdash.core.TruckMotion.TIRE_RADIUS_M) % (2 * Math.PI);
+        lamps.step(dt, speed);
+        busy |= lamps.changing();
 
         // the camera, swung a little by the parallax
-        double py = feed.parallax.yawDeg() + orbit.yawDeg(), pp = orbit.pitchWith(feed.parallax.pitchDeg() + (drive ? DRIVE_PITCH_DEG : 0));
-        double zoom = orbit.zoom() * (drive ? DRIVE_ZOOM : 1);
+        // on the Map ground it sits behind the truck (a chase camera): the world is north up, the camera turns with the bearing
+        double py = feed.parallax.yawDeg() + orbit.yawDeg() - (map ? ground.bearingDeg() : 0);
+        double pp = orbit.pitchWith(feed.parallax.pitchDeg() + (map ? MAP_PITCH_DEG : drive ? DRIVE_PITCH_DEG : 0));
+        double zoom = orbit.zoom() * (map ? MAP_ZOOM : drive ? DRIVE_ZOOM : 1);
         state.parallaxYaw = py;
         state.parallaxPitch = pp;
         state.hudYaw = feed.parallax.yawDeg();
@@ -460,19 +516,24 @@ public final class HoloStage implements Stage {
             lastPitch = pp;
             lastZoom = zoom;
             HoloFraming f = HoloFraming.fit(width / (double) height, TruckModel.LENGTH, state.truckWidth, state.truckHeight, py, pp, zoom,
-                    drive ? DRIVE_FOV_DEG : HoloFraming.FOV_DEG);
+                    map ? MAP_FOV_DEG : drive ? DRIVE_FOV_DEG : HoloFraming.FOV_DEG);
             state.framing = f;
-            host.camera.setProjection(f.fovDeg, f.aspect, f.near, f.far, com.google.android.filament.Camera.Fov.VERTICAL);
+            // the ground runs right under the camera: a near plane close in (the far one only matters for culling, and nothing here is culled)
+            host.camera.setProjection(f.fovDeg, f.aspect, map ? Math.min(f.near, 0.5) : f.near, f.far, com.google.android.filament.Camera.Fov.VERTICAL);
             host.camera.lookAt(f.eye[0], f.eye[1], f.eye[2], f.target[0], f.target[1], f.target[2], 0, 1, 0);
         }
+        // on the Map ground the truck points the way the Jeep is heading and lies on the slope under it
+        double mapYaw = map ? ground.yaw() + Math.toRadians(spin.value()) : 0;
+        double[] onGround = map ? ground.tilt(mapYaw) : null;
+        if (map) ground.place(mapYaw, onGround, lastLight * (float) Math.pow(2, exposureEv));
         if (truck != null) {
-            double yaw = Math.toRadians((drive ? DRIVE_YAW_DEG : BASE_YAW_DEG) + spin.value());
+            double yaw = map ? mapYaw : Math.toRadians((drive ? DRIVE_YAW_DEG : BASE_YAW_DEG) + spin.value());
             double open = Math.toRadians(hood.value());
             boolean hoodPart = truck.rig.hood.length > 0;
             boolean lightsOn = night && speed > 0.5;
             truck.setLamps(com.strickland.jeepdash.core.LampLogic.tail(lamps.brake(), lightsOn), com.strickland.jeepdash.core.LampLogic.head(lightsOn));
             truck.pose(yaw, feed.motion.rollDeg(), feed.motion.pitchDeg(), Math.toRadians(feed.motion.steerDeg()), wheel,
-                    hoodPart ? open : 0, hoodPart ? 0 : open, along * com.strickland.jeepdash.core.DriveScene.UNIT);
+                    hoodPart ? open : 0, hoodPart ? 0 : open, along * com.strickland.jeepdash.core.DriveScene.UNIT, onGround);
         }
         return busy || camMoved || feed.motion.moving() || !spin.settled(0.05, 0.5) || !hood.settled(0.05, 0.5);
     }
