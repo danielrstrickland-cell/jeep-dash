@@ -34,6 +34,8 @@ public final class MapSearch {
         public double distM;
         public final boolean saved;
         public final String spotId;
+        /** Extra line for the result list ("county address point"), or null. */
+        public String detail;
         public Hit(String name, String kind, String cls, double lat, double lon, boolean saved, String spotId) {
             this.name = name; this.kind = kind; this.cls = cls; this.lat = lat; this.lon = lon; this.saved = saved; this.spotId = spotId;
         }

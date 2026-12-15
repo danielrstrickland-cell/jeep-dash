@@ -34,6 +34,7 @@ public class DashApp extends Application {
         keep.start();
         CharmJobs.register();                       // download jobs rebuilt from the saved queue
         MapJob.register();
+        AddressJob.register();                      // the county address packs (Palm Beach, St. Lucie)
         ButlerJob.register();                       // the optional Butler voice model                          // the map areas too (and routing data, the search index)
         DownloadService.init(this);
         HomeNav.install(this);

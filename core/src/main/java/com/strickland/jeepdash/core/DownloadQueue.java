@@ -26,7 +26,7 @@ import java.util.function.Predicate;
  * The older form (v1: kind TAB id TAB wifiOnly TAB title) still reads.
  */
 public final class DownloadQueue {
-    public static final String LANE_MANUAL = "manual", LANE_MAPS = "maps", LANE_ROUTING = "routing", LANE_VOICE = "voice", LANE_OTHER = "other";
+    public static final String LANE_MANUAL = "manual", LANE_MAPS = "maps", LANE_ROUTING = "routing", LANE_VOICE = "voice", LANE_ADDRESS = "address", LANE_OTHER = "other";
     /** Jobs at least this big (bytes) ask "Cancel this download?" before they go. */
     public static final long BIG_JOB_BYTES = 50L * 1024 * 1024;
     private static final int RECENT_MAX = 12;
@@ -37,6 +37,7 @@ public final class DownloadQueue {
         switch (kind) {
             case "charm": return LANE_MANUAL;
             case "butler": return LANE_VOICE;
+            case "addr": return LANE_ADDRESS;
             case "map": return "map:routing".equals(id) ? LANE_ROUTING : LANE_MAPS;
             default: return LANE_OTHER;
         }
@@ -49,6 +50,7 @@ public final class DownloadQueue {
             case LANE_MAPS: return "Maps";
             case LANE_ROUTING: return "Routing data";
             case LANE_VOICE: return "Butler voice";
+            case LANE_ADDRESS: return "Address data";
             default: return "Other";
         }
     }

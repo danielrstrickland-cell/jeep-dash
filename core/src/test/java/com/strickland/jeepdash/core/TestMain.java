@@ -119,6 +119,7 @@ public final class TestMain {
             MapR2Test.class,
             NavTest.class,
             MapDlTest.class,
+            AddressTest.class,
             MapExtrasTest.class,
             ButlerTest.class,
             SettingsTest.class,

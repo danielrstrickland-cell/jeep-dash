@@ -223,6 +223,30 @@ public class DownloadsActivity extends Activity {
             t.setPadding(px(8), px(14), px(8), px(8));
             list.addView(t);
         }
+        list.addView(mono("ADDRESS PACKS (street address search, offline)", 12, HEAD, true), pad(px(6), px(14), px(6), px(2)));
+        for (final com.strickland.jeepdash.core.AddressSources.County cty : com.strickland.jeepdash.core.AddressSources.COUNTIES) {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setBackgroundColor(PANEL);
+            box.setPadding(px(10), px(8), px(10), px(8));
+            String have = AddressPack.summary(this, cty);
+            boolean queued = DownloadService.isQueued(cty.id);
+            box.addView(mono(cty.name, 14, TEXT, true));
+            box.addView(mono(queued ? "In the list above." : have.isEmpty() ? "Not downloaded. About " + Math.round(cty.estPointsMb + cty.estRangesMb) + " MB on Wi-Fi."
+                    : "Done: " + have, 12, have.isEmpty() ? DIM : GOOD, false));
+            box.addView(mono("Source: " + cty.license, 11, DIM, false));
+            if (!queued) {
+                TextView b = button(have.isEmpty() ? "Download" : "Download again");
+                b.setOnClickListener(v -> {
+                    if (!have.isEmpty()) AddressPack.reset(this, cty);
+                    AddressJob.enqueue(this, cty, true);
+                    shownSig = "";
+                    render();
+                });
+                box.addView(b, pad(0, px(6), 0, 0));
+            }
+            list.addView(box, pad(0, px(3), 0, px(3)));
+        }
         list.addView(mono("The manual and the maps download side by side, each in its own lane with its own speed limits (charm.li 2 at a time, "
                 + "2 requests a second). A job waiting for Wi-Fi or a busy server does not hold up the other lanes. Move to top puts a job "
                 + "ahead of the other jobs of its own lane. Pause keeps what is already downloaded; Cancel takes the job out of the list "
