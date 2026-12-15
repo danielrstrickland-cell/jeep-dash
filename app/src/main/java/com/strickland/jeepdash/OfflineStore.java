@@ -3,6 +3,7 @@ package com.strickland.jeepdash;
 import android.content.Context;
 
 import com.strickland.jeepdash.core.CharmCrawl;
+import com.strickland.jeepdash.core.CharmTopics;
 import com.strickland.jeepdash.core.ManualSearch;
 
 import java.io.BufferedReader;
@@ -30,7 +31,7 @@ import java.util.Set;
  */
 final class OfflineStore {
     private static OfflineStore inst;
-    private final File root, pages, imgs, log, planFile, doneFile;
+    private final File root, pages, imgs, log, planFile, doneFile, foundFile, scannedFile;
 
     // search index, loaded lazily (lower-case text, one entry per page)
     private boolean loaded;
@@ -46,6 +47,8 @@ final class OfflineStore {
         log = new File(root, "text.log");
         planFile = new File(root, "plan.txt");
         doneFile = new File(root, "done.txt");
+        foundFile = new File(root, "found.txt");
+        scannedFile = new File(root, "scanned.txt");
     }
 
     static synchronized OfflineStore get(Context c) {
@@ -108,6 +111,41 @@ final class OfflineStore {
     synchronized Set<String> done() { return new HashSet<>(lines(doneFile)); }
 
     synchronized void markDone(String url) throws IOException { append(doneFile, url); }
+
+    // ---------------- sub-pages found inside downloaded pages ----------------
+
+    private Set<String> foundSet;
+
+    /** Sub-pages the download discovered (address, title), kept so the queue survives a restart and Contents can show them. */
+    synchronized List<CharmTopics.Topic> found() {
+        List<CharmTopics.Topic> out = new ArrayList<>();
+        for (String l : lines(foundFile)) {
+            String[] f = l.split("\t", -1);
+            if (f.length == 2) out.add(CharmTopics.Topic.of(unesc(f[1]), unesc(f[0])));
+        }
+        return out;
+    }
+
+    /** Appends the topics not kept yet; returns the ones that were new. */
+    synchronized List<CharmTopics.Topic> addFound(List<CharmTopics.Topic> ts) throws IOException {
+        if (foundSet == null) { foundSet = new HashSet<>(); for (CharmTopics.Topic t : found()) foundSet.add(t.url); }
+        List<CharmTopics.Topic> fresh = new ArrayList<>();
+        for (CharmTopics.Topic t : ts) if (foundSet.add(t.url)) { fresh.add(t); append(foundFile, esc(t.url) + "\t" + esc(t.title)); }
+        return fresh;
+    }
+
+    synchronized int foundCount() { return found().size(); }
+
+    /** Pages whose links were already looked at. */
+    synchronized Set<String> scanned() { return new HashSet<>(lines(scannedFile)); }
+
+    synchronized void markScanned(String url) throws IOException { append(scannedFile, url); }
+
+    /** The saved local HTML of a page (links already absolute), or null. */
+    String savedHtml(String url) {
+        try { return new String(Files.readAllBytes(pageFile(url).toPath()), StandardCharsets.UTF_8); }
+        catch (IOException | RuntimeException e) { return null; }
+    }
 
     // ---------------- pages ----------------
 
@@ -177,6 +215,9 @@ final class OfflineStore {
         log.delete();
         planFile.delete();
         doneFile.delete();
+        foundFile.delete();
+        scannedFile.delete();
+        foundSet = null;
         urls.clear();
         titles.clear();
         lows.clear();

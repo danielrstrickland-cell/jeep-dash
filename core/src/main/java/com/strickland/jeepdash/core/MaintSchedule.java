@@ -70,24 +70,38 @@ public final class MaintSchedule {
 
     static String link(String bucket) { return CHARM + bucket.replace(" ", "%20") + "/"; }
 
+    static final String R_D = "https://charm.li/Jeep/1997/Grand%20Cherokee%204WD%20V8-5.2L%20VIN%20Y/Repair%20and%20Diagnosis/";
+
+    /** The factory procedure page for a service item (the job itself, not the schedule page). */
+    static String howTo(String path) { return R_D + path.replace(" ", "%20") + "/"; }
+
     static List<Item> defaults() {
-        String m3 = link("3000 MI or 4800 KM"), m6 = link("6000 MI or 9600 KM"), m12 = link("12000 MI or 19200 KM"),
-                m15 = link("15000 MI or 24000 KM"), m30 = link("30000 MI or 48000 KM"), m60 = link("60000 MI or 96000 KM");
         List<Item> d = new ArrayList<>();
-        d.add(new Item(OIL, "Oil and filter", 3000, 3, "", m3));
-        d.add(new Item("steering", "Steering linkage and ball joints", 3000, 0, "grease", m3));
-        d.add(new Item("hoses", "Exhaust and coolant hoses", 6000, 0, "inspect", m6));
-        d.add(new Item("tires", "Rotate tires", 6000, 0, "", m6));
-        d.add(new Item("trans", "46RE fluid, filter, bands", 12000, 0, "", m12));
-        d.add(new Item("axles", "Front and rear axle fluid", 12000, 0, "", m12));
-        d.add(new Item("brakes", "Brake linings", 12000, 0, "inspect", m12));
-        d.add(new Item("airfilter", "Air filter", 15000, 0, "inspect at 15,000, replace at 30,000", m15));
-        d.add(new Item("plugs", "Spark plugs, PCV, belt check", 30000, 0, "", m30));
+        d.add(new Item(OIL, "Oil and filter", 3000, 3, "", howTo("Maintenance/Fluids/Engine Oil/Service and Repair")));
+        d.add(new Item("steering", "Steering linkage and ball joints", 3000, 0, "grease",
+                howTo("Steering and Suspension/Suspension/Ball Joint")));
+        d.add(new Item("hoses", "Exhaust and coolant hoses", 6000, 0, "inspect", howTo("Maintenance/Hoses/Radiator Hose")));
+        d.add(new Item("tires", "Rotate tires", 6000, 0, "", howTo("Maintenance/Wheels and Tires/Tires/Service and Repair/Rotation")));
+        d.add(new Item("trans", "46RE fluid, filter, bands", 12000, 0, "",
+                howTo("Transmission and Drivetrain/Automatic Transmission/Transaxle/Fluid - A/T")));
+        d.add(new Item("axles", "Front and rear axle fluid", 12000, 0, "",
+                howTo("Transmission and Drivetrain/Differential Assembly/Service and Repair/Rear Differential/Fluid Change")));
+        d.add(new Item("brakes", "Brake linings", 12000, 0, "inspect", howTo("Brakes and Traction Control/Disc Brake System/Brake Pad")));
+        d.add(new Item("airfilter", "Air filter", 15000, 0, "inspect at 15,000, replace at 30,000",
+                howTo("Maintenance/Filters/Air Cleaner Housing/Service and Repair")));
+        d.add(new Item("plugs", "Spark plugs, PCV, belt check", 30000, 0, "",
+                howTo("Maintenance/Tune-up and Engine Performance Checks/Spark Plug/Service and Repair/Procedures")));
         d.add(new Item("tcase", "Transfer case fluid", 30000, 0,
-                "NV249: 2.5 pt (1.2 L), fill to the bottom of the fill hole; factory info lists ATF+ type 9602", TCASE_FLUID));
-        d.add(new Item("coolant", "Coolant flush", 30000, 24, "", m30));
-        d.add(new Item("wires", "Plug wires", 60000, 0, "", m60));
+                "NV249: 2.5 pt (1.2 L), fill to the bottom of the fill hole; factory info lists ATF+ type 9602",
+                howTo("Transmission and Drivetrain/Transfer Case/Fluid - Transfer Case")));
+        d.add(new Item("coolant", "Coolant flush", 30000, 24, "", howTo("Maintenance/Fluids/Coolant/Service and Repair")));
+        d.add(new Item("wires", "Plug wires", 60000, 0, "", howTo("Maintenance/Tune-up and Engine Performance Checks/Ignition Cable")));
         return d;
+    }
+
+    /** Schedule pages (or empty) that older builds stored as an item's how-to: they now point at the job itself. */
+    static boolean oldHowTo(String url) {
+        return url == null || url.isEmpty() || url.contains("Service%20Intervals/Severe%20Service") || url.contains("Capacity%20Specifications");
     }
 
     // ---------------- odometer ----------------
@@ -337,6 +351,8 @@ public final class MaintSchedule {
                         if (it == null) { it = new Item(id, "", 0, 0, "", ""); m.items.add(it); }
                         it.name = unesc(f[2]); it.miles = Integer.parseInt(f[3]); it.months = Integer.parseInt(f[4]);
                         it.hidden = "1".equals(f[5]); it.note = unesc(f[6]); it.howTo = unesc(f[7]);
+                        if (!"1".equals(f[10]) && oldHowTo(it.howTo))
+                            for (Item def : defaults()) if (def.id.equals(id)) it.howTo = def.howTo;
                         it.snoozeTo = Double.parseDouble(f[8]); it.alerted = "1".equals(f[9]); it.custom = "1".equals(f[10]);
                         break;
                     }

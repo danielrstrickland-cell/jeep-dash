@@ -71,9 +71,16 @@ public class MaintenanceActivity extends Activity {
         root.addView(Ui.divider(this));
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
+        Ui.fitSystemBars(root);
         setContentView(root);
         tab = Math.max(0, Math.min(TABS.length - 1, getIntent().getIntExtra("tab", 0)));     // the Jeep Center opens the Manual tab this way
         render();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (tab == 3 && manual != null && manual.onBack()) return;
+        super.onBackPressed();
     }
 
     @Override
@@ -99,7 +106,8 @@ public class MaintenanceActivity extends Activity {
         if (chipsRight == null) return;
         chipsRight.removeAllViews();
         if (tab == 3) {
-            chipsRight.addView(Ui.chip(this, manual.summary(), false, Ui.BTN, Ui.T2, null));
+            if (!manual.contentsShown()) chipsRight.addView(Ui.chip(this, manual.summary(), false, Ui.BTN, Ui.T2, null), Ui.lp(-2, -2, 0, 0, 8, 0, this));
+            chipsRight.addView(manual.modeSwitch());
             return;
         }
         Double left = m.oilMilesLeft(LocalDate.now());

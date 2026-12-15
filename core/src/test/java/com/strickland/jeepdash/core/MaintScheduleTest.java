@@ -24,7 +24,7 @@ public final class MaintScheduleTest {
         T.eq(24, m.item("coolant").months, "coolant 24 months");
         T.eq(60000, m.item("wires").miles, "wires 60,000");
         T.ok(m.item("tcase").note.contains("NV249"), "transfer case note");
-        T.ok(m.item("oil").howTo.contains("3000%20MI%20or%204800%20KM"), "oil how-to");
+        T.ok(m.item("oil").howTo.contains("Engine%20Oil/Service%20and%20Repair"), "oil how-to");
         T.eq("Every 3,000 mi or 3 months", MaintSchedule.every(m.item("oil")), "every");
     }
 
@@ -205,6 +205,17 @@ public final class MaintScheduleTest {
         T.eq(0, CharmTopics.search("zebra", t, 10).size(), "no match");
         T.ok(CharmTopics.isCharm("https://charm.li/x") && !CharmTopics.isCharm("https://example.com/"), "host");
         savedPages();
+        howToLinks();
+    }
+
+    /** Service items open the job's procedure page; a schedule page saved by an older build is replaced. */
+    static void howToLinks() {
+        MaintSchedule m = new MaintSchedule();
+        T.ok(m.item(MaintSchedule.OIL).howTo.endsWith("Maintenance/Fluids/Engine%20Oil/Service%20and%20Repair/"), "oil how-to is the oil change");
+        String old = m.format().replace("Maintenance/Fluids/Engine%20Oil/Service%20and%20Repair/",
+                "Maintenance/Service%20Intervals/Severe%20Service/3000%20MI%20or%204800%20KM/");
+        T.ok(old.contains("Severe%20Service"), "old link in stored form");
+        T.ok(MaintSchedule.parse(old).item(MaintSchedule.OIL).howTo.contains("Engine%20Oil/Service"), "old schedule link replaced");
     }
 
     /** A page saved by Chrome as .mhtml (made-up, same shape as a real save), quoted-printable and binary. */

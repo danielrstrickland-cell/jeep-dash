@@ -6,11 +6,15 @@ import android.net.Uri;
 import android.provider.OpenableColumns;
 
 import com.strickland.jeepdash.core.CharmTopics;
+import com.strickland.jeepdash.core.ManualContents;
 import com.strickland.jeepdash.core.ManualSearch;
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
 import com.tom_roush.pdfbox.io.MemoryUsageSetting;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.pdmodel.PDPage;
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline;
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem;
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineNode;
 import com.tom_roush.pdfbox.text.PDFTextStripper;
 import com.tom_roush.pdfbox.text.TextPosition;
 
@@ -216,6 +220,9 @@ final class ManualStore {
         saveList(ms);
         pdfFile(id).delete();
         new File(dir, id + ".txt").delete();
+        new File(dir, id + ".outline").delete();
+        File[] th = thumbDir().listFiles((d, n) -> n.startsWith(id + "_"));
+        if (th != null) for (File t : th) t.delete();
         textCache.remove(id);
         if (id.equals(openDocId)) closeDoc();
         List<Bookmark> bs = bookmarks();
@@ -271,6 +278,106 @@ final class ManualStore {
         List<Bookmark> bs = bookmarks();
         bs.removeIf(b -> b.manualId.equals(k.manualId) && b.page == k.page && b.label.equals(k.label));
         saveBookmarks(bs);
+    }
+
+    // ---------------- outline (bookmarks) and page thumbnails, cached in app storage ----------------
+
+    File thumbDir() {
+        File d = new File(dir, "thumbs");
+        d.mkdirs();
+        return d;
+    }
+
+    File thumbFile(String id, int page) { return new File(thumbDir(), id + "_" + page + ".jpg"); }
+
+    /**
+     * The PDF's bookmarks as a tree (page numbers are 1-based), read once with PDFBox and then kept in
+     * manuals/ID.outline. Empty when the PDF has none. Blocking: call from a background thread.
+     */
+    synchronized List<ManualContents.Node> outline(String id) {
+        File f = new File(dir, id + ".outline");
+        if (f.exists()) return decodeOutline(read(f));
+        List<ManualContents.Node> out = new ArrayList<>();
+        try {
+            PDDocument d = doc(id);
+            PDDocumentOutline o = d.getDocumentCatalog().getDocumentOutline();
+            if (o != null) readOutline(d, o, out, 0, new int[1]);
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            return new ArrayList<>();                        // not cached: try again next time
+        }
+        write(f, encodeOutline(out));
+        return out;
+    }
+
+    private static void readOutline(PDDocument d, PDOutlineNode parent, List<ManualContents.Node> out, int depth, int[] count) {
+        if (depth > 24) return;
+        for (PDOutlineItem it : parent.children()) {
+            if (++count[0] > 30000) return;
+            int page = 0;
+            try {
+                PDPage pg = it.findDestinationPage(d);
+                if (pg != null) page = d.getPages().indexOf(pg) + 1;
+            } catch (IOException | RuntimeException e) { /* no page */ }
+            String t = it.getTitle() == null ? "" : it.getTitle().replaceAll("\\s+", " ").trim();
+            ManualContents.Node n = new ManualContents.Node(t.isEmpty() ? "Untitled" : t, Math.max(page, 0));
+            readOutline(d, it, n.children, depth + 1, count);
+            out.add(n);
+        }
+    }
+
+    private static String encodeOutline(List<ManualContents.Node> nodes) {
+        StringBuilder b = new StringBuilder("v1\n");
+        encodeNodes(nodes, 0, b);
+        return b.toString();
+    }
+
+    private static void encodeNodes(List<ManualContents.Node> nodes, int depth, StringBuilder b) {
+        for (ManualContents.Node n : nodes) {
+            b.append(depth).append('\t').append(n.page).append('\t').append(n.title.replace('\t', ' ').replace('\n', ' ')).append('\n');
+            encodeNodes(n.children, depth + 1, b);
+        }
+    }
+
+    private static List<ManualContents.Node> decodeOutline(String s) {
+        List<ManualContents.Node> roots = new ArrayList<>();
+        List<ManualContents.Node> stack = new ArrayList<>();
+        for (String line : s.split("\n")) {
+            String[] f = line.split("\t", 3);
+            if (f.length < 3) continue;
+            try {
+                int depth = Integer.parseInt(f[0]);
+                ManualContents.Node n = new ManualContents.Node(f[2], Integer.parseInt(f[1]));
+                while (stack.size() > depth) stack.remove(stack.size() - 1);
+                if (depth == 0 || stack.isEmpty()) { roots.add(n); stack.clear(); }
+                else stack.get(stack.size() - 1).children.add(n);
+                stack.add(n);
+            } catch (NumberFormatException e) { /* skip */ }
+        }
+        return roots;
+    }
+
+    private List<ManualContents.Source> contentsCache;
+    private String contentsKey = "";
+
+    /**
+     * What Contents shows: one source per charm.li vehicle (topic list plus the sub-pages the download found), then one
+     * per PDF (outline, else runs of 25 pages). Built once and kept until the topics, the found pages or the PDFs change.
+     */
+    synchronized List<ManualContents.Source> contents(List<CharmTopics.Topic> extra) {
+        File tf = new File(charmDir, "topics.txt");
+        StringBuilder k = new StringBuilder().append(tf.lastModified()).append(':').append(tf.length()).append(':').append(extra.size());
+        List<Manual> ms = list();
+        for (Manual m : ms) k.append(':').append(m.id);
+        if (contentsCache != null && k.toString().equals(contentsKey)) return contentsCache;
+        List<CharmTopics.Topic> all = CharmTopics.merge(topics(), extra);
+        List<ManualContents.Source> out = new ArrayList<>(ManualContents.charm(all));
+        for (Manual m : ms) {
+            List<ManualContents.Node> o = outline(m.id);
+            out.add(o.isEmpty() ? ManualContents.pdfPages(m.id, m.name, pages(m.id)) : ManualContents.pdfOutline(m.id, m.name, o));
+        }
+        contentsCache = out;
+        contentsKey = k.toString();
+        return out;
     }
 
     // ---------------- highlights (text positions from the PDF) ----------------

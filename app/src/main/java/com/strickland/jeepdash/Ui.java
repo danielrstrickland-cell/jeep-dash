@@ -4,11 +4,13 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.graphics.Color;
+import android.os.Build;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -24,6 +26,28 @@ final class Ui {
             ACCENT = Color.rgb(47, 111, 224), GREEN = Color.rgb(61, 201, 119), YELLOW = Color.rgb(240, 180, 41),
             RED = Color.rgb(239, 90, 80), MUTED_DOT = Color.rgb(70, 82, 98);
     static final int ROW_DP = 56, CONTROL_DP = 40;
+
+    /**
+     * Keeps a full-screen screen's content out from under the system bars (targetSdk 35 draws edge to edge): pads the
+     * root by the status bar, navigation bar, cutout and keyboard insets. The bars stay visible.
+     */
+    static void fitSystemBars(View root) {
+        final int l = root.getPaddingLeft(), t = root.getPaddingTop(), r = root.getPaddingRight(), b = root.getPaddingBottom();
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            int il, it, ir, ib;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                android.graphics.Insets ime = in.getInsets(WindowInsets.Type.ime());
+                il = bars.left; it = bars.top; ir = bars.right; ib = Math.max(bars.bottom, ime.bottom);
+            } else {
+                il = in.getSystemWindowInsetLeft(); it = in.getSystemWindowInsetTop();
+                ir = in.getSystemWindowInsetRight(); ib = in.getSystemWindowInsetBottom();
+            }
+            v.setPadding(l + il, t + it, r + ir, b + ib);
+            return in;
+        });
+        root.requestApplyInsets();
+    }
 
     static int dp(Context c, int v) { return Math.round(v * c.getResources().getDisplayMetrics().density); }
 

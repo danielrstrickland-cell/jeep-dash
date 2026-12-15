@@ -60,7 +60,11 @@ final class ManualPane {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService render = Executors.newSingleThreadExecutor(), work = Executors.newSingleThreadExecutor();
 
-    private LinearLayout root, results, chips, charmBox, bookmarkBox;
+    private FrameLayout root;
+    private LinearLayout searchRoot, results, chips, charmBox, bookmarkBox;
+    private ManualContentsView contents;
+    private boolean contentsOn, fromContents;
+    private TextView backBtn;
     private EditText query;
     private TextView status;
     private FrameLayout body;
@@ -98,6 +102,7 @@ final class ManualPane {
         main.removeCallbacks(tick);
         ticking = false;
         closeRenderer();
+        if (contents != null) contents.close();
         store.closeDoc();
         if (web != null) { web.destroy(); web = null; }
     }
@@ -106,8 +111,8 @@ final class ManualPane {
 
     View view() {
         if (root != null) return root;
-        root = new LinearLayout(act);
-        root.setOrientation(LinearLayout.HORIZONTAL);
+        searchRoot = new LinearLayout(act);
+        searchRoot.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout left = new LinearLayout(act);
         left.setOrientation(LinearLayout.VERTICAL);
         left.setPadding(Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16));
@@ -143,11 +148,11 @@ final class ManualPane {
         col.addView(results, new LinearLayout.LayoutParams(-1, -2));
         col.addView(bookmarkBox, Ui.lp(-1, -2, 0, 16, 0, 0, act));
         left.addView(Ui.scroll(act, col), new LinearLayout.LayoutParams(-1, 0, 1));
-        root.addView(left, new LinearLayout.LayoutParams(0, -1, 4f));
+        searchRoot.addView(left, new LinearLayout.LayoutParams(0, -1, 4f));
 
         View edge = new View(act);
         edge.setBackgroundColor(Ui.EDGE);
-        root.addView(edge, new LinearLayout.LayoutParams(1, -1));
+        searchRoot.addView(edge, new LinearLayout.LayoutParams(1, -1));
 
         LinearLayout right = new LinearLayout(act);
         right.setOrientation(LinearLayout.VERTICAL);
@@ -155,7 +160,8 @@ final class ManualPane {
         LinearLayout bar = new LinearLayout(act);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(Ui.button(act, "Back to results", false, v -> backToResults()));
+        backBtn = Ui.button(act, "Back to results", false, v -> backToResults());
+        bar.addView(backBtn);
         title = Ui.text(act, "", 14, Ui.T2);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -177,14 +183,32 @@ final class ManualPane {
         body.addView(placeholder, new FrameLayout.LayoutParams(-1, -1));
         right.addView(body, Ui.lp(-1, 0, 0, 12, 0, 0, act));
         ((LinearLayout.LayoutParams) body.getLayoutParams()).weight = 1;
-        root.addView(right, new LinearLayout.LayoutParams(0, -1, 6f));
+        searchRoot.addView(right, new LinearLayout.LayoutParams(0, -1, 6f));
         showViewer(false);
         rebuildChips();
         rebuildBookmarks();
+        contents = new ManualContentsView(act, store, offline, new ManualContentsView.Opener() {
+            @Override public void charm(String url) { fromContents = true; setContents(false); openCharm(url); }
+            @Override public void pdf(String id, int page) { fromContents = true; setContents(false); openPdf(id, page, new ArrayList<>()); }
+        });
+        root = new FrameLayout(act);
+        root.addView(searchRoot, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(contents.view(), new FrameLayout.LayoutParams(-1, -1));
+        applyMode();
         return root;
     }
 
+    private boolean viewerOn;
+
+    /** Android Back: closes the open page, else goes up a folder in Contents. False when there is nothing to undo. */
+    boolean onBack() {
+        if (root == null) return false;
+        if (viewerOn) { backToResults(); return true; }
+        return contentsOn && contents != null && contents.up();
+    }
+
     private void showViewer(boolean on) {
+        viewerOn = on;
         pageView.setVisibility(on && !webMode ? View.VISIBLE : View.GONE);
         if (webWrap != null) webWrap.setVisibility(on && webMode ? View.VISIBLE : View.GONE);
         placeholder.setVisibility(on ? View.GONE : View.VISIBLE);
@@ -195,7 +219,49 @@ final class ManualPane {
         if (!on) title.setText("");
     }
 
+    // ---------------- Search / Contents switch ----------------
+
+    /** The pill at the top right: Search (today's view) and Contents (chapters and topics). */
+    View modeSwitch() {
+        LinearLayout pill = new LinearLayout(act);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setBackground(Ui.shape(act, Ui.BTN, 18, Ui.EDGE));
+        pill.setPadding(Ui.dp(act, 4), 0, Ui.dp(act, 4), 0);
+        pill.addView(modeLabel("Search", !contentsOn));
+        pill.addView(Ui.text(act, "\u00b7", 14, Ui.T3));
+        pill.addView(modeLabel("Contents", contentsOn));
+        return pill;
+    }
+
+    private TextView modeLabel(String label, boolean on) {
+        TextView t = Ui.text(act, label, 14, on ? Ui.T1 : Ui.T2);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(Ui.dp(act, 36));
+        t.setPadding(Ui.dp(act, 12), 0, Ui.dp(act, 12), 0);
+        if (on) t.setTypeface(Ui.bold());
+        t.setOnClickListener(v -> { fromContents = false; setContents(label.equals("Contents")); });
+        return t;
+    }
+
+    boolean contentsShown() { return contentsOn; }
+
+    private void setContents(boolean on) {
+        boolean flip = contentsOn != on;
+        contentsOn = on;
+        applyMode();
+        if (flip) changed.run();
+    }
+
+    private void applyMode() {
+        if (root == null) return;
+        searchRoot.setVisibility(contentsOn ? View.GONE : View.VISIBLE);
+        contents.view().setVisibility(contentsOn ? View.VISIBLE : View.GONE);
+        if (contentsOn) contents.refresh();
+        if (backBtn != null) backBtn.setText(fromContents ? "Back to contents" : "Back to results");
+    }
+
     private void backToResults() {
+        if (fromContents) { fromContents = false; shownId = null; webMode = false; closeRenderer(); showViewer(false); setContents(true); return; }
         shownId = null;
         webMode = false;
         closeRenderer();
@@ -221,6 +287,7 @@ final class ManualPane {
         chips.addView(ch, Ui.lp(-2, -2, 0, 0, 8, 0, act));
         chips.addView(Ui.chip(act, "+ Import PDF or saved page", false, Ui.BTN, Ui.T1, v -> importPdf()));
         rebuildCharmBox();
+        if (contentsOn && contents != null) contents.refresh();
         changed.run();
     }
 
@@ -346,7 +413,7 @@ final class ManualPane {
         if (st == CharmDownloadService.State.IDLE) {
             int done = offline.done().size(), total = offline.plan().size();
             if (total == 0) return "";
-            return String.format(Locale.US, "Paused: %,d of %,d pages \u00b7 %s", done, total, CharmDownloadService.size(offline.bytes()));
+            return String.format(Locale.US, "Paused: %,d of %,d found so far \u00b7 %s", done, total, CharmDownloadService.size(offline.bytes()));
         }
         return CharmDownloadService.statusLine();
     }
@@ -382,7 +449,7 @@ final class ManualPane {
         } else if (partial) {
             row2.addView(Ui.button(act, "Resume", true, v -> startDownload()));
         } else if (CharmDownloadService.state != CharmDownloadService.State.DONE) {
-            TextView b = Ui.button(act, "Download full manual (about 6,200 pages, 0.5 to 1 GB, about 3 hours on Wi-Fi)", true, v -> startDownload());
+            TextView b = Ui.button(act, "Download full manual (many thousands of pages, about 1 to 2 GB, several hours over one or two nights on Wi-Fi)", true, v -> startDownload());
             b.setSingleLine(false);
             row2.addView(b, new LinearLayout.LayoutParams(-2, -2));
         }
