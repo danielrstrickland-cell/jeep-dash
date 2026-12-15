@@ -36,10 +36,19 @@ public class DashApp extends Application {
         MapJob.register();
         AddressJob.register();                      // the county address packs (Palm Beach, St. Lucie)
         ButlerJob.register();                       // the optional Butler voice model                          // the map areas too (and routing data, the search index)
-        DownloadService.init(this);
         HomeNav.install(this);
-        DriveShare.watchNetwork(this);
-        KindleServer.get(this).startIfWanted();
+        // queue file read, network watcher and the Kindle socket are not needed for the first frame: off the main thread
+        Thread late = new Thread(() -> {
+            try {
+                DownloadService.init(this);
+                DriveShare.watchNetwork(this);
+                KindleServer.get(this).startIfWanted();
+            } catch (RuntimeException e) {
+                Diag.info("DashApp", "late start-up: " + e);
+            }
+        }, "late-init");
+        late.setDaemon(true);
+        late.start();
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override public void onActivityStarted(Activity a) { visible++; }
             @Override public void onActivityStopped(Activity a) { visible = Math.max(0, visible - 1); }

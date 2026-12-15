@@ -1052,7 +1052,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
 
     private final Runnable colorLoop = new Runnable() {
         @Override public void run() {
-            colorTick();
+            if (tickCount % 3 == 0) colorTick();       // the drifting glass colours change slowly: 1.5 s is plenty and rebuilds fewer shaders
             if (++tickCount % 2 == 0) refresh();
             main.postDelayed(this, COLOR_MS);
         }
