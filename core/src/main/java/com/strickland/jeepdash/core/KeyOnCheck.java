@@ -48,6 +48,7 @@ public final class KeyOnCheck {
             out.add("coolant");
             out.add("iat");
             out.add("batt_v");
+            out.add(SensorVolts.TPS);
         }
         return out;
     }
@@ -105,6 +106,13 @@ public final class KeyOnCheck {
             items.add(new Item("Coolant", ok
                     ? String.format(Locale.US, "coolant %.0fF matches intake air %.0fF", coolant, iat)
                     : String.format(Locale.US, "coolant %.0fF vs intake air %.0fF on a cold engine (%.0fF apart, more than %.0f)", coolant, iat, Math.abs(coolant - iat), COOLANT_AIR_F), ok));
+        }
+        Double tps = v.get(SensorVolts.TPS, now);
+        if (tps != null) {                        // the throttle is closed with the engine off and a foot off the pedal: spec 0.35 to 1.0 V
+            boolean ok = Specs.OK.equals(Specs.throttleAtRest(tps));
+            items.add(new Item("Throttle", String.format(Locale.US, ok ? "throttle sensor %.2f V, closed-throttle spec %.2f to %.1f V %s"
+                    : "throttle sensor %.2f V is outside the closed-throttle spec %.2f to %.1f V (foot off the pedal?) %s", tps,
+                    Specs.TPS_CLOSED_LO, Specs.TPS_CLOSED_HI, ok ? Specs.OK : Specs.CHECK), ok));
         }
         boolean battOk = batt >= BATT_V;
         items.add(new Item("Battery", String.format(Locale.US, battOk ? "battery %.1f V" : "battery %.1f V is under %.1f", batt, BATT_V), battOk));

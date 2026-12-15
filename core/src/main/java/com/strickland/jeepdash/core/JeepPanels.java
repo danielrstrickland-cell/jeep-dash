@@ -17,7 +17,8 @@ public final class JeepPanels {
     /** The worked-out values the link service has to feed for these gauges. */
     public static boolean owns(String id) {
         return Panels.isPanel(id) || id.equals(CODE_COUNT) || id.equals(Switches.RAW) || Misfire.owns(id)
-                || id.equals(InjectorFlow.DUTY) || id.equals(InjectorFlow.GPH);
+                || id.equals(InjectorFlow.DUTY) || id.equals(InjectorFlow.GPH) || GovPressure.owns(id)
+                || id.equals(TrailLog.GRADE) || id.equals(TrailLog.ALTITUDE);
     }
 
     /** What each panel and value reads from the car, so it is read while the gauge is on screen. */
@@ -30,6 +31,7 @@ public final class JeepPanels {
             else if (id.equals(IdleHealth.TARGET_VS)) { out.add("rpm"); out.add("target_idle"); out.add("speed"); out.add("coolant"); }
             else if (id.equals(IdleHealth.IAC_VS)) { out.add("iac"); out.add("iac_cmd"); out.add("rpm"); out.add("speed"); out.add("coolant"); }
             else if (id.equals(InjectorFlow.DUTY) || id.equals(InjectorFlow.GPH)) { out.add("inj_ms"); out.add("rpm"); }
+            else if (id.equals(SensorVolts.PANEL)) out.addAll(SensorVolts.inputs(java.util.Collections.singleton(SensorVolts.PANEL)));
             else if (id.equals(ParkedDrain.PANEL)) out.add(Catalog.SOCKET_V);
             else if (id.equals(CrankTest.PANEL)) { out.add("rpm"); out.add(Catalog.SOCKET_V); out.add("batt_v"); }
         }
@@ -58,6 +60,8 @@ public final class JeepPanels {
         put(v, IdleHealth.IAC_VS, IdleHealth.iacPanel(v, now), now);
         put(v, ParkedDrain.PANEL, parked == null ? null : parked.panel(), now);
         put(v, CrankTest.PANEL, crank == null ? null : crank.panel(), now);
+        put(v, GovPressure.PANEL, GovPressure.panel(v, now), now);
+        put(v, SensorVolts.PANEL, SensorVolts.panel(v, now), now);
         misfire(v, now);
         switches(v, now);
         converter(v, now, gears);
@@ -66,6 +70,15 @@ public final class JeepPanels {
         if (k != null) v.putPanel(KEYON, k, now); else v.removePanel(KEYON);
         drives(v, now, drives);
         if (codes30 != null) v.put(CODE_COUNT, codes30, now);
+    }
+
+    /** Release 4: the last power run and brake test (kept by the link service across drives; null = none yet) and the trail's grade and altitude. */
+    public static void publishRelease4(LiveValues v, long now, PowerRun.Result power, BrakeTest.Result brake, TrailLog trail) {
+        put(v, PowerRun.LAST, power == null ? null : power.panel(), now);
+        if (power != null) v.put(PowerRun.LAST, power.peakWhp, now); else v.remove(PowerRun.LAST);
+        put(v, BrakeTest.LAST, brake == null ? null : brake.panel(), now);
+        if (brake != null) v.put(BrakeTest.LAST, brake.peakG, now); else v.remove(BrakeTest.LAST);
+        if (trail != null) trail.publish(v, now);
     }
 
     private static void put(LiveValues v, String id, PanelData d, long now) {

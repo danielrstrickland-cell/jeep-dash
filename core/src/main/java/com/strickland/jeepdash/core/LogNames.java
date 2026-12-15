@@ -16,6 +16,22 @@ public final class LogNames {
     private static final String[] DAYS = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
     private static final String[] MONTHS = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 
+    /** "Jeep ", "Cayenne " or "Silverado ": the start of every saved log's file name, so logs of different vehicles sort apart. */
+    public static String tag(Vehicle v) { return (v == null ? Vehicle.JEEP : v).logTag() + " "; }
+
+    /** The file name with the vehicle in front: {@code named(JEEP, "engine-test-1.csv")} is "Jeep engine-test-1.csv". */
+    public static String named(Vehicle v, String fileName) { return tag(v) + fileName; }
+
+    /** The same name for a file already tagged (a second call does not tag twice). */
+    public static boolean tagged(String fileName) {
+        if (fileName == null) return false;
+        for (Vehicle v : Vehicle.values()) if (fileName.startsWith(tag(v))) return true;
+        return false;
+    }
+
+    /** The vehicle's own "# vehicle=Jeep" first line for a log that is not a CSV (probe, scan and test reports). */
+    public static String commentLine(Vehicle v) { return "# vehicle=" + (v == null ? Vehicle.JEEP : v).logTag() + "\n"; }
+
     /** "Fri Dec 11 5.26pm". */
     public static String when(long ms, TimeZone tz) {
         Calendar c = Calendar.getInstance(tz, Locale.US);
@@ -24,6 +40,14 @@ public final class LogNames {
         return String.format(Locale.US, "%s %s %d %d.%02d%s", DAYS[c.get(Calendar.DAY_OF_WEEK) - 1],
                 MONTHS[c.get(Calendar.MONTH)], c.get(Calendar.DAY_OF_MONTH), h == 0 ? 12 : h, c.get(Calendar.MINUTE),
                 c.get(Calendar.AM_PM) == Calendar.AM ? "am" : "pm");
+    }
+
+    /** The drive's name with the vehicle in front: "Jeep Fri Dec 11 5.26pm, 20 min drive.csv". */
+    public static String drive(Vehicle v, long startMs, long durationMs, TimeZone tz) { return tag(v) + drive(startMs, durationMs, tz); }
+
+    /** A capture's name with the vehicle in front. */
+    public static String capture(Vehicle v, long driveStartMs, long atMs, String reason, TimeZone tz) {
+        return tag(v) + capture(driveStartMs, atMs, reason, tz);
     }
 
     /** "Fri Dec 11 5.26pm, 20 min drive.csv" (at least 1 min). */

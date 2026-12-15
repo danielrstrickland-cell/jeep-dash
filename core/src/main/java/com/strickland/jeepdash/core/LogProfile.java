@@ -85,7 +85,10 @@ public final class LogProfile {
     /** "10 Hz" or "5 Hz". */
     public String rateText() { return hz + " Hz"; }
 
-    /** idle-20261124-2258.csv */
+    /** "Jeep idle-20261124-2258.csv": the vehicle in front, like every saved log. */
+    public String fileName(Vehicle v, long wallMs, ZoneId zone) { return LogNames.named(v, fileName(wallMs, zone)); }
+
+    /** idle-20261124-2258.csv (no vehicle; see {@link #fileName(Vehicle, long, ZoneId)}) */
     public String fileName(long wallMs, ZoneId zone) {
         return id + "-" + DateTimeFormatter.ofPattern("yyyyMMdd-HHmm", Locale.US).withZone(zone)
                 .format(Instant.ofEpochMilli(wallMs)) + ".csv";

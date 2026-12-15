@@ -44,11 +44,25 @@ public class TuneLogTest {
         T.eq("pull-20261124-1758.csv", LogProfile.byId("pull").fileName(START, ZoneId.of("America/New_York")), "local name");
     }
 
+    public static void everyVehicleGetsItsNameInTheFileAndTheLog() throws Exception {
+        T.eq("Jeep idle-20261124-2258.csv", LogProfile.byId("idle").fileName(Vehicle.JEEP, START, ZoneId.of("UTC")), "Jeep name");
+        T.eq("Silverado idle-20261124-2258.csv", LogProfile.byId("idle").fileName(Vehicle.SILVERADO, START, ZoneId.of("UTC")), "Silverado name");
+        StringWriter out = new StringWriter();
+        TuneLog log = new TuneLog(out, LogProfile.byId("idle"), START, Catalog::jeep, java.util.Collections.<String>emptySet(), Vehicle.SILVERADO);
+        LiveValues v = new LiveValues();
+        v.put("rpm", 700, 1000);
+        log.row(1000, 1000, v);
+        String s = out.toString();
+        T.ok(s.contains("# vehicle=Silverado\n"), "comment line");
+        T.ok(s.contains("time_ms,vehicle,RPM"), "vehicle column");
+        T.ok(s.contains("\n1000,Silverado,700.0"), "every row says it");
+    }
+
     public static void headerHasProfileUnitsAndMissingLine() throws Exception {
         StringWriter out = new StringWriter();
         new TuneLog(out, LogProfile.byId("pull"), START);          // Jeep catalog: knock retard is not mapped
-        T.eq("# profile=pull\n# started=2026-11-24T22:58:00Z\n# missing=Knock retard\n"
-                + "time_ms,RPM (rpm),MAP (kPa),TPS (%),Spark advance (deg),Speed (mph),STFT (%)\n", out.toString(), "pull header");
+        T.eq("# profile=pull\n# vehicle=Jeep\n# started=2026-11-24T22:58:00Z\n# missing=Knock retard\n"
+                + "time_ms,vehicle,RPM (rpm),MAP (kPa),TPS (%),Spark advance (deg),Speed (mph),STFT (%)\n", out.toString(), "pull header");
     }
 
     public static void noMissingLineWhenEverythingIsThere() throws Exception {
@@ -71,7 +85,7 @@ public class TuneLogTest {
         LiveValues v = new LiveValues();
         v.put("rpm", 720, 1000);
         T.ok(log.row(1000, 1000, v), "row written");
-        T.ok(out.toString().endsWith("time_ms,RPM (rpm),Coolant temp (degF)\n1000,720.0,\n"), out.toString());
+        T.ok(out.toString().endsWith("time_ms,vehicle,RPM (rpm),Coolant temp (degF)\n1000,Jeep,720.0,\n"), out.toString());
     }
 
     public static void rowsFollowTheProfileRate() throws Exception {

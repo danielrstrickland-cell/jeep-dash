@@ -18,12 +18,15 @@ public final class RollingCapture {
     /** One finished window: rows from beforeMs before the trigger to afterMs after it. */
     public static final class Capture {
         public final String reason;
+        /** The vehicle's log tag ("Jeep"), written on every row. */
+        public final String vehicle;
         public final long triggerMs;
         public final List<String> ids;
         public final List<Long> times;
         public final List<Double[]> rows;
 
-        Capture(String reason, long triggerMs, List<String> ids, List<Long> times, List<Double[]> rows) {
+        Capture(String vehicle, String reason, long triggerMs, List<String> ids, List<Long> times, List<Double[]> rows) {
+            this.vehicle = vehicle;
             this.reason = reason;
             this.triggerMs = triggerMs;
             this.ids = ids;
@@ -31,14 +34,15 @@ public final class RollingCapture {
             this.rows = rows;
         }
 
-        /** CSV: a "# trigger=" line, then time_ms, seconds from the trigger (negative before it), one column per value. */
+        /** CSV: "# trigger=" and "# vehicle=" lines, then time_ms, seconds from the trigger (negative before it), vehicle, one column per value. */
         public void writeCsv(Writer out) throws IOException {
-            StringBuilder sb = new StringBuilder("# trigger=").append(reason).append('\n').append("time_ms,rel_s");
+            StringBuilder sb = new StringBuilder("# trigger=").append(reason).append('\n')
+                    .append("# vehicle=").append(vehicle).append('\n').append("time_ms,rel_s,vehicle");
             for (String id : ids) sb.append(',').append(id);
             sb.append('\n');
             for (int i = 0; i < rows.size(); i++) {
                 long t = times.get(i);
-                sb.append(t).append(',').append(String.format(Locale.US, "%.1f", (t - triggerMs) / 1000.0));
+                sb.append(t).append(',').append(String.format(Locale.US, "%.1f", (t - triggerMs) / 1000.0)).append(',').append(vehicle);
                 for (Double d : rows.get(i)) {
                     sb.append(',');
                     if (d != null) sb.append(d);
@@ -56,6 +60,7 @@ public final class RollingCapture {
     }
 
     private final List<String> ids;
+    private final String vehicle;
     private final long beforeMs, afterMs;
     private final ArrayDeque<Long> times = new ArrayDeque<>();
     private final ArrayDeque<Double[]> rows = new ArrayDeque<>();
@@ -67,7 +72,10 @@ public final class RollingCapture {
 
     public RollingCapture(List<String> ids) { this(ids, DEFAULT_BEFORE_MS, DEFAULT_AFTER_MS); }
 
-    public RollingCapture(List<String> ids, long beforeMs, long afterMs) {
+    public RollingCapture(List<String> ids, long beforeMs, long afterMs) { this(ids, beforeMs, afterMs, Catalog.vehicle()); }
+
+    public RollingCapture(List<String> ids, long beforeMs, long afterMs, Vehicle vehicle) {
+        this.vehicle = vehicle.logTag();
         this.ids = new ArrayList<>(ids);
         this.beforeMs = beforeMs;
         this.afterMs = afterMs;
@@ -126,7 +134,7 @@ public final class RollingCapture {
         t.addAll(postTimes);
         List<Double[]> r = new ArrayList<>(preRows);
         r.addAll(postRows);
-        Capture c = new Capture(pendingReason, triggerMs, ids, t, r);
+        Capture c = new Capture(vehicle, pendingReason, triggerMs, ids, t, r);
         pendingReason = null;
         preTimes = postTimes = null;
         preRows = postRows = null;

@@ -14,9 +14,10 @@ import java.util.function.Function;
  * named in a "# missing=" line. File layout:
  * <pre>
  * # profile=idle
+ * # vehicle=Jeep
  * # started=2026-11-24T22:58:00Z
  * # missing=Idle air control
- * time_ms,RPM (rpm),MAP (kPa),...
+ * time_ms,vehicle,RPM (rpm),MAP (kPa),...
  * </pre>
  * Channels that come from the tablet (GPS) are written only when the caller says they are available; otherwise
  * they are listed as missing. A cruise log pairs the engine computer's raw speed with GPS speed as it goes and,
@@ -33,6 +34,7 @@ public final class TuneLog {
     private final List<Channel> channels = new ArrayList<>();
     private final List<String> missing = new ArrayList<>();
     private final long minGapMs;
+    private final String vehicle;
     private long lastRowMs = Long.MIN_VALUE;
     private int rows;
     private final SpeedCalibration calibration;
@@ -51,7 +53,14 @@ public final class TuneLog {
     /** tabletIds: the tablet-sourced values (like gps_mph) that can be read right now. */
     public TuneLog(Writer out, LogProfile profile, long wallStartMs, Function<String, Param> lookup, Set<String> tabletIds)
             throws IOException {
+        this(out, profile, wallStartMs, lookup, tabletIds, Catalog.vehicle());
+    }
+
+    /** vehicle: written in a "# vehicle=" line and in a vehicle column on every row. */
+    public TuneLog(Writer out, LogProfile profile, long wallStartMs, Function<String, Param> lookup, Set<String> tabletIds,
+                   Vehicle vehicle) throws IOException {
         this.out = out;
+        this.vehicle = vehicle.logTag();
         this.minGapMs = profile.hz >= 1000 ? 0 : Math.round(1000.0 / profile.hz) - 1;   // -1: a tick a hair early still counts
         for (LogProfile.Want want : profile.channels) {
             Param p = lookup.apply(want.paramId);
@@ -65,9 +74,10 @@ public final class TuneLog {
         }
         this.calibration = pairs && pcm ? new SpeedCalibration() : null;
         StringBuilder sb = new StringBuilder("# profile=").append(profile.id).append('\n')
+                .append("# vehicle=").append(this.vehicle).append('\n')
                 .append("# started=").append(Instant.ofEpochMilli(wallStartMs)).append('\n');
         if (!missing.isEmpty()) sb.append("# missing=").append(String.join(";", missing)).append('\n');
-        sb.append("time_ms");
+        sb.append("time_ms,vehicle");
         for (Channel c : channels) sb.append(',').append(c.label).append(" (").append(ascii(c.param.baseUnit)).append(')');
         out.write(sb.append('\n').toString());
     }
@@ -112,7 +122,7 @@ public final class TuneLog {
         if (lastRowMs != Long.MIN_VALUE && timeMs - lastRowMs < minGapMs) return false;
         lastRowMs = timeMs;
         feedCalibration(v, nowMs);
-        StringBuilder sb = new StringBuilder().append(timeMs);
+        StringBuilder sb = new StringBuilder().append(timeMs).append(',').append(vehicle);
         for (Channel c : channels) {
             Double d = v.get(c.param.id, nowMs);
             sb.append(',');

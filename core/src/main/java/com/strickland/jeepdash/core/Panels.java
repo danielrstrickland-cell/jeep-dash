@@ -27,6 +27,10 @@ public final class Panels {
         KINDS.put(IdleHealth.IAC_VS, PanelData.Kind.TEXT);
         KINDS.put(ParkedDrain.PANEL, PanelData.Kind.TREND);
         KINDS.put(CrankTest.PANEL, PanelData.Kind.TEXT);
+        KINDS.put(GovPressure.PANEL, PanelData.Kind.TEXT);
+        KINDS.put(SensorVolts.PANEL, PanelData.Kind.TEXT);
+        KINDS.put(PowerRun.LAST, PanelData.Kind.TEXT);
+        KINDS.put(BrakeTest.LAST, PanelData.Kind.TEXT);
     }
 
     /** The panel shape of this value, or null for an ordinary gauge. */

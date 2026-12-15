@@ -99,13 +99,16 @@ public final class ValueScan {
      * "skipped" for 00, which is not asked, empty when the scan ended before that read). Ids are
      * written 0x0a so a spreadsheet keeps them as text.
      */
-    public synchronized String csv(Map<Integer, String> knownAs) {
-        StringBuilder sb = new StringBuilder("id,known_as");
+    public synchronized String csv(Map<Integer, String> knownAs) { return csv(knownAs, Catalog.vehicle()); }
+
+    /** The same with a vehicle column (Jeep, Cayenne) after the id. */
+    public synchronized String csv(Map<Integer, String> knownAs, Vehicle vehicle) {
+        StringBuilder sb = new StringBuilder("id,vehicle,known_as");
         for (int p = 1; p <= passes; p++) sb.append(",pass_").append(p);
         sb.append('\n');
         for (int id = 0; id <= lastId; id++) {
             String k = knownAs.get(id);
-            sb.append(String.format(Locale.US, "0x%02x,", id)).append(k == null ? "" : k);
+            sb.append(String.format(Locale.US, "0x%02x,", id)).append(vehicle.logTag()).append(',').append(k == null ? "" : k);
             for (int p = 0; p < passes; p++)
                 sb.append(',').append(id < FIRST_ID ? SKIPPED : answers[id][p] == null ? "" : answers[id][p]);
             sb.append('\n');

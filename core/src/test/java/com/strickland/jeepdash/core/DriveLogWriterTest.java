@@ -11,7 +11,7 @@ public class DriveLogWriterTest {
         v.put("rpm", 720, 1000);
         w.row(1000, v);
         w.flush();
-        T.eq("time_ms,rpm,coolant\n1000,720.0,\n", out.toString(), "header plus one row, empty cell when missing");
+        T.eq("time_ms,vehicle,rpm,coolant\n1000,Jeep,720.0,\n", out.toString(), "header plus one row, empty cell when missing");
     }
 
     public static void rowTimeCanDifferFromTheClockUsedForFreshness() throws Exception {
@@ -22,6 +22,6 @@ public class DriveLogWriterTest {
         log.row(2000, 501000, v);          // 2 s into the drive; tablet clock at 501 s
         log.row(9000, 508000, v);          // reading is 8 s old by now
         log.flush();
-        T.eq("time_ms,rpm\n2000,720.0\n9000,\n", w.toString(), "drive time in the column, tablet clock for freshness");
+        T.eq("time_ms,vehicle,rpm\n2000,Jeep,720.0\n9000,Jeep,\n", w.toString(), "drive time in the column, tablet clock for freshness");
     }
 }

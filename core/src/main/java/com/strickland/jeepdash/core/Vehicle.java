@@ -24,6 +24,19 @@ public enum Vehicle {
         return JEEP;
     }
 
+    /**
+     * The word every saved log of this vehicle starts its file name with, and the value in the log's own
+     * "vehicle" column: "Jeep", "Cayenne" or "Silverado". Fixed text, so logs from several vehicles can be told
+     * apart later (see {@link LogNames#tag}).
+     */
+    public String logTag() {
+        switch (this) {
+            case PORSCHE: return "Cayenne";
+            case SILVERADO: return "Silverado";
+            default: return "Jeep";
+        }
+    }
+
     /** A preference key for this vehicle: the Jeep's own key as it always was, the others with their suffix. */
     public String key(String base) { return base + suffix; }
 

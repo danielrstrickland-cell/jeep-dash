@@ -60,13 +60,13 @@ public class ValueScanTest {
         Map<Integer, String> known = ValueScan.knownAs(jeepParams());
         String[] lines = s.csv(known).split("\n");
         T.eq(241, lines.length, "a header and one row per id");
-        T.eq("id,known_as,pass_1,pass_2,pass_3", lines[0], "header");
-        T.eq("0x00,,skipped,skipped,skipped", lines[1], "00 is not asked");
-        T.eq("0x01,,01 00,01 00,01 00", lines[2], "an id the dash does not use");
-        T.eq("0x0a,rpm (high byte),0a 00,0a 00,0a 00", lines[1 + 0x0a], "half of a two-id value");
-        T.eq("0x18,map_kpa,18 7d,18 7e,18 7f", lines[1 + 0x18], "each pass's raw answer");
-        T.eq("0x1c,,no answer,no answer,no answer", lines[1 + 0x1c], "no answer is said so");
-        T.eq("0xef,,ef 00,ef 00,ef 00", lines[240], "last id");
+        T.eq("id,vehicle,known_as,pass_1,pass_2,pass_3", lines[0], "header");
+        T.eq("0x00,Jeep,,skipped,skipped,skipped", lines[1], "00 is not asked");
+        T.eq("0x01,Jeep,,01 00,01 00,01 00", lines[2], "an id the dash does not use");
+        T.eq("0x0a,Jeep,rpm (high byte),0a 00,0a 00,0a 00", lines[1 + 0x0a], "half of a two-id value");
+        T.eq("0x18,Jeep,map_kpa,18 7d,18 7e,18 7f", lines[1 + 0x18], "each pass's raw answer");
+        T.eq("0x1c,Jeep,,no answer,no answer,no answer", lines[1 + 0x1c], "no answer is said so");
+        T.eq("0xef,Jeep,,ef 00,ef 00,ef 00", lines[240], "last id");
     }
 
     public static void knownAsNamesTheDashsOwnValues() {
@@ -88,8 +88,8 @@ public class ValueScanTest {
         T.ok(s.cancelled() && s.finished(), "cancelled");
         T.eq("Cancelled after 242 of 717 reads", s.progress(), "says so");
         String[] lines = s.csv(ValueScan.knownAs(jeepParams())).split("\n", -1);
-        T.eq("0x03,,03 01,03 01,", lines[1 + 0x03], "read twice before the cancel");
-        T.eq("0x20,,20 01,,", lines[1 + 0x20], "read once");
+        T.eq("0x03,Jeep,,03 01,03 01,", lines[1 + 0x03], "read twice before the cancel");
+        T.eq("0x20,Jeep,,20 01,,", lines[1 + 0x20], "read once");
     }
 
     public static void stopsWhenTheEngineComputerGoesSilent() {
@@ -119,8 +119,8 @@ public class ValueScanTest {
         s.record(1, echo(1, 5), true);
         s.record(2, null, true);
         String[] lines = s.csv(ValueScan.knownAs(jeepParams())).split("\n", -1);
-        T.eq("0x01,,01 05 (retry),,", lines[2], "answered on the second ask");
-        T.eq("0x02,,no answer (retry),,", lines[3], "silent both times");
+        T.eq("0x01,Jeep,,01 05 (retry),,", lines[2], "answered on the second ask");
+        T.eq("0x02,Jeep,,no answer (retry),,", lines[3], "silent both times");
     }
 
     public static void theCayenneScanReadsGroups01ToFfTwiceAndNamesTheOnesTheDashKnows() {
@@ -131,7 +131,7 @@ public class ValueScanTest {
         T.eq(2, s.next(), "then 02");
         String csv = s.csv(ValueScan.knownAsCayenne());
         T.eq(256 + 1 + 1, csv.split("\n", -1).length, "header, rows 00 to ff, trailing newline");
-        T.ok(csv.startsWith("id,known_as,pass_1,pass_2\n"), "two pass columns");
+        T.ok(csv.startsWith("id,vehicle,known_as,pass_1,pass_2\n"), "two pass columns");
         T.ok(csv.contains("rpm"), "a group the dash reads is named");
     }
 }

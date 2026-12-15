@@ -49,6 +49,8 @@ public final class Units {
         unit("economy", "km/L", 2.352146, 0);
         unit("fuel flow", "gal/h", 1, 0);
         unit("fuel flow", "L/h", 0.2641720, 0);
+        unit("altitude", "ft", 1, 0);
+        unit("altitude", "m", 3.28084, 0);
     }
 
     /** The units a value read in this unit can be shown in, the base unit first; empty when there is no choice. */

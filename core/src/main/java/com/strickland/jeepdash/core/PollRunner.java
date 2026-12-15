@@ -198,15 +198,16 @@ public final class PollRunner implements Poller {
     static java.util.List<String> extraFor(Collection<String> ids) {
         boolean misfire = false, switches = ids.contains(Switches.PANEL) || ids.contains(Switches.RAW);
         for (String id : ids) if (Misfire.owns(id)) misfire = true;
+        java.util.List<String> base = new java.util.ArrayList<>();
+        if (misfire) base.addAll(Misfire.frames());
+        if (GovPressure.wanted(ids)) base.addAll(GovPressure.frames());       // governor pressure: three slow reads, only on screen
         java.util.List<String> out = new java.util.ArrayList<>();
-        if (misfire) {
-            int n = 0;
-            for (String f : Misfire.frames()) {
-                out.add(f);
-                if (switches && ++n % 2 == 0) out.add(Switches.FRAME);
-            }
+        int n = 0;
+        for (String f : base) {
+            out.add(f);
+            if (switches && ++n % 2 == 0) out.add(Switches.FRAME);
         }
-        if (switches && !misfire) out.add(Switches.FRAME);
+        if (switches && base.isEmpty()) out.add(Switches.FRAME);
         return out;
     }
 
@@ -226,6 +227,8 @@ public final class PollRunner implements Poller {
             values.setStaleMs(Misfire.CYLS, Math.max(Misfire.STALE_MS, 3 * sweep));
             values.setStaleMs(Misfire.RAW, Math.max(Misfire.STALE_MS, 3 * sweep));
             values.setStaleMs(Switches.RAW, Math.max(Switches.STALE_MS, 3 * sweep));
+            for (String id : new String[]{GovPressure.TARGET, GovPressure.ACTUAL, GovPressure.ERROR})
+                values.setStaleMs(id, Math.max(GovPressure.STALE_MS, 3 * sweep));
         }
     }
 
@@ -355,7 +358,9 @@ public final class PollRunner implements Poller {
         setup(Protocols.SCI_SLOW);
         byte[] reply = exchange(Hex.bytes(frame), true, readMs).data;
         long now = clock.getAsLong();
-        boolean ok = frame.equals(Switches.FRAME) ? Switches.apply(reply, values, now) : Misfire.apply(frame, reply, values, now);
+        boolean ok = frame.equals(Switches.FRAME) ? Switches.apply(reply, values, now)
+                : GovPressure.frames().contains(frame) ? GovPressure.apply(frame, reply, values, now)
+                : Misfire.apply(frame, reply, values, now);
         if (!ok && reply != null) note("-- extra read: unexpected reply to " + frame);
     }
 
@@ -427,6 +432,31 @@ public final class PollRunner implements Poller {
         note(String.format(java.util.Locale.US, "-- value scan: id %02x went unanswered; line set up again, asked once more", id));
         onLine = null;                              // scanRead sets the Jeep line up from the start
         return new ScanAnswer(scanRead(id), true);
+    }
+
+    /**
+     * "Check computer matches backup" ({@link FlashCheck}): with the engine not turning and the battery over
+     * {@link FlashCheck#MIN_VOLTS}, reads each byte of the table with SCI 26 at the slow speed and compares. Reads only; the
+     * caller stops live data while it runs. The first checks (engine speed zero, battery) are the ones Jeep Tune makes
+     * before its backup read.
+     */
+    public synchronized FlashCheck.Result checkFlash() throws IOException {
+        onJeepLine("for the backup check");
+        normalWait();
+        exchange(Hex.bytes(Protocols.SCI_FAST), false, ackMs);
+        Param rpm = Catalog.jeep("rpm"), batt = Catalog.jeep("batt_v");
+        Double turning = rpm.decode(Source.SCI, exchange(Protocols.sciRequest(rpm.sciIds), true, readMs).data);
+        Double volts = batt.decode(Source.SCI, exchange(Protocols.sciRequest(batt.sciIds), true, readMs).data);
+        setup(Protocols.SCI_SLOW);
+        if (turning == null || volts == null) return FlashCheck.refused(FlashCheck.Outcome.NOT_ANSWERING, volts == null ? 0 : volts);
+        if (turning > 0) return FlashCheck.refused(FlashCheck.Outcome.ENGINE_RUNNING, volts);
+        if (volts < FlashCheck.MIN_VOLTS) return FlashCheck.refused(FlashCheck.Outcome.LOW_BATTERY, volts);
+        note("-- check computer matches backup: " + FlashCheck.TABLE.size() + " flash bytes by SCI 26 (reads only)");
+        return FlashCheck.run(addr -> {
+            byte[] inner = FlashCheck.request(addr);
+            if (!Protocols.allowedFlashRead(inner)) throw new IllegalStateException("not a flash read: " + Hex.str(inner));
+            return FlashCheck.value(transact(inner, true, readMs).data, addr);
+        }, volts);
     }
 
     /**

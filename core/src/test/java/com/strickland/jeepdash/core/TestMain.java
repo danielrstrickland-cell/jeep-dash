@@ -61,6 +61,7 @@ public final class TestMain {
             GearsTest.class,
             Release2Test.class,
             Release3Test.class,
+            Release4Test.class,
             KwpCodesTest.class,
             UnitsTest.class,
             NightHoursTest.class,

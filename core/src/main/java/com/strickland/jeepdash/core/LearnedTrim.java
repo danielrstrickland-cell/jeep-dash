@@ -29,8 +29,42 @@ public final class LearnedTrim {
     /** The scale of a full-colour cell on the strip, percent. */
     public static final double FULL_PCT = 15;
 
-    /** Hook for the rpm/MAP range a cell covers, once another decode gives it; null until then. */
-    public static volatile IntFunction<String> rangeLabel;
+    /**
+     * The adaptive-cell grid (docs/sci-decode-3.md section 4): the cell id is split by 3, row = cell / 3 (manifold pressure
+     * band) and column = cell % 3 (engine speed band). The breakpoints are bytes of the stock calibration: MAP at 0x366E
+     * (57 74 91 AF CC, counts of 0.412 kPa) and rpm at 0x3674 (2A 38, high byte of the engine speed, 32 rpm a count).
+     */
+    static final int[] MAP_BREAKS = {0x57, 0x74, 0x91, 0xAF, 0xCC};
+    static final int[] RPM_BREAKS = {0x2A, 0x38};
+    static final double KPA_PER_COUNT = 0.412;
+    static final int RPM_PER_COUNT = 32;
+    /** Rows by columns: 6 MAP bands by 3 rpm bands, 18 cells. */
+    public static final int ROWS = MAP_BREAKS.length + 1, COLS = RPM_BREAKS.length + 1;
+
+    /** The manifold band of a cell as words ("36 to 48 kPa"), or null for a cell id past the grid. */
+    public static String mapBand(int cell) {
+        if (cell < 0 || cell >= ROWS * COLS) return null;
+        int row = cell / COLS;
+        long lo = row == 0 ? -1 : Math.round(MAP_BREAKS[row - 1] * KPA_PER_COUNT), hi = row == MAP_BREAKS.length ? -1 : Math.round(MAP_BREAKS[row] * KPA_PER_COUNT);
+        return lo < 0 ? "under " + hi + " kPa" : hi < 0 ? "over " + lo + " kPa" : lo + " to " + hi + " kPa";
+    }
+
+    /** The engine speed band of a cell ("under 1340 rpm", "1340 to 1790 rpm", "over 1790 rpm"); null past the grid. */
+    public static String rpmBand(int cell) {
+        if (cell < 0 || cell >= ROWS * COLS) return null;
+        int col = cell % COLS;
+        long lo = col == 0 ? -1 : Math.round(RPM_BREAKS[col - 1] * RPM_PER_COUNT / 10.0) * 10, hi = col == RPM_BREAKS.length ? -1 : Math.round(RPM_BREAKS[col] * RPM_PER_COUNT / 10.0) * 10;
+        return lo < 0 ? "under " + hi + " rpm" : hi < 0 ? "over " + lo + " rpm" : lo + " to " + hi + " rpm";
+    }
+
+    /** What a cell covers: "MAP 36 to 48 kPa, under 1340 rpm"; null past the grid. */
+    public static String stockRange(int cell) {
+        String m = mapBand(cell), r = rpmBand(cell);
+        return m == null ? null : "MAP " + m + ", " + r;
+    }
+
+    /** Hook for the rpm/MAP range a cell covers (the stock grid by default); a calibration with other breakpoints may replace it. */
+    public static volatile IntFunction<String> rangeLabel = LearnedTrim::stockRange;
 
     public static final class Cell {
         public final int id;

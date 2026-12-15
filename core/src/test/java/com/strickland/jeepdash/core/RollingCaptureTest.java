@@ -34,8 +34,8 @@ public class RollingCaptureTest {
         run(rc, v, 0, 5000, 1000);
         rc.trigger(5000, "P0300");
         RollingCapture.Capture c = run(rc, v, 6000, 6000, 1000);
-        T.eq("# trigger=P0300\ntime_ms,rel_s,rpm,coolant\n"
-                + "3000,-2.0,300.0,\n4000,-1.0,400.0,\n5000,0.0,500.0,\n6000,1.0,600.0,\n", c.toCsv(), "csv");
+        T.eq("# trigger=P0300\n# vehicle=Jeep\ntime_ms,rel_s,vehicle,rpm,coolant\n"
+                + "3000,-2.0,Jeep,300.0,\n4000,-1.0,Jeep,400.0,\n5000,0.0,Jeep,500.0,\n6000,1.0,Jeep,600.0,\n", c.toCsv(), "csv");
     }
 
     public static void secondTriggerWhileRunningIsIgnored() {

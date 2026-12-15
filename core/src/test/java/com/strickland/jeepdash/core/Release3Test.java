@@ -97,15 +97,16 @@ public class Release3Test {
         T.eq(PanelData.BAD, d.levels[2], "-14 % is far out");
         PanelData tx = back.text(v, now);
         T.eq("Trim cell 3: -9 %", tx.head, "text gauge");
-        T.ok(tx.lines.get(0).contains("average here -9.0 %"), "average line: " + tx.lines);
+        T.ok(tx.lines.get(1).contains("average here -9.0 %"), "average line: " + tx.lines);
         T.eq(null, new LearnedTrim().strip(v, now), "no cells, no strip");
         LiveValues empty = new LiveValues();
         T.eq(null, back.text(empty, now), "no cell reading, no text");
+        java.util.function.IntFunction<String> stock = LearnedTrim.rangeLabel;
         LearnedTrim.rangeLabel = id -> id == 3 ? "1500-2000 rpm, 40-50 kPa" : null;
         try {
             T.ok(back.text(v, now).lines.get(0).contains("covers 1500-2000 rpm"), "range hook used once decoded");
         } finally {
-            LearnedTrim.rangeLabel = null;
+            LearnedTrim.rangeLabel = stock;
         }
     }
 

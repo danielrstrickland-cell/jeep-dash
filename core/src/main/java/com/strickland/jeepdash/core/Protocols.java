@@ -68,16 +68,28 @@ public final class Protocols {
             "60 04 00 05 81 10 f1 3e c0 01 f4 01", "60 06 ff", "60 03 00 32 01 f4 00 37 00 05"};
 
     /**
-     * The Jeep line's extra read-only requests (docs/sci-decode-2.md): {@code 2e} (count of misfiring cylinders),
-     * {@code 2f 01} to {@code 2f 08} (one cylinder's misfire nibble) and {@code 1a 01} (the main input word). Exactly
-     * these ten frames and nothing else of the family: never 24, 28, 29 or 2c (they write or unlock writes), and no
-     * other 2f or 1a parameter. They are sent at the slow speed, like the code reads.
+     * The Jeep line's extra read-only requests (docs/sci-decode-2.md, sci-decode-3.md): {@code 2e} (count of misfiring
+     * cylinders), {@code 2f 01} to {@code 2f 08} (one cylinder's misfire nibble), {@code 1a 01} (the main input word) and
+     * {@code 14 52}, {@code 14 53}, {@code 14 54} (governor pressure target, actual, error). Exactly these thirteen frames
+     * and nothing else of the family: never 24, 28, 29 or 2c (they write or unlock writes), no other 2f or 1a parameter,
+     * and no other 14 id. They are sent at the slow speed, like the code reads.
      */
     public static final java.util.Set<String> EXTRA_READS;
     static {
         java.util.Set<String> s = new java.util.LinkedHashSet<>(Misfire.frames());
         s.add(Switches.FRAME);
+        s.addAll(GovPressure.frames());
         EXTRA_READS = java.util.Collections.unmodifiableSet(s);
+    }
+
+    /**
+     * The flash spot-check's read ({@link FlashCheck}): exactly {@code 61 04 00 04 26 <bank> <hi> <lo> 01} with bank 0 to 3
+     * (the 256 KB of flash; bank 0F, the RAM peek, is not allowed). Read-only, the shape Jeep Tune's backup read sends.
+     * Kept apart from {@link #allowed} so live data can never send it; only the engine-off check asks this.
+     */
+    public static boolean allowedFlashRead(byte[] inner) {
+        return inner != null && inner.length == 9 && inner[0] == 0x61 && inner[1] == 0x04 && inner[2] == 0x00 && inner[3] == 0x04
+                && inner[4] == 0x26 && (inner[5] & 0xff) <= 3 && inner[8] == 0x01;
     }
 
     private static final java.util.Set<String> FIXED = new java.util.HashSet<>();
