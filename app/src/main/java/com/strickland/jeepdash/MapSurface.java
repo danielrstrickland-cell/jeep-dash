@@ -52,8 +52,9 @@ final class MapSurface extends FrameLayout {
     private Style style;
     private Events events;
     private MapStyle.Theme theme = MapStyle.Theme.DARK;
-    private boolean wma = true, contours = true;
-    private String wmaJson = MapGeoJson.EMPTY, contourJson = MapGeoJson.EMPTY;
+    private boolean wma = true, contours = true, trail = true, wet = true, water = true;
+    private int countyMaxZoom = com.strickland.jeepdash.core.CountyAerial.VIEW_MAX_ZOOM;
+    private String wmaJson = MapGeoJson.EMPTY, contourJson = MapGeoJson.EMPTY, trailJson = MapGeoJson.EMPTY, wetJson = MapGeoJson.EMPTY, waterJson = MapGeoJson.EMPTY;
     private boolean highlight = true, publicLand = true, started, destroyed, interactive = true;
     private String driveJson = MapGeoJson.EMPTY, backJson = MapGeoJson.EMPTY, meJson = MapGeoJson.EMPTY, areaJson = MapGeoJson.EMPTY,
             publicJson = MapGeoJson.EMPTY, spotsJson = MapGeoJson.EMPTY, pinJson = MapGeoJson.EMPTY, routeJson = MapGeoJson.EMPTY;
@@ -258,6 +259,28 @@ final class MapSurface extends FrameLayout {
 
     void setContourData(String geojson) { contourJson = geojson; push(MapStyle.SRC_CONTOURS, geojson); }
 
+    /** Florida National Scenic Trail line (its chip) on or off. */
+    void setTrail(boolean on) { trail = on; setPrefixVisible(MapStyle.TRAIL_PREFIX, on); }
+
+    void setTrailData(String geojson) { trailJson = geojson; push(MapStyle.SRC_TRAIL, geojson); }
+
+    /** National Wetlands Inventory shapes (their chip) on or off. */
+    void setWetlands(boolean on) { wet = on; setPrefixVisible(MapStyle.WET_PREFIX, on); }
+
+    void setWetlandData(String geojson) { wetJson = geojson; push(MapStyle.SRC_WET, geojson); }
+
+    /** USGS NHD water lines and waterbodies (their chip) on or off. */
+    void setWater(boolean on) { water = on; setPrefixVisible(MapStyle.NHD_PREFIX, on); }
+
+    void setWaterData(String geojson) { waterJson = geojson; push(MapStyle.SRC_NHD, geojson); }
+
+    /** How deep the county photos go in the County look (the shallowest zoom any downloaded area has, 20 with none); rebuilds the style when it changes. */
+    void setCountyMaxZoom(int z) {
+        if (z == countyMaxZoom) return;
+        countyMaxZoom = z;
+        if (theme == MapStyle.Theme.COUNTY) loadStyle();
+    }
+
     private void setPrefixVisible(String prefix, boolean on) {
         if (style == null) return;
         for (Layer l : style.getLayers())
@@ -289,7 +312,7 @@ final class MapSurface extends FrameLayout {
         if (map == null || destroyed) return;
         style = null;
         sent.clear();
-        map.setStyle(new Style.Builder().fromJson(MapStyle.build(theme, highlight, publicLand, wma, contours, true)), s -> {
+        map.setStyle(new Style.Builder().fromJson(MapStyle.build(theme, highlight, publicLand, wma, contours, true, trail, wet, water, countyMaxZoom)), s -> {
             if (destroyed) return;
             style = s;
             s.addImage(MapStyle.ARROW_IMAGE, MapKit.arrow(getResources().getDisplayMetrics().density));
@@ -297,6 +320,9 @@ final class MapSurface extends FrameLayout {
             push(MapStyle.SRC_PUBLIC, publicJson);
             push(MapStyle.SRC_WMA, wmaJson);
             push(MapStyle.SRC_CONTOURS, contourJson);
+            push(MapStyle.SRC_TRAIL, trailJson);
+            push(MapStyle.SRC_WET, wetJson);
+            push(MapStyle.SRC_NHD, waterJson);
             push(MapStyle.SRC_SPOTS, spotsJson);
             push(MapStyle.SRC_PIN, pinJson);
             push(MapStyle.SRC_DRIVE, driveJson);

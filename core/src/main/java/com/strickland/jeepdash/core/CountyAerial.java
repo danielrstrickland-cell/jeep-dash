@@ -31,6 +31,8 @@ public final class CountyAerial {
     public static final long TILE_BUDGET = 150_000;
     public static final double MAX_SQMI = 200;
     public static final int MIN_DOWNLOAD_ZOOM = 12;
+    /** No county tile is asked for below this zoom (one tile would be a whole county of blank edges); the USGS imagery shows there. */
+    public static final int MIN_SOURCE_ZOOM = 10;
 
     /** MapLibre's token for the tile's box (Web Mercator metres, west,south,east,north). */
     public static final String BBOX_TOKEN = "{bbox-epsg-3857}";

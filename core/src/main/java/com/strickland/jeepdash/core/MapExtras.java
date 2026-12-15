@@ -79,6 +79,7 @@ public final class MapExtras {
             if (!all) continue;
             int score = 1;
             if (ln.contains("large")) score += 2;
+            if (words.length > 0 && ln.trim().equals(words[0].toLowerCase(Locale.US))) score += 4;
             if (!o.replace(" ", "").contains("\"subLayerIds\":[")) score += 1;
             if (score > bestScore) { bestScore = score; best = id; }
         }

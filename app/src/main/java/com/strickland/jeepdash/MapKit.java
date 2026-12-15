@@ -11,6 +11,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.StatFs;
 
+import com.strickland.jeepdash.core.CountyAerial;
 import com.strickland.jeepdash.core.MapLimits;
 import com.strickland.jeepdash.core.MapStyle;
 
@@ -48,6 +49,8 @@ final class MapKit {
         d.setMaxRequests(16);
         // the USGS imagery server is a free government service: at most 3 requests at once there
         final java.util.concurrent.Semaphore usgs = new java.util.concurrent.Semaphore(MapLimits.SAT_PARALLEL);
+        // the Palm Beach County imagery server: at most 2 requests at once
+        final java.util.concurrent.Semaphore county = new java.util.concurrent.Semaphore(CountyAerial.PARALLEL);
         final File styles = new File(app.getFilesDir(), "map");
         OkHttpClient client = new OkHttpClient.Builder()
                 .dispatcher(d)
@@ -70,9 +73,11 @@ final class MapKit {
                 })
                 .addInterceptor(chain -> {
                     okhttp3.Request req = chain.request().newBuilder().header("User-Agent", ua).build();
-                    if (!MapLimits.SAT_HOST.equals(req.url().host())) return chain.proceed(req);
+                    final java.util.concurrent.Semaphore gate = MapLimits.SAT_HOST.equals(req.url().host()) ? usgs
+                            : CountyAerial.HOST.equals(req.url().host()) ? county : null;
+                    if (gate == null) return chain.proceed(req);
                     try {
-                        usgs.acquire();
+                        gate.acquire();
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         throw new IOException("interrupted");
@@ -80,7 +85,7 @@ final class MapKit {
                     try {
                         return chain.proceed(req);
                     } finally {
-                        usgs.release();
+                        gate.release();
                     }
                 })
                 .build();
@@ -136,6 +141,9 @@ final class MapKit {
         }
         return styleAddress(f);
     }
+
+    /** The county photo download style (that source only, down to maxZoom), as an address the app answers itself. */
+    static String countyDownloadStyleUrl(Context c, int maxZoom) throws IOException { return styleFile(c, "download-style-county-z" + maxZoom + ".json", MapStyle.buildCountyDownload(maxZoom)); }
 
     /** The folder for what the map keeps on the tablet (spots, public land, search index). */
     static File dir(Context c, String sub) {

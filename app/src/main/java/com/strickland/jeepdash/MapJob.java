@@ -3,14 +3,17 @@ package com.strickland.jeepdash;
 import android.content.Context;
 
 import com.strickland.jeepdash.core.DownloadJob;
+import com.strickland.jeepdash.core.CountyAerial;
 import com.strickland.jeepdash.core.DownloadQueue;
 import com.strickland.jeepdash.core.Fwc;
 import com.strickland.jeepdash.core.GeoPoly;
 import com.strickland.jeepdash.core.MapDl;
 import com.strickland.jeepdash.core.MapDl.Layer;
 import com.strickland.jeepdash.core.MapDl.State;
+import com.strickland.jeepdash.core.MapExtras;
 import com.strickland.jeepdash.core.MapLimits;
 import com.strickland.jeepdash.core.MapStyle;
+import com.strickland.jeepdash.core.MapTiles;
 
 import java.util.HashSet;
 import java.util.List;
@@ -87,11 +90,15 @@ final class MapJob implements DownloadJob {
             if (next == null) return finish();
             try {
                 switch (next) {
-                    case MAP: case TERRAIN: case SATELLITE: stepMaps(c); break;
+                    case MAP: case TERRAIN: case SATELLITE: case COUNTY: stepMaps(c); break;
                     case ROUTING: stepRouting(c); break;
                     case PUBLIC: stepPublic(c); break;
                     case WMA: stepWma(c); break;
                     case CONTOURS: stepContours(c); break;
+                    case TRAIL: stepExtra(c, Layer.TRAIL); break;
+                    case WETLANDS: stepExtra(c, Layer.WETLANDS); break;
+                    case WATER: stepExtra(c, Layer.WATER); break;
+                    case INFO: stepInfo(c); break;
                     default: stepSearch(c);
                 }
             } catch (Stopped | Failed s) {
@@ -229,9 +236,9 @@ final class MapJob implements DownloadJob {
     }
 
     private List<Layer> openMapLayers(Layer l) {
-        if (l == Layer.MAP || l == Layer.TERRAIN || l == Layer.SATELLITE) {
+        if (l == Layer.MAP || l == Layer.TERRAIN || l == Layer.SATELLITE || l == Layer.COUNTY) {
             List<Layer> out = new java.util.ArrayList<>();
-            for (Layer x : new Layer[]{Layer.MAP, Layer.TERRAIN, Layer.SATELLITE}) if (rec.has(x) && rec.layer(x).open()) out.add(x);
+            for (Layer x : new Layer[]{Layer.MAP, Layer.TERRAIN, Layer.SATELLITE, Layer.COUNTY}) if (rec.has(x) && rec.layer(x).open()) out.add(x);
             return out;
         }
         return java.util.Collections.singletonList(l);
@@ -248,7 +255,7 @@ final class MapJob implements DownloadJob {
 
     private static final class Snap {
         int part;
-        Agg vec = new Agg(), dem = new Agg(), sat = new Agg();
+        Agg vec = new Agg(), dem = new Agg(), sat = new Agg(), cty = new Agg();
     }
 
     private void ensureLoaded() throws Exception {
@@ -259,9 +266,36 @@ final class MapJob implements DownloadJob {
         loaded = true;
     }
 
+    private boolean countyChecked;
+    private long[] countyTiles;
+
+    /** Before any county tile is asked for: the county's server describes itself as the colour aerial service (a plain reason when it does not). */
+    private void checkCounty(Control c) throws Exception {
+        countyChecked = true;
+        LayerRec l = rec.layer(Layer.COUNTY);
+        if (l == null || !l.open()) return;
+        startLayer(l);
+        String why;
+        try {
+            why = CountyAerial.checkInfo(MapNet.getText(ctx, CountyAerial.infoUrl(), wifiOnly, c::cancelled, null));
+        } catch (Stopped s) {
+            throw s;
+        } catch (java.io.IOException | RuntimeException e) {
+            why = MapNet.reason(e);
+        }
+        if (why != null) {
+            kindFailed.add("cty");
+            fail(l, why);
+        } else {
+            Diag.info(MapDl.LOG_TAG, MapDl.ev(rec.name, Layer.COUNTY, "service ok", CountyAerial.SERVICE + ", zoom to " + rec.countyZoom));
+        }
+    }
+
     private void stepMaps(Control c) throws Exception {
         ensureLoaded();
+        if (!countyChecked && rec.has(Layer.COUNTY)) checkCounty(c);
         final boolean wantSat = rec.has(Layer.SATELLITE);
+        final boolean wantCty = rec.has(Layer.COUNTY) && rec.countyZoom > 0;
         long end = System.currentTimeMillis() + STEP_MS;
         int startPart = -1;
         while (true) {
@@ -272,11 +306,12 @@ final class MapJob implements DownloadJob {
                 throw new Failed("Stopped: the tablet is nearly out of space. Delete something, then tap Resume.", true);
             }
             final boolean netOk = DownloadService.networkOk(wifiOnly);
-            final Snap snap = MainCall.call(() -> drive(netOk, wantSat));
+            final Snap snap = MainCall.call(() -> drive(netOk, wantSat, wantCty));
             if (startPart < 0) startPart = snap.part;
             apply(Layer.MAP, "vec", snap.vec, netOk);
             if (rec.has(Layer.TERRAIN)) apply(Layer.TERRAIN, "dem", snap.dem, netOk);
             if (wantSat) apply(Layer.SATELLITE, "sat", snap.sat, netOk);
+            if (wantCty) apply(Layer.COUNTY, "cty", snap.cty, netOk);
             publish();
             if (snap.part == 0 || snap.part != startPart || !netOk) return;
             DownloadService.sleep(1000, c::cancelled);
@@ -285,10 +320,17 @@ final class MapJob implements DownloadJob {
     }
 
     /** Main thread: runs the current part and reads every part's state. */
-    private Snap drive(boolean netOk, boolean wantSat) {
+    private Snap drive(boolean netOk, boolean wantSat, boolean wantCty) {
         OfflineAreas off = OfflineAreas.shared(ctx);
         int n = rec.parts.size();
-        String[] kinds = wantSat ? new String[]{"vec", "dem", "sat"} : new String[]{"vec", "dem"};
+        java.util.List<String> kl = new java.util.ArrayList<>(java.util.Arrays.asList("vec", "dem"));
+        if (wantSat) kl.add("sat");
+        if (wantCty) kl.add("cty");
+        String[] kinds = kl.toArray(new String[0]);
+        if (wantCty && countyTiles == null) {
+            countyTiles = new long[n];
+            for (int p = 0; p < n; p++) countyTiles[p] = MapTiles.tiles(new GeoPoly(rec.parts.get(p).lat, rec.parts.get(p).lon), 0, rec.countyZoom);
+        }
         Snap s = new Snap();
         for (int p = 1; p <= n && s.part == 0; p++) {
             for (String k : kinds) {
@@ -299,14 +341,15 @@ final class MapJob implements DownloadJob {
         }
         if (s.part > 0) {
             MapDlStore.PartDef pd = rec.parts.get(s.part - 1);
-            off.drive(rec.id, rec.name, s.part, n, new GeoPoly(pd.lat, pd.lon), pd.estMb, pd.vectorMb, wantSat, netOk, kindFailed);
+            off.drive(rec.id, rec.name, s.part, n, new GeoPoly(pd.lat, pd.lon), pd.estMb, pd.vectorMb, wantSat, wantCty ? rec.countyZoom : 0, netOk, kindFailed);
         }
         long now = android.os.SystemClock.elapsedRealtime();
         for (String k : kinds) {
-            Agg a = k.equals("vec") ? s.vec : k.equals("dem") ? s.dem : s.sat;
+            Agg a = k.equals("vec") ? s.vec : k.equals("dem") ? s.dem : k.equals("cty") ? s.cty : s.sat;
             for (int p = 1; p <= n; p++) {
                 MapDlStore.PartDef pd = rec.parts.get(p - 1);
-                double estKind = k.equals("vec") ? pd.vectorMb : k.equals("dem") ? Math.max(0, pd.estMb - pd.vectorMb) : pd.satTiles * MapLimits.SAT_TILE_KB / 1024.0;
+                double estKind = k.equals("vec") ? pd.vectorMb : k.equals("dem") ? Math.max(0, pd.estMb - pd.vectorMb)
+                        : k.equals("cty") ? countyTiles[p - 1] * CountyAerial.TILE_KB / 1024.0 : pd.satTiles * MapLimits.SAT_TILE_KB / 1024.0;
                 long estBytes = Math.round(estKind * 1048576);
                 OfflineAreas.Row r = off.row(rec.id, k, p);
                 if (r == null) { a.est += estBytes; continue; }
@@ -435,6 +478,42 @@ final class MapJob implements DownloadJob {
         } else {
             fail(l, err);
         }
+    }
+
+    // ---------------- Corbett extras: Florida Trail, wetlands, water lines ----------------
+
+    private void stepExtra(Control c, Layer layer) throws Exception {
+        final LayerRec l = rec.layer(layer);
+        startLayer(l);
+        StringBuilder summary = new StringBuilder();
+        String err;
+        if (layer == Layer.TRAIL) {
+            l.estBytes = Math.max(l.estBytes, 2 * 1048576L);
+            err = ExtraStore.fetchTrail(ctx, rec.id, rec.south, rec.west, rec.north, rec.east, wifiOnly, c::cancelled, summary, (text, bytes) -> note(l, bytes, text));
+        } else if (layer == Layer.WETLANDS) {
+            l.estBytes = Math.max(l.estBytes, 8 * 1048576L);
+            err = ExtraStore.fetchWetlands(ctx, rec.id, rec.south, rec.west, rec.north, rec.east, wifiOnly, c::cancelled, summary, (text, bytes) -> note(l, bytes, text));
+        } else {
+            l.estBytes = Math.max(l.estBytes, 4 * 1048576L);
+            err = ExtraStore.fetchWater(ctx, rec.id, rec.south, rec.west, rec.north, rec.east, wifiOnly, c::cancelled, summary, (text, bytes) -> note(l, bytes, text));
+        }
+        String kind = layer == Layer.TRAIL ? MapExtras.TRAIL : layer == Layer.WETLANDS ? MapExtras.WETLANDS : MapExtras.WATER;
+        l.done = ExtraStore.bytes(ctx, kind, rec.id);
+        if (err == null) finishLayer(l, summary.toString());
+        else { l.detail = summary.toString(); fail(l, err); }
+    }
+
+    // ---------------- FWC area information (pages and brochure) ----------------
+
+    private void stepInfo(Control c) throws Exception {
+        final LayerRec l = rec.layer(Layer.INFO);
+        startLayer(l);
+        l.estBytes = Math.max(l.estBytes, 3 * 1048576L);
+        StringBuilder summary = new StringBuilder();
+        String err = AreaInfoStore.fetch(ctx, rec.id, wifiOnly, c::cancelled, summary, (text, bytes) -> note(l, bytes, text));
+        l.done = AreaInfoStore.bytes(ctx, rec.id);
+        if (err == null) finishLayer(l, summary.toString());
+        else { l.detail = summary.toString(); fail(l, err); }
     }
 
     // ---------------- search index ----------------

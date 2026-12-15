@@ -76,6 +76,8 @@ public class MaintenanceActivity extends Activity {
         if (getIntent().getBooleanExtra(DownloadService.EXTRA_RESUME, false)) DownloadService.resume(this);   // "Manual download paused ... Tap to continue"
         tab = Math.max(0, Math.min(TABS.length - 1, getIntent().getIntExtra("tab", 0)));     // the Jeep Center opens the Manual tab this way
         render();
+        String pdf = getIntent().getStringExtra("open_pdf");         // the Map tab's FWC brochure
+        if (pdf != null) { tab = 3; render(); manual.openLink("pdf:" + pdf); }
     }
 
     @Override

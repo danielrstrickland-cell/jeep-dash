@@ -479,7 +479,7 @@ public final class MapStyle {
     /** The county photos: a raster source whose address carries MapLibre's bbox token, limited to the county's box. */
     private static String countySource(int maxZoom) {
         double[] bb = CountyAerial.bounds();
-        return q(SRC_COUNTY) + ":{\"type\":\"raster\",\"tiles\":[" + q(CountyAerial.tileTemplate()) + "],\"tileSize\":256,\"minzoom\":0,\"maxzoom\":"
+        return q(SRC_COUNTY) + ":{\"type\":\"raster\",\"tiles\":[" + q(CountyAerial.tileTemplate()) + "],\"tileSize\":256,\"minzoom\":" + CountyAerial.MIN_SOURCE_ZOOM + ",\"maxzoom\":"
                 + Math.max(10, Math.min(CountyAerial.VIEW_MAX_ZOOM, maxZoom)) + ",\"bounds\":[" + num(bb[0]) + "," + num(bb[1]) + "," + num(bb[2]) + "," + num(bb[3])
                 + "],\"attribution\":" + q(CountyAerial.ATTRIBUTION) + "}";
     }
