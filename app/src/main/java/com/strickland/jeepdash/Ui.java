@@ -21,10 +21,31 @@ import android.widget.TextView;
 final class Ui {
     private Ui() { }
 
-    static final int BG = Color.rgb(11, 14, 18), PANEL = Color.rgb(20, 26, 34), BTN = Color.rgb(29, 37, 48),
+    // The palette of the Maintenance and Manual screens: night by default, switched to the glass Day or Night ink by apply().
+    static int BG = Color.rgb(11, 14, 18), PANEL = Color.rgb(20, 26, 34), BTN = Color.rgb(29, 37, 48),
             EDGE = Color.rgb(38, 48, 62), T1 = Color.rgb(230, 236, 243), T2 = Color.rgb(143, 160, 179), T3 = Color.rgb(96, 110, 126),
             ACCENT = Color.rgb(47, 111, 224), GREEN = Color.rgb(61, 201, 119), YELLOW = Color.rgb(240, 180, 41),
             RED = Color.rgb(239, 90, 80), MUTED_DOT = Color.rgb(70, 82, 98);
+    static boolean day;
+
+    /** Takes the glass ink's colours (opaque, so panels do not show what is under them). Call before building views. */
+    static void apply(HomeGlassUi.Ink ink) {
+        day = ink.day;
+        BG = ink.bg;
+        PANEL = day ? 0xFFF8F9FD : 0xFF0E1015;
+        BTN = day ? 0xFFE4E7F5 : 0xFF1A1D26;
+        EDGE = day ? 0xFFD3D7EC : 0xFF262A35;
+        T1 = ink.text; T2 = ink.dim; T3 = ink.faint;
+        GREEN = day ? 0xFF1F9D5B : ink.good;
+        YELLOW = day ? 0xFFC98200 : ink.warn;
+        RED = day ? 0xFFD93A2E : ink.bad;
+        MUTED_DOT = ink.faint;
+    }
+
+    /** A dialog builder in the light theme by day and the dark one by night, so the dialog's text reads on its background. */
+    static AlertDialog.Builder builder(Context c) {
+        return new AlertDialog.Builder(c, day ? AlertDialog.THEME_DEVICE_DEFAULT_LIGHT : AlertDialog.THEME_DEVICE_DEFAULT_DARK);
+    }
     static final int ROW_DP = 56, CONTROL_DP = 40;
 
     /**
@@ -168,7 +189,7 @@ final class Ui {
             f[i] = field(a, hints == null ? "" : hints[i], values[i] == null ? "" : values[i], types[i]);
             box.addView(f[i], new LinearLayout.LayoutParams(-1, -2));
         }
-        AlertDialog.Builder b = new AlertDialog.Builder(a).setTitle(title).setView(scroll(a, box))
+        AlertDialog.Builder b = builder(a).setTitle(title).setView(scroll(a, box))
                 .setPositiveButton(okLabel, (d, w) -> {
                     String[] out = new String[f.length];
                     for (int i = 0; i < f.length; i++) out[i] = f[i].getText().toString().trim();

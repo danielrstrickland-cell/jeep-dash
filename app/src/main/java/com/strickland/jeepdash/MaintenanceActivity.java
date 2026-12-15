@@ -1,6 +1,5 @@
 package com.strickland.jeepdash;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
@@ -31,7 +30,7 @@ import java.util.Locale;
  * miles counted from road speed, a service log, open issues, and the manuals (own PDFs and charm.li) with
  * search. Nothing here is mandatory. Programmatic views, like EngineTestsActivity.
  */
-public class MaintenanceActivity extends Activity {
+public class MaintenanceActivity extends GlassActivity {
     private static final String[] TABS = {"Due", "Log", "Issues", "Manual"};
     private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("MMM d", Locale.US);
 
@@ -43,38 +42,49 @@ public class MaintenanceActivity extends Activity {
     private int tab;
     private String selItem = MaintSchedule.OIL, selIssue;
 
+    private int initialTab;
+    private boolean manualDay;
+
+    @Override protected String screenTitle() { return initialTab == 3 ? "Manual" : "Maintenance"; }
+
+    @Override protected String screenSubtitle() { return initialTab == 3 ? "Service manual" : "Severe schedule, service log and issues"; }
+
+    @Override protected boolean scrollBody() { return false; }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (Catalog.vehicle() != Vehicle.JEEP) { finish(); return; }
         store = MaintStore.get(this);
         m = store.m;
-        manual = new ManualPane(this, this::drawChips);
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.BG);
+        if (getIntent().getBooleanExtra(DownloadService.EXTRA_RESUME, false)) DownloadService.resume(this);   // "Manual download paused ... Tap to continue"
+        tab = Math.max(0, Math.min(TABS.length - 1, getIntent().getIntExtra("tab", 0)));     // Home's Maintenance and Manual tiles open the Manual tab this way
+        initialTab = tab;
+    }
 
+    @Override
+    protected void buildBody(LinearLayout root) {
+        if (store == null) return;
+        Ui.apply(ink);
+        if (manual == null || manualDay != ink.day) {            // the manual's views took the old colours: start it again after a Day/Night change
+            if (manual != null) manual.close();
+            manual = new ManualPane(this, this::drawChips);
+            manualDay = ink.day;
+        }
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(Ui.dp(this, 24), Ui.dp(this, 12), Ui.dp(this, 24), Ui.dp(this, 12));
-        TextView title = Ui.text(this, "Maintenance", 24, Ui.T1);
-        bar.addView(title);
+        bar.setPadding(0, 0, 0, Ui.dp(this, 10));
         tabs = new LinearLayout(this);
-        bar.addView(tabs, Ui.lp(-2, -2, 24, 0, 0, 0, this));
+        bar.addView(tabs, Ui.lp(-2, -2, 0, 0, 0, 0, this));
         View sp = new View(this);
         bar.addView(sp, new LinearLayout.LayoutParams(0, 1, 1f));
         chipsRight = new LinearLayout(this);
         chipsRight.setGravity(Gravity.CENTER_VERTICAL);
         bar.addView(chipsRight);
         root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-        root.addView(Ui.divider(this));
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
-        Ui.fitSystemBars(root);
-        setContentView(root);
-        if (getIntent().getBooleanExtra(DownloadService.EXTRA_RESUME, false)) DownloadService.resume(this);   // "Manual download paused ... Tap to continue"
-        tab = Math.max(0, Math.min(TABS.length - 1, getIntent().getIntExtra("tab", 0)));     // the Jeep Center opens the Manual tab this way
         render();
         String pdf = getIntent().getStringExtra("open_pdf");         // the Map tab's FWC brochure
         if (pdf != null) { tab = 3; render(); manual.openLink("pdf:" + pdf); }
@@ -89,7 +99,7 @@ public class MaintenanceActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (store != null && tab != 3) render();
+        if (store != null && tab != 3 && content != null) render();
     }
 
     @Override
@@ -194,7 +204,6 @@ public class MaintenanceActivity extends Activity {
         return r;
     }
 
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
     // ---------------- Due ----------------
 
@@ -399,7 +408,7 @@ public class MaintenanceActivity extends Activity {
         for (MaintSchedule.Item it : m.items) if (it.hidden) hid.add(it);
         String[] names = new String[hid.size()];
         for (int i = 0; i < names.length; i++) names[i] = hid.get(i).name;
-        new AlertDialog.Builder(this).setTitle("Tap one to show it again")
+        Ui.builder(this).setTitle("Tap one to show it again")
                 .setItems(names, (d, w) -> { hid.get(w).hidden = false; store.save(); render(); })
                 .setNegativeButton("Close", null).show();
     }
@@ -428,7 +437,7 @@ public class MaintenanceActivity extends Activity {
             f[i] = Ui.field(this, "", vals[i], types[i]);
             box.addView(f[i], new LinearLayout.LayoutParams(-1, -2));
         }
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(isNew ? "Log a job" : "Edit record").setView(Ui.scroll(this, box))
+        AlertDialog.Builder b = Ui.builder(this).setTitle(isNew ? "Log a job" : "Edit record").setView(Ui.scroll(this, box))
                 .setPositiveButton("Save", (dlg, w) -> {
                     LocalDate day;
                     try { day = LocalDate.parse(f[0].getText().toString().trim()); } catch (RuntimeException e) { toast("Date should look like 2026-12-15"); return; }

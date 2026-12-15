@@ -99,6 +99,7 @@ public final class JeepDriveReport {
     /** The stored text after adding a drive: newest first, trimmed to {@link #KEEP}. */
     public static String add(String stored, JeepDriveReport r) {
         List<JeepDriveReport> all = parseAll(stored);
+        for (JeepDriveReport x : all) if (x.startMs == r.startMs) return stored == null ? "" : stored;     // this drive is already kept
         all.add(0, r);
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < Math.min(KEEP, all.size()); i++) sb.append(all.get(i).line()).append('\n');

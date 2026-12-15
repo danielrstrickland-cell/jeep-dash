@@ -105,6 +105,8 @@ public final class TrailLog {
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         sb.append("<gpx version=\"1.1\" creator=\"Jeep Dash\" xmlns=\"http://www.topografix.com/GPX/1/1\" xmlns:jd=\"https://jeepdash.invalid/gpx/1\">\n");
         sb.append(" <metadata><name>").append(esc(name)).append("</name><desc>vehicle=").append(esc(vehicle.logTag()))
+                .append("; distance_m=").append(String.format(Locale.US, "%.0f", dist))
+                .append("; duration_s=").append(Math.max(0, (points.get(points.size() - 1).wallMs - points.get(0).wallMs) / 1000))
                 .append("; grade is smoothed altitude change over distance; roll and pitch are the dash's own estimates when the dash produced them</desc><time>")
                 .append(Instant.ofEpochMilli(points.get(0).wallMs)).append("</time></metadata>\n");
         sb.append(" <trk><name>").append(esc(name)).append("</name><type>").append(esc(vehicle.logTag())).append("</type><trkseg>\n");

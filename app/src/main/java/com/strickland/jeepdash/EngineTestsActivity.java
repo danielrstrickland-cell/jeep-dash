@@ -45,19 +45,12 @@ import java.util.Map;
  * engine-off relay and coil tests (core EngineTools). Each is locked until "Check computer matches backup" has passed in this
  * key cycle, each send asks first with a prompt naming exactly what is sent, and leaving the screen gives everything back.
  */
-public class EngineTestsActivity extends Activity implements ServiceConnection {
+public class EngineTestsActivity extends GlassActivity {
 
-    @Override
-    public void onBackPressed() { HomeNav.back(this, false); }
-    private static final int BG = Color.rgb(11, 14, 18), PANEL = Color.rgb(20, 26, 34), BTN = Color.rgb(29, 37, 48),
-            EDGE = Color.rgb(47, 59, 76), DIM = Color.rgb(143, 160, 179), AMBER = Color.rgb(240, 180, 41),
-            GOOD = Color.rgb(94, 224, 138), BAD = Color.rgb(255, 122, 107), BLUE = Color.rgb(79, 140, 255),
-            STOP = Color.rgb(198, 40, 40);
+    // Glass inks (set from the Day/Night ink each time the screen is built; one instance is on screen at a time).
+    private int BG, PANEL, BTN, EDGE, DIM, TXT, AMBER, GOOD, BAD;
+    private static final int BLUE = Color.rgb(79, 140, 255), STOP = Color.rgb(198, 40, 40);
     private static final long REFRESH_MS = 300;
-
-    private LinkService service;
-    private boolean bound;
-    private final Handler main = new Handler(Looper.getMainLooper());
 
     private CheckBox park;
     private TextView chipRpm, chipCoolant, chipSpeed, chipLink;
@@ -73,17 +66,21 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
     private int idleRpm = EngineTools.IDLE_DEFAULT_RPM;
     private final Map<String, TextView> toolButtons = new java.util.HashMap<>();
 
+    @Override protected String screenTitle() { return "Engine tools"; }
+
+    @Override protected String screenSubtitle() { return "Tests only read and run; the tools at the bottom of the list change settings for a while"; }
+
+    @Override protected boolean scrollBody() { return false; }
+
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        setContentView(build());
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        bound = bindService(new Intent(this, LinkService.class), this, Context.BIND_AUTO_CREATE);
         main.post(this::refresh);
     }
 
@@ -92,37 +89,22 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         main.removeCallbacksAndMessages(null);
         // Leaving the screen stops any test: nothing may run that the owner cannot see and stop.
         if (service != null) service.stopTests();
-        service = null;
-        if (bound) {
-            unbindService(this);
-            bound = false;
-        }
         super.onStop();
     }
 
-    @Override
-    public void onServiceConnected(ComponentName name, IBinder binder) {
-        service = ((LinkService.LocalBinder) binder).service();
-    }
-
-    @Override
-    public void onServiceDisconnected(ComponentName name) { service = null; }
-
     // ---------------- layout ----------------
 
-    private View build() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BG);
+    @Override
+    protected void buildBody(LinearLayout root) {
+        BG = ink.bg; PANEL = ink.panel; BTN = ink.chip; EDGE = ink.panelEdge; DIM = ink.dim; TXT = ink.text;
+        AMBER = ink.warn; GOOD = ink.good; BAD = ink.bad;
+        boolean parked = park != null && park.isChecked();
+        buttons.clear(); toolButtons.clear(); dropValue.clear(); dropNote.clear(); dropBar.clear();
 
         LinearLayout top = row();
-        top.setBackgroundColor(PANEL);
-        top.setPadding(dp(18), dp(10), dp(18), dp(10));
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = text("Engine tests", 22, Color.WHITE);
-        top.addView(title);
-        TextView sub = text("   tests only read and run · the tools at the bottom of the list change settings for a while", 13, DIM);
-        top.addView(sub, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        top.setPadding(0, 0, 0, dp(10));
+        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         chipRpm = chip(top);
         chipCoolant = chip(top);
         chipSpeed = chip(top);
@@ -134,14 +116,15 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
 
         // left: the tests
         LinearLayout left = column();
-        left.setPadding(dp(16), dp(12), dp(16), dp(12));
+        left.setPadding(0, 0, dp(16), dp(12));
         ScrollView leftScroll = new ScrollView(this);
         leftScroll.addView(left);
         body.addView(leftScroll, new LinearLayout.LayoutParams(dp(400), ViewGroup.LayoutParams.MATCH_PARENT));
 
         park = new CheckBox(this);
         park.setText("Shifter in Park");
-        park.setTextColor(Color.WHITE);
+        park.setTextColor(TXT);
+        park.setChecked(parked);
         park.setTextSize(16);
         park.setPadding(dp(8), dp(10), dp(8), dp(10));
         park.setBackground(box(PANEL, AMBER));
@@ -174,14 +157,14 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
 
         // right: the test under way and the results
         LinearLayout right = column();
-        right.setPadding(dp(18), dp(12), dp(18), dp(12));
+        right.setPadding(dp(8), 0, 0, dp(12));
         body.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
         LinearLayout live = row();
         live.setBackground(box(PANEL, AMBER));
         live.setPadding(dp(16), dp(12), dp(12), dp(12));
         LinearLayout liveLeft = column();
-        liveName = text("No test running", 22, Color.WHITE);
+        liveName = text("No test running", 22, TXT);
         liveTime = text("Pick a test on the left.", 13, AMBER);
         liveLeft.addView(liveName);
         liveLeft.addView(liveTime);
@@ -203,7 +186,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         liveNote = text("", 13, DIM);
         liveLeft.addView(liveNote);
         live.addView(liveLeft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        stop = text("STOP", 32, Color.WHITE);
+        stop = text("STOP", 32, 0xFFFFFFFF);
         stop.setTypeface(Typeface.DEFAULT_BOLD);
         stop.setGravity(Gravity.CENTER);
         stop.setBackground(box(STOP, STOP));
@@ -222,7 +205,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
             LinearLayout r = row();
             r.setGravity(Gravity.CENTER_VERTICAL);
             r.setPadding(0, dp(3), 0, dp(3));
-            r.addView(text("Cyl " + c, 15, Color.WHITE), new LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.WRAP_CONTENT));
+            r.addView(text("Cyl " + c, 15, TXT), new LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.WRAP_CONTENT));
             LinearLayout track = row();
             track.setBackground(box(BTN, BTN));
             View bar = new View(this);
@@ -244,7 +227,6 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         resultsText = text("Each test and its readings are saved in Downloads/JeepDash as engine-test-….csv.", 12, DIM);
         resultsText.setPadding(0, dp(8), 0, 0);
         res.addView(resultsText);
-        return root;
     }
 
     // ---------------- engine tools (changes settings for a while) ----------------
@@ -271,7 +253,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         step.setGravity(Gravity.CENTER_VERTICAL);
         TextView minus = button("−50", "rpm");
         minus.setOnClickListener(v -> { idleRpm = EngineTools.stepIdle(idleRpm, -EngineTools.IDLE_STEP_RPM); });
-        idleLabel = text("", 22, Color.WHITE);
+        idleLabel = text("", 22, TXT);
         idleLabel.setGravity(Gravity.CENTER);
         TextView plus = button("+50", "rpm");
         plus.setOnClickListener(v -> { idleRpm = EngineTools.stepIdle(idleRpm, EngineTools.IDLE_STEP_RPM); });
@@ -535,8 +517,8 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
             ActuatorTests.Test t = ActuatorTests.byId(e.getKey());
             boolean now = busy && run != null && !run.finished() && run.test.id.equals(t.id);
             ActuatorRun done = results.get(t.id);
-            int edge = now ? AMBER : done != null ? Color.rgb(58, 110, 76) : EDGE;
-            e.getValue().setBackground(box(now ? Color.rgb(42, 36, 16) : BTN, edge));
+            int edge = now ? AMBER : done != null ? GOOD : EDGE;
+            e.getValue().setBackground(box(now ? alpha(AMBER, 0x33) : BTN, edge));
             String sub = now ? "running" : done != null && done.rpmDrop() != null && t.id.startsWith("cyl")
                     ? String.format(Locale.US, "%+.0f rpm", -done.rpmDrop())
                     : t.when == ActuatorTests.When.ENGINE_OFF ? t.seconds + " s" : e.getValue().getTag().toString();
@@ -586,7 +568,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         TextView b = new TextView(this);
         b.setTag(sub);
         b.setGravity(Gravity.CENTER);
-        b.setTextColor(Color.WHITE);
+        b.setTextColor(TXT);
         b.setTextSize(16);
         b.setPadding(dp(6), dp(10), dp(6), dp(10));
         b.setBackground(box(BTN, EDGE));
@@ -621,7 +603,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
 
     private TextView number(LinearLayout parent, String label) {
         LinearLayout c = column();
-        TextView v = text("—", 32, Color.WHITE);
+        TextView v = text("—", 32, TXT);
         c.addView(v);
         c.addView(text(label, 11, DIM));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -641,7 +623,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
         return t;
     }
 
-    private static void setChip(TextView t, String s, boolean ok) {
+    private void setChip(TextView t, String s, boolean ok) {
         t.setText("● " + s);
         t.setTextColor(ok ? GOOD : BAD);
     }
@@ -671,6 +653,7 @@ public class EngineTestsActivity extends Activity implements ServiceConnection {
     }
 
     private GradientDrawable box(int fill, int edge) {
+        if (fill == PANEL) return HomeGlassUi.panel(this, ink, 14);       // glass panels
         GradientDrawable g = new GradientDrawable();
         g.setColor(fill);
         g.setCornerRadius(dp(10));

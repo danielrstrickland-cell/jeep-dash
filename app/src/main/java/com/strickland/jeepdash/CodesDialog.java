@@ -105,12 +105,17 @@ final class CodesDialog {
 
     private void confirmClear() {
         if (busy || codes == null || codes.isEmpty()) return;
+        confirmClear(activity, codes, this::clear);
+    }
+
+    /** The "Clear these codes?" question, with the codes it is about to erase; {@code yes} runs only after Clear is tapped. */
+    static void confirmClear(Activity activity, List<Integer> codes, Runnable yes) {
         int n = codes.size();
         new AlertDialog.Builder(activity)
                 .setTitle(n == 1 ? "Clear this code?" : "Clear these " + n + " codes?")
                 .setMessage(CodeText.listing(codes) + "\n\nThis erases them from the engine computer. The engine must be"
                         + " stopped with the key on. A fault that is still there will set its code again.")
-                .setPositiveButton("Clear", (d, w) -> clear())
+                .setPositiveButton("Clear", (d, w) -> yes.run())
                 .setNegativeButton("Cancel", null)
                 .show();
     }

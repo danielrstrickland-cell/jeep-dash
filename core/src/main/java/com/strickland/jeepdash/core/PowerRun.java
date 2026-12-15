@@ -99,8 +99,8 @@ public final class PowerRun {
         /** The run as a CSV with a vehicle column. */
         public String csv(Vehicle v) {
             StringBuilder sb = new StringBuilder();
-            sb.append("# power run: ").append(String.format(Locale.US, "mass %.0f lb, peak %.1f whp at %.1f mph, avg %.1f whp, %.2f s, aero %s",
-                    massLb, peakWhp, peakAtMph, avgWhp, seconds, aero ? "on" : "off")).append('\n');
+            sb.append("# power run: ").append(String.format(Locale.US, "mass %.0f lb, peak %.1f whp at %.1f mph, avg %.1f whp, %.2f s, aero %s, range %.0f-%.0f mph",
+                    massLb, peakWhp, peakAtMph, avgWhp, seconds, aero ? "on" : "off", startMph, endMph)).append('\n');
             sb.append("time_s,vehicle,mph,gps_mph,rpm,accel_mps2,whp\n");
             long t0 = points.isEmpty() ? 0 : points.get(0).ms;
             for (Point p : points)

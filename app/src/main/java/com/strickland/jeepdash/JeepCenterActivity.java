@@ -101,7 +101,6 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
     private boolean raw, frozen, extraMarkPending;
     private final CenterHistory history = new CenterHistory();
     private final List<RowView> rowViews = new ArrayList<>();
-    private LabView lab;
     private TextView systemText;
     private LinearLayout systemHolder, logsHolder;
     private List<CenterLogs.Entry> logEntries = new ArrayList<>();
@@ -165,7 +164,6 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
     protected void onStop() {
         main.removeCallbacksAndMessages(null);
         stopRec();
-        if (lab != null) lab.stop();
         if (map != null) map.stop();
         if (service != null && !leavingForChild) service.setActiveParams(new LinkedHashSet<>(Arrays.asList("rpm", "batt_v", "coolant")));
         service = null;
@@ -281,7 +279,6 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         systemText = null;
         systemHolder = null;
         logsHolder = null;
-        if (lab != null) { lab.stop(); lab = null; }
         if (map != null && t != CenterTabs.Tab.MAP) { map.destroy(); mapHolder.removeAllViews(); map = null; }     // the map's GL surface is freed off its tab
         scroll.setVisibility(t == CenterTabs.Tab.MAP ? View.GONE : View.VISIBLE);
         mapHolder.setVisibility(t == CenterTabs.Tab.MAP ? View.VISIBLE : View.GONE);
@@ -309,7 +306,6 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
             case CODES: buildCodes(); break;
             case REPORTS: buildReports(); break;
             case TESTS: buildTests(); break;
-            case LAB: lab = new LabView(this, () -> service); body.addView(lab); break;
             case LOGS: buildLogs(); break;
             case MAINTENANCE: openMaintenance(0); break;
             case MANUAL: openMaintenance(3); break;
@@ -567,7 +563,6 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
                 writeRec(v, now);
             }
         }
-        if (tab == CenterTabs.Tab.LAB && lab != null) lab.tick();
         if (tab == CenterTabs.Tab.SYSTEM && systemHolder != null && (now / TICK_MS) % 3 == 0) refreshSystem();
         main.postDelayed(this::tick, TICK_MS);
     }
@@ -752,7 +747,7 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
 
     private void buildReports() {
         body.addView(button("Drive report (warm-up, idle MAP and trim, volts, trends)", true), gapped());
-        body.getChildAt(0).setOnClickListener(v -> child(new Intent(this, DriveReportActivity.class)));
+        body.getChildAt(0).setOnClickListener(v -> child(new Intent(this, DriveReportFullActivity.class)));
         List<CenterLogs.Entry> all = allLogs();
         reportList("POWER RUNS", CenterLogs.only(all, CenterLogs.Kind.POWER));
         reportList("BRAKE TESTS", CenterLogs.only(all, CenterLogs.Kind.BRAKE));

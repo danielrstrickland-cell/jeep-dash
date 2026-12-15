@@ -683,7 +683,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             case DashMenu.PROBE: startActivity(new Intent(this, ProbeActivity.class)); break;
             case DashMenu.DRIVE_REPORT: startActivity(new Intent(this, DriveReportActivity.class)); break;
             case SettingsModel.MAP_OPEN: case SettingsModel.MAP_AREAS: center(CenterTabs.Tab.MAP); break;
-            case SettingsModel.DEBUG_BUNDLE: center(CenterTabs.Tab.LOGS); break;
+            case SettingsModel.DEBUG_BUNDLE: startActivity(new Intent(this, LogsActivity.class)); break;
             case SettingsModel.GPS: MusicSession.openAppInfo(this); break;
             case SettingsModel.OFFLINE_ALL: case SettingsModel.MILKDROP:
                 if (OfflineAll.running()) OfflineAll.cancel();

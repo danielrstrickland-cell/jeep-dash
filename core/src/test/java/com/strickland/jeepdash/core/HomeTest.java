@@ -66,8 +66,10 @@ public class HomeTest {
     }
 
     public static void tabsOpenedByTiles() {
-        T.eq(CenterTabs.Tab.CODES, HomeTiles.centerTab("codes"), "codes tab");
-        T.eq(CenterTabs.Tab.LOGS, HomeTiles.centerTab("logs"), "logs tab");
+        T.eq(CenterTabs.Tab.LIVE, HomeTiles.centerTab("center"), "center tile opens Live data");
+        T.eq(null, HomeTiles.centerTab("codes"), "codes has its own screen");
+        T.eq(null, HomeTiles.centerTab("logs"), "logs has its own screen");
+        T.eq(null, HomeTiles.centerTab("lab"), "lab has its own screen");
         T.eq(null, HomeTiles.centerTab("dash"), "dash has its own screen");
     }
 
