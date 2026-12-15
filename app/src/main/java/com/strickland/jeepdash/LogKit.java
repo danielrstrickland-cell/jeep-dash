@@ -239,6 +239,20 @@ final class LogKit {
 
     static String stamp() { return new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()); }
 
+    /** The first ~1500 characters of a saved file (a trail log keeps its distance and duration in the GPX metadata); null when it cannot be read. Not on the main thread. */
+    static String headText(Context c, CenterLogs.Entry e) {
+        try (java.io.InputStream in = e.where.startsWith("file:") ? new java.io.FileInputStream(new File(e.where.substring(5)))
+                : c.getContentResolver().openInputStream(Uri.parse(e.where))) {
+            if (in == null) return null;
+            java.io.Reader r = new java.io.InputStreamReader(in, StandardCharsets.UTF_8);
+            char[] buf = new char[1500];
+            int n = r.read(buf);
+            return n <= 0 ? null : new String(buf, 0, n);
+        } catch (IOException | RuntimeException ex) {
+            return null;
+        }
+    }
+
     /** The first line of a saved file (where a power run or brake test keeps its figures); null when it cannot be read. Not on the main thread. */
     static String firstLine(Context c, CenterLogs.Entry e) {
         try (java.io.InputStream in = e.where.startsWith("file:") ? new java.io.FileInputStream(new File(e.where.substring(5)))

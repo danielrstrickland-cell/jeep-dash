@@ -28,4 +28,40 @@ public class RunFigureTest {
         T.ok(RunFigure.parse(CenterLogs.Kind.TRAIL, "# power run: mass 4180 lb, peak 1.0 whp at 2.0 mph, avg 1 whp, 7.31 s") == null, "wrong kind");
         T.ok(RunFigure.parse(CenterLogs.Kind.BRAKE, "# brake test: from x mph") == null, "damaged");
     }
+
+    public static void aPowerRunHeaderCarriesItsSpeedRange() {
+        PowerRun.Result r = PowerRun.Result.parse("1|4180|20|60|150.3|45.2|3100|120.4|7.31|140.0|0.5|0");
+        RunFigure f = RunFigure.parse(CenterLogs.Kind.POWER, r.csv(Vehicle.JEEP));      // whole file: only the first line counts
+        T.eq("20-60 mph", f.label, "the range");
+        T.eq("7.3 s", f.big, "the time");
+    }
+
+    public static void anOldPowerRunHeaderStillParsesWithoutARange() {
+        RunFigure f = RunFigure.parse(CenterLogs.Kind.POWER, "# power run: mass 4180 lb, peak 150.3 whp at 45.2 mph, avg 120.4 whp, 7.31 s, aero off");
+        T.ok(f != null && f.label == null, "old header: time only");
+        T.eq("7.3 s", f.big, "time");
+    }
+
+    public static void aBrakeTestShowsItsStartSpeed() {
+        RunFigure f = RunFigure.parse(CenterLogs.Kind.BRAKE, "# brake test: from 61.3 mph, peak 0.812 g, avg 0.640 g (accelerometer), avg 0.600 g (speed), 168.4 ft, 4.20 s");
+        T.eq("from 61 mph", f.label, "start speed");
+    }
+
+    public static void aTrailLogCarriesMilesAndDuration() {
+        TrailLog t = new TrailLog();
+        t.fix(1_000_000L, 28.0, -81.0, Double.NaN, 5, 10, Double.NaN, Double.NaN);
+        t.fix(1_000_000L + 2_520_000L, 28.05, -81.0, Double.NaN, 5, 10, Double.NaN, Double.NaN);
+        String gpx = t.gpx(Vehicle.JEEP, "trail-x");
+        T.ok(gpx != null && gpx.contains("duration_s=2520"), "duration written: " + gpx);
+        RunFigure f = RunFigure.parse(CenterLogs.Kind.TRAIL, gpx.substring(0, Math.min(1500, gpx.length())));
+        T.ok(f != null, "parsed");
+        T.eq("42 min", f.small, "duration");
+        T.ok(f.big.endsWith(" mi"), "miles: " + f.big);
+        T.eq("3.5 mi", RunFigure.parse(CenterLogs.Kind.TRAIL, "<desc>vehicle=Jeep; distance_m=5632; duration_s=4000; x").big, "metres to miles");
+        T.eq("1 h 07 min", RunFigure.parse(CenterLogs.Kind.TRAIL, "distance_m=5632; duration_s=4000").small, "long duration");
+    }
+
+    public static void anOldTrailLogGivesNothing() {
+        T.ok(RunFigure.parse(CenterLogs.Kind.TRAIL, "<?xml version=\"1.0\"?><gpx><metadata><desc>vehicle=Jeep; grade is smoothed</desc>") == null, "no figures: date and size");
+    }
 }

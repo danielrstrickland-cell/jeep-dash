@@ -29,8 +29,8 @@ import java.util.TimeZone;
  * Reports, on its own screen (Home, Reports tile): a banner for the latest drive with the figures the drive report computes
  * (warm-up, idle MAP, trim, volts for the Jeep; warm-up, oil, boost and bank gap for the Cayenne) and an Open report button
  * for the full drive report (DriveReportFullActivity), and below it three columns: power runs, brake tests and trail logs,
- * listed from the app's log files. A power run or brake test shows its result only when its file really carries it (the first
- * line the app writes, see RunFigure); otherwise just its date and size. Tap a file to open it, hold to share it.
+ * listed from the app's log files. A power run (speed range and time), brake test (distance, peak g, start speed) or trail log (miles and
+ * duration) shows its result only when its file really carries it (see RunFigure); otherwise just its date and size. Tap a file to open it, hold to share it.
  */
 public class DriveReportActivity extends GlassActivity {
     private final LogKit kit = new LogKit(this);
@@ -76,8 +76,8 @@ public class DriveReportActivity extends GlassActivity {
             List<CenterLogs.Entry> all = LogKit.allLogs(this);
             Map<String, RunFigure> fig = new HashMap<>();
             for (CenterLogs.Entry e : all) {
-                if (e.kind != CenterLogs.Kind.POWER && e.kind != CenterLogs.Kind.BRAKE) continue;
-                RunFigure f = RunFigure.parse(e.kind, LogKit.firstLine(this, e));
+                if (e.kind != CenterLogs.Kind.POWER && e.kind != CenterLogs.Kind.BRAKE && e.kind != CenterLogs.Kind.TRAIL) continue;
+                RunFigure f = RunFigure.parse(e.kind, LogKit.headText(this, e));
                 if (f != null) fig.put(e.where, f);
             }
             main.post(() -> {
@@ -138,10 +138,11 @@ public class DriveReportActivity extends GlassActivity {
             boolean warmStart = d.startCoolantF >= JeepDriveReport.WARM_F;
             tiles.add(new String[]{"Warm-up", Double.isNaN(d.warmMin) ? (warmStart ? "warm" : "—") : clock(d.warmMin),
                     Double.isNaN(d.warmMin) ? (warmStart ? "started warm" : "not reached") : "to 180 F", "n"});
-            tiles.add(new String[]{"Idle MAP", Double.isNaN(d.idleMap) ? "—" : String.format(Locale.US, "%.0f kPa", d.idleMap), Double.isNaN(d.idleMap) ? "no warm idle" : "warm idle", "n"});
+            String mapD = DriveDelta.idleMap(series(jdrives, 1)), trimD = DriveDelta.trim(series(jdrives, 2)), voltD = DriveDelta.volts(series(jdrives, 3));
+            tiles.add(new String[]{"Idle MAP", Double.isNaN(d.idleMap) ? "—" : String.format(Locale.US, "%.0f kPa", d.idleMap), Double.isNaN(d.idleMap) ? "no warm idle" : "warm idle", "n", mapD});
             tiles.add(new String[]{"Trim", Double.isNaN(d.idleLtft) ? "—" : String.format(Locale.US, "%+.1f%%", d.idleLtft), Double.isNaN(d.idleLtft) ? "no warm idle" : "long-term, idle",
-                    Double.isNaN(d.idleLtft) ? "n" : Math.abs(d.idleLtft) > 15 ? "w" : "g"});
-            tiles.add(new String[]{"Volts", Double.isNaN(d.minVolts) ? "—" : String.format(Locale.US, "%.1f", d.minVolts), "lowest", Double.isNaN(d.minVolts) ? "n" : d.minVolts < 13 ? "w" : "g"});
+                    Double.isNaN(d.idleLtft) ? "n" : Math.abs(d.idleLtft) > 15 ? "w" : "g", trimD});
+            tiles.add(new String[]{"Volts", Double.isNaN(d.minVolts) ? "—" : String.format(Locale.US, "%.1f", d.minVolts), "lowest", Double.isNaN(d.minVolts) ? "n" : d.minVolts < 13 ? "w" : "g", voltD});
             if (d.stalls > 0) tiles.add(new String[]{"Stalls", String.valueOf(d.stalls), d.stalls == 1 ? "stall" : "stalls", "w"});
         } else if (!jeep && !drives.isEmpty()) {
             DriveReport d = drives.get(0);
@@ -180,6 +181,16 @@ public class DriveReportActivity extends GlassActivity {
         return p;
     }
 
+    /** One figure per drive, newest first (NaN where the drive had none): 1 idle MAP, 2 idle long-term trim, 3 lowest volts. */
+    private static double[] series(List<JeepDriveReport> js, int which) {
+        double[] out = new double[js.size()];
+        for (int i = 0; i < out.length; i++) {
+            JeepDriveReport d = js.get(i);
+            out[i] = which == 1 ? d.idleMap : which == 2 ? d.idleLtft : d.minVolts;
+        }
+        return out;
+    }
+
     private View tile(String[] t) {
         LinearLayout f = new LinearLayout(this);
         f.setOrientation(LinearLayout.VERTICAL);
@@ -189,6 +200,12 @@ public class DriveReportActivity extends GlassActivity {
         v.setPadding(0, px(2), 0, px(2));
         f.addView(v);
         f.addView(HomeGlassUi.text(this, t[2], 12, "g".equals(t[3]) ? ink.good : "w".equals(t[3]) ? ink.warn : ink.dim, HomeGlassUi.REG));
+        if (t.length > 4 && t[4] != null) {                     // how it compares with the drives before (real stored figures only)
+            TextView c = HomeGlassUi.text(this, t[4], 11, ink.dim, HomeGlassUi.REG);
+            c.setSingleLine(false);
+            c.setMaxWidth(px(150));
+            f.addView(c);
+        }
         LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         l.rightMargin = px(12);
         f.setLayoutParams(l);
@@ -220,6 +237,7 @@ public class DriveReportActivity extends GlassActivity {
         r.addView(HomeGlassUi.text(this, LogNames.when(e.timeMs, TimeZone.getDefault()), 14, ink.dim, HomeGlassUi.REG));
         RunFigure f = figures.get(e.where);
         if (f != null) {
+            if (f.label != null) r.addView(HomeGlassUi.text(this, f.label, 16, ink.text, HomeGlassUi.REG));
             TextView big = HomeGlassUi.text(this, f.big, 32, ink.text, HomeGlassUi.THIN);
             big.setPadding(0, px(2), 0, px(2));
             r.addView(big);

@@ -55,4 +55,16 @@ public class CodeSnapshotsTest {
         T.eq("Warm-up slower by 1:00 vs the last 2 drives", DriveDelta.warmUp(new double[]{5.0, 4.0, Double.NaN, 4.0}), "NaN skipped");
         T.eq("Warm-up about the same vs the last 5 drives", DriveDelta.warmUp(new double[]{4, 4, 4, 4, 4, 4, 100}), "only five used");
     }
+
+    public static void trimMapAndVoltsCompareWithEarlierDrives() {
+        T.ok(DriveDelta.trim(new double[]{2.0}) == null, "one drive: nothing");
+        T.ok(DriveDelta.trim(new double[]{Double.NaN, 2.0}) == null, "latest has no figure");
+        T.ok(DriveDelta.idleMap(new double[]{34, Double.NaN}) == null, "no earlier figure");
+        T.eq("about the same vs the last drive", DriveDelta.trim(new double[]{2.5, 3.0}), "within a point");
+        T.eq("higher by 3.0 points vs the last 2 drives", DriveDelta.trim(new double[]{5.0, 2.0, Double.NaN, 2.0}), "trim up");
+        T.eq("lower by 3 kPa vs the last drive", DriveDelta.idleMap(new double[]{31, 34}), "MAP down");
+        T.eq("about the same vs the last drive", DriveDelta.idleMap(new double[]{35, 34}), "MAP within 2");
+        T.eq("lower by 0.4 V vs the last 3 drives", DriveDelta.volts(new double[]{13.6, 14.0, 14.0, 14.0}), "volts down");
+        T.eq("about the same vs the last 5 drives", DriveDelta.volts(new double[]{14, 14.1, 14, 14, 14, 14, 9}), "only five used");
+    }
 }
