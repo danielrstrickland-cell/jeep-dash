@@ -31,4 +31,9 @@ public final class TrackReader {
     public static String wayTags(OsmPathElement e) {
         return e == null || e.message == null ? null : e.message.wayKeyValues;
     }
+
+    /** The tags of the junction node a track point is ("highway=traffic_signals"), or null when that node carries none the profile's tag table knows. */
+    public static String nodeTags(OsmPathElement e) {
+        return e == null || e.message == null ? null : e.message.nodeKeyValues;
+    }
 }

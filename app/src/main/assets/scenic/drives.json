@@ -1,0 +1,33 @@
+{
+ "version": 1,
+ "source": "Hand-picked by Claude for Dan (Dec 2026). Waypoints were snapped to the named road in Overture Maps transportation data 2026-11-18.0 (ODbL, includes OpenStreetMap). The tablet routes between them with scenic.brf, so the line follows the real roads.",
+ "drives": [
+  {"id": "a1a-delray-pb", "name": "A1A, Delray Beach to Palm Beach", "area": "Palm Beach County coast", "tags": ["water"], "loop": false,
+   "notes": "Ocean and Intracoastal views the whole way, 30-35 mph. Boynton Inlet and Lake Worth Beach have parking. South Ocean Blvd near Southern Blvd can be closed for security at times.",
+   "via": [[26.45933,-80.05868],[26.54489,-80.04348],[26.56904,-80.04045],[26.61513,-80.03862],[26.66003,-80.03683],[26.70505,-80.03335]]},
+  {"id": "pb-island", "name": "Palm Beach island, Ocean Blvd", "area": "Palm Beach", "tags": ["water"], "loop": true,
+   "notes": "Royal Palm Way out, Ocean Blvd north, County Rd back, Royal Poinciana Way to the Flagler bridge. North Ocean Blvd ends at the inlet: the route turns back before it.",
+   "via": [[26.70584,-80.04224],[26.70505,-80.03335],[26.75485,-80.03658],[26.74001,-80.03657],[26.71810,-80.04200]]},
+  {"id": "juno-jupiter", "name": "Juno Beach and Jupiter A1A", "area": "Juno Beach to Jupiter", "tags": ["water"], "loop": false,
+   "notes": "Ocean Drive past Juno pier, A1A to Jupiter Beach Rd and the inlet. Busy on weekend mornings.",
+   "via": [[26.86506,-80.05412],[26.88988,-80.05650],[26.92981,-80.07039],[26.93859,-80.07151]]},
+  {"id": "jupiter-island", "name": "Jupiter Island, Beach Rd to Hobe Sound", "area": "Tequesta to Hobe Sound", "tags": ["water", "canopy"], "loop": false,
+   "notes": "CR 707 South Beach Rd under sea grape and oak, Blowing Rocks Preserve (paid lot), out over the Hobe Sound bridge. Jupiter Island enforces 35 mph closely; no roadside parking.",
+   "via": [[26.97066,-80.08166],[26.98375,-80.08653],[27.03183,-80.10062],[27.06367,-80.12452],[27.06046,-80.13376]]},
+  {"id": "indian-river", "name": "Indian River Dr and Hutchinson Island", "area": "Jensen Beach to Fort Pierce", "tags": ["water"], "loop": true,
+   "notes": "Indian River Drive north along the river (narrow, 35 mph), Fort Pierce causeway, A1A south on Hutchinson Island, Jensen Beach causeway back. Good Port St. Lucie day.",
+   "via": [[27.25433,-80.22939],[27.33000,-80.27000],[27.40038,-80.30430],[27.46065,-80.31277],[27.43324,-80.28456],[27.33707,-80.23583],[27.27015,-80.20468],[27.25433,-80.22939]]},
+  {"id": "martin-grade", "name": "Martin Grade canopy to Indiantown", "area": "Stuart to Indiantown", "tags": ["canopy"], "loop": false,
+   "notes": "CR 714 Martin Highway (Martin Grade Scenic Highway): the west part runs under old oaks. Narrow, no shoulders, watch for cyclists. Allapatah Rd south to Indiantown.",
+   "via": [[27.16152,-80.32997],[27.16157,-80.40008],[27.16181,-80.45998],[27.10001,-80.48182],[27.01203,-80.45367]]},
+  {"id": "lake-o", "name": "Lake Okeechobee east shore", "area": "Indiantown to Belle Glade", "tags": ["water", "rural"], "loop": false,
+   "notes": "Full day. Kanner Hwy to Port Mayaca, US 98/441 south past Canal Point and Pahokee (marina and levee-top views), Belle Glade; home on SR 80. Few fuel stops west of Indiantown: fill up first.",
+   "via": [[27.01203,-80.45367],[26.98578,-80.61014],[26.86306,-80.63125],[26.82340,-80.66578],[26.68400,-80.66789]]},
+  {"id": "loxahatchee", "name": "Loxahatchee back roads", "area": "Northlake to Jupiter", "tags": ["rural", "canopy"], "loop": false,
+   "notes": "Seminole Pratt Whitney Rd past Corbett's edge, Indiantown Rd east past Riverbend Park and the Loxahatchee River.",
+   "via": [[26.80992,-80.29363],[26.94256,-80.24999],[26.93475,-80.15207]]},
+  {"id": "corbett", "name": "J.W. Corbett (dirt)", "area": "Corbett WMA", "tags": ["dirt"], "loop": false, "dirt": true, "fwcArea": "J.W. Corbett",
+   "notes": "Dirt roads. Needs an FWC daily-use permit or WMA permit. Closed two weeks before archery season; wear orange on hunt days. Roads flood in the wet season. Routes to the nearest FWC entrance from the map's Corbett data.",
+   "via": []}
+ ]
+}
