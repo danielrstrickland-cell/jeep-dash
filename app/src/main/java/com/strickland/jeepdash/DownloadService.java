@@ -5,9 +5,9 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -20,68 +20,130 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
 
 import com.strickland.jeepdash.core.DownloadJob;
 import com.strickland.jeepdash.core.DownloadPolicy;
 import com.strickland.jeepdash.core.DownloadQueue;
+import com.strickland.jeepdash.core.MapDl;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 
 /**
- * The shared download service: a true foreground service (dataSync) that runs queued {@link DownloadJob}s one at a time, in the
- * order queued, whatever the screens do. No activity starts, binds to or stops it except through the static calls below (Pause
- * and Stop are explicit owner actions). To add work: register a job factory once ({@link #register}, from DashApp.onCreate) and
- * call {@link #enqueue}; see docs/CODEMAP.md.
+ * The shared download service: one foreground (dataSync) service that runs queued {@link DownloadJob}s in parallel lanes
+ * ({@link DownloadQueue#laneOf}: the charm.li manual, the map areas, the routing data, the Butler voice), one job at a time per lane
+ * in the order queued, whatever the screens do. A long manual download therefore never holds up a map, and a job waiting for Wi-Fi or
+ * for a busy server holds up only its own lane. Each lane keeps the politeness limits of the host it talks to inside its jobs
+ * (CharmNet for charm.li, MapKit for OpenFreeMap, USGS and the county). The scheduling rules live in core/DownloadQueue (tested).
  *
- * Staying alive with the screen off: a partial wake lock held per batch of work (with a timeout as a safety net, dropped while
- * waiting for Wi-Fi or backing off), a Wi-Fi lock while the service runs, START_STICKY plus a persisted queue with a
- * "wantRunning" flag (restarted from a null intent, and by {@link #resumeIfWanted} when the app is next in front, because
- * Android 12+ will not start a data-sync service from the background), and the owner's battery-optimization exemption (offered
- * once in the charm box). A Wi-Fi-only job waits for an unmetered network with a NetworkCallback and shows "Waiting for Wi-Fi".
- * Android 15's six-hour daily limit ends in onTimeout: the place is saved and a normal notification asks to tap to continue.
+ * No activity starts, binds to or stops it except through the static calls below. To add work: register a job factory once
+ * ({@link #register}, from DashApp.onCreate) and call {@link #enqueue}; see docs/CODEMAP.md. The owner's controls (also on the
+ * Downloads screen): pause, resume, cancel, retry and move to top per job, and pause all. Each one is logged with the tag DLQ.
+ *
+ * Pause and Stop: both end every running step at its next check, then call {@link DownloadJob#onHalt} on the job (the map job sets its
+ * MapLibre regions inactive there; before, only a Stopped thrown inside a step did that, so pausing between steps left the regions
+ * downloading). Pause leaves a "Paused" notification with Resume; Stop removes the notification and stops the service. Neither drops
+ * a job or its place: the queue keeps every job (paused) and the service is not started again until the owner resumes.
+ *
+ * Staying alive with the screen off: a partial wake lock held while a step runs (a timeout as a safety net, dropped while waiting for
+ * Wi-Fi or backing off), a Wi-Fi lock while any lane runs, START_STICKY plus a persisted queue with a "wantRunning" flag (restarted
+ * from a null intent, and by {@link #resumeIfWanted} when the app is next in front, because Android 12+ will not start a data-sync
+ * service from the background), and the owner's battery-optimization exemption (offered once in the charm box). A Wi-Fi-only job waits
+ * for an unmetered network with a NetworkCallback. Android 15's six-hour daily limit ends in onTimeout: places are saved, everything is
+ * paused and a normal notification asks to tap to continue.
  */
 public final class DownloadService extends Service {
     static final String ACTION_START = "com.strickland.jeepdash.download.START", ACTION_PAUSE = "com.strickland.jeepdash.download.PAUSE",
-            ACTION_STOP = "com.strickland.jeepdash.download.STOP";
-    /** Extra on the Maintenance screen's intent: restart the downloads (the "tap to continue" notification). */
+            ACTION_STOP = "com.strickland.jeepdash.download.STOP", ACTION_RESUME = "com.strickland.jeepdash.download.RESUME";
+    /** Extra on the Downloads screen's intent: restart the downloads (the "tap to continue" notification). */
     static final String EXTRA_RESUME = "resume_downloads";
     private static final String CHANNEL = "offline_manual", CHANNEL_ALERT = "offline_manual_alert";
     private static final int NOTIFICATION_ID = 41, ALERT_ID = 42;
+    /** One request code per PendingIntent (never shared, so Android never hands back a stale one); all are FLAG_IMMUTABLE | FLAG_UPDATE_CURRENT. */
+    private static final int RC_OPEN = 10, RC_PAUSE = 11, RC_RESUME = 12, RC_STOP = 13, RC_ALERT = 14;
     private static final String BATTERY_TIP_KEY = "dl_battery_tip_done";
+    static final String LOG = DownloadPolicy.LOG_TAG;
 
     enum State { IDLE, QUEUED, RUNNING, WAITING_WIFI, BACKOFF, PAUSED, LOW_STORAGE, TIMED_OUT, DONE, ERROR }
 
     /** Builds the job for a queued entry (after a restart too); null when the entry is no longer valid. */
     interface Factory { DownloadJob create(Context c, DownloadQueue.Entry e); }
 
+    /** What is known of a job that is running or ran last (the screens read it; the service writes it). */
+    static final class Job {
+        final String id, title, lane;
+        final boolean wifiOnly;
+        volatile State state = State.RUNNING;
+        volatile String line = "";
+        volatile long done, total, bytes = -1, bytesTotal = -1, eta = -1;
+        volatile double bps;
+        volatile boolean cancel, running, inBatch, lowStorage;
+        volatile DownloadJob job;
+        final MapDl.Speed speed = new MapDl.Speed(), unitSpeed = new MapDl.Speed();
+
+        Job(DownloadQueue.Entry e) { id = e.id; title = e.title; lane = e.lane; wifiOnly = e.wifiOnly; }
+    }
+
+    /** One line of the Downloads screen. */
+    static final class Row {
+        String id, title, lane, laneLabel, reason = "", line = "";
+        State state = State.QUEUED;
+        double fraction = -1, bps;
+        long bytes = -1, bytesTotal = -1, eta = -1;
+        boolean pausedOwn, failed, big;
+    }
+
     // ---------------- what the screens read ----------------
 
-    static volatile State state = State.IDLE;      // of the current job
-    static volatile String currentId;              // the job the state belongs to (the last one, once all are done)
-    static volatile String message = "";
-    static volatile String line = "";              // "Manual: 2,345 of 9,870 · engine and fuel ready"
-    static volatile int doneNow, totalNow;
-    static volatile boolean running;               // the worker is alive
-
     private static final Map<String, Factory> FACTORIES = new ConcurrentHashMap<>();
+    private static final Map<String, Job> JOBS = new ConcurrentHashMap<>();
     private static final Map<String, State> ENDED = new ConcurrentHashMap<>();
     private static final CopyOnWriteArrayList<Runnable> LISTENERS = new CopyOnWriteArrayList<>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final InheritableThreadLocal<Job> CUR = new InheritableThreadLocal<>();     // the job a thread works for (worker threads a job starts inherit it)
+    private static final Map<String, Thread> LANES = new HashMap<>();       // lane -> its thread; guarded by DownloadService.class
+    private static final Set<String> RUNNING = new LinkedHashSet<>();       // ids of jobs being run now; guarded by DownloadService.class
     private static volatile DownloadService instance;
     private static DownloadQueue queue;            // guarded by DownloadService.class
-    private static volatile boolean posted;
-    private static volatile long lastPublish;
+    private static Context app;
+    private static volatile boolean posted, timedOut, stopRequested;
+    private static volatile String timeoutText = "", blockedNote = "", lastFinished = "";
+    private static volatile long lastPublish, lastPersist;
 
-    static boolean active() { return state == State.QUEUED || state == State.RUNNING || state == State.WAITING_WIFI || state == State.BACKOFF; }
+    /** True when a job is running or waiting for its network or a server (not paused, not finished). */
+    static boolean active() {
+        synchronized (DownloadService.class) {
+            if (queue == null || !queue.wantRunning()) return false;
+            return !RUNNING.isEmpty() || !queue.lanesWithWork(RUNNING).isEmpty();
+        }
+    }
+
+    /** True when a job whose id starts with prefix is running or eligible to run (the Map tab watches the map jobs only, a manual download beside them does not count). */
+    static boolean activeMaps() { return activePrefix("map:"); }
+
+    static boolean activePrefix(String prefix) {
+        synchronized (DownloadService.class) {
+            if (queue == null || !queue.wantRunning()) return false;
+            for (DownloadQueue.Entry e : queue.all()) if (e.id.startsWith(prefix) && e.failure == null && !e.paused) return true;
+            return false;
+        }
+    }
+
+    private static boolean isRunning() { synchronized (DownloadService.class) { return !LANES.isEmpty(); } }
 
     // ---------------- the API other features use ----------------
 
@@ -90,45 +152,44 @@ public final class DownloadService extends Service {
 
     /** Loads the saved queue (a small file); call from Application.onCreate. */
     static void init(Context c) {
-        Context a = c.getApplicationContext();
-        synchronized (DownloadService.class) {
-            DownloadQueue q = queue(a);
-            DownloadQueue.Entry e = q.current();
-            if (e != null && currentId == null) {
-                currentId = e.id;
-                state = q.wantRunning() ? State.QUEUED : State.PAUSED;
-            }
-        }
+        synchronized (DownloadService.class) { queue(c.getApplicationContext()); }
     }
 
     /**
-     * Adds a job at the back of the queue (nothing happens if it is queued already), says the owner wants downloads running and
-     * starts the service. Call from a foreground screen. wifiOnly: wait for an unmetered network (the default for jobs).
+     * Adds a job at the back of its lane (a job queued already is retried: a failure and a pause are cleared), says the owner wants
+     * downloads running and starts the service. Call from a foreground screen. wifiOnly: wait for an unmetered network (the default).
      */
     static void enqueue(Context c, String kind, String id, String title, boolean wifiOnly) {
         Context a = c.getApplicationContext();
+        boolean fresh;
         synchronized (DownloadService.class) {
             DownloadQueue q = queue(a);
-            q.add(new DownloadQueue.Entry(kind, id, title, wifiOnly));
+            fresh = q.add(new DownloadQueue.Entry(kind, id, title, wifiOnly));
+            if (!fresh) q.retry(id);
             q.setWantRunning(true);
+            timedOut = false;
+            blockedNote = "";
             persist(a);
             ENDED.remove(id);
-            if (!running) { currentId = q.current().id; state = State.QUEUED; message = ""; }
+            q.forgetRecent(id);
         }
+        Diag.info(LOG, DownloadPolicy.logLine(fresh ? "add" : "retry", id, title));
         changed();
         start(a);
     }
 
-    /** Restarts a paused or stopped-by-Android queue (the Resume button, the "tap to continue" notification). */
+    /** Resume all: restarts a paused or stopped-by-Android queue (the Resume button, the "tap to continue" notification). */
     static void resume(Context c) {
         Context a = c.getApplicationContext();
         synchronized (DownloadService.class) {
             DownloadQueue q = queue(a);
             if (q.isEmpty()) return;
             q.setWantRunning(true);
+            timedOut = false;
+            blockedNote = "";
             persist(a);
-            if (!running) { currentId = q.current().id; state = State.QUEUED; message = ""; }
         }
+        Diag.info(LOG, DownloadPolicy.logLine("resume", null, "all"));
         changed();
         start(a);
     }
@@ -137,38 +198,140 @@ public final class DownloadService extends Service {
     static void resumeIfWanted(Context c) {
         Context a = c.getApplicationContext();
         boolean go;
-        synchronized (DownloadService.class) { go = queue(a).shouldRestart(running); }
+        synchronized (DownloadService.class) { go = queue(a).shouldRestart(isRunning()); }
         if (go && DashApp.inFront()) {
-            synchronized (DownloadService.class) { if (!running) { DownloadQueue.Entry e = queue(a).current(); currentId = e.id; state = State.QUEUED; } }
             changed();
             start(a);
         }
     }
 
-    /** Pause: keeps the queue and every job's place, stops the work. Works from any screen. */
-    static void pause(Context c) { end(c, false); }
+    /** Pause all: keeps the queue and every job's place, stops the work, leaves a "Paused" notification with Resume. Works from any screen. */
+    static void pause(Context c) { pauseAll(c, false, "pause"); }
 
-    /** Stop: drops every queued job (each keeps its own place on disk, so enqueueing it again carries on). */
-    static void stop(Context c) { end(c, true); }
+    /** Stop: the same, and the notification goes too (every job stays in the list, paused, with its place). */
+    static void stop(Context c) { pauseAll(c, true, "stop"); }
 
-    private static void end(Context c, boolean clear) {
+    private static void pauseAll(Context c, boolean removeNotification, String what) {
         Context a = c.getApplicationContext();
+        boolean busy;
         synchronized (DownloadService.class) {
-            DownloadQueue q = queue(a);
-            q.setWantRunning(false);
-            if (clear) q.clear();
+            queue(a).pauseAll(true);
+            if (removeNotification) stopRequested = true;
+            for (String id : RUNNING) { Job j = JOBS.get(id); if (j != null) j.cancel = true; }
+            busy = !RUNNING.isEmpty() || !LANES.isEmpty();
             persist(a);
         }
+        Diag.info(LOG, DownloadPolicy.logLine(what, null, busy ? "all jobs" : "nothing was running"));
         DownloadService s = instance;
-        if (s != null && running) {
-            s.requestEnd(clear);
-        } else {
-            state = clear ? State.IDLE : (state == State.DONE ? State.DONE : State.PAUSED);
-            if (clear) currentId = null;
+        if (s != null) s.wakeAll();
+        if (!busy) {
             NotificationManager nm = a.getSystemService(NotificationManager.class);
-            if (nm != null && clear) nm.cancel(NOTIFICATION_ID);
-            changed();
+            try { if (nm != null && removeNotification) nm.cancel(NOTIFICATION_ID); } catch (RuntimeException e) { /* gone */ }
         }
+        changed();
+    }
+
+    /** The Pause all / Resume all toggle on the Downloads screen. */
+    static void setPausedAll(Context c, boolean paused) { if (paused) pauseAll(c, false, "pause all"); else resume(c); }
+
+    static boolean pausedAll() { synchronized (DownloadService.class) { return queue != null && !queue.wantRunning(); } }
+
+    /** Pauses one job (its place stays on disk; the lane moves on to the next job). */
+    static void pauseJob(Context c, String id) {
+        Context a = c.getApplicationContext();
+        boolean ok;
+        synchronized (DownloadService.class) {
+            ok = queue(a).setPaused(id, true);
+            Job j = JOBS.get(id);
+            if (ok && j != null && RUNNING.contains(id)) j.cancel = true;
+            persist(a);
+        }
+        if (ok) Diag.info(LOG, DownloadPolicy.logLine("pause", id, "job"));
+        DownloadService s = instance;
+        if (s != null) s.wakeAll();
+        changed();
+    }
+
+    /**
+     * Resume (a paused job) or Retry (a failed one): clears the pause and the failure and starts the service. When "pause all" is on, this
+     * job alone runs: every other job is paused on its own first, so nothing else starts by surprise.
+     */
+    static void resumeJob(Context c, String id, boolean retry) {
+        Context a = c.getApplicationContext();
+        boolean ok;
+        synchronized (DownloadService.class) {
+            DownloadQueue q = queue(a);
+            ok = q.has(id);
+            if (ok) {
+                if (!q.wantRunning()) {
+                    for (DownloadQueue.Entry e : q.all()) if (!e.id.equals(id) && !e.paused) q.setPaused(e.id, true);
+                    q.pauseAll(false);
+                }
+                q.setPaused(id, false);
+                timedOut = false;
+                blockedNote = "";
+                persist(a);
+            }
+        }
+        if (!ok) return;
+        Diag.info(LOG, DownloadPolicy.logLine(retry ? "retry" : "resume", id, "job"));
+        changed();
+        start(a);
+    }
+
+    /** Cancel: takes the job out of the list (it stops at its next check). What it already stored stays, so queueing it again carries on. */
+    static void cancelJob(Context c, String id) {
+        Context a = c.getApplicationContext();
+        DownloadQueue.Entry e;
+        synchronized (DownloadService.class) {
+            DownloadQueue q = queue(a);
+            e = q.get(id);
+            if (e == null) return;
+            q.remove(id);
+            q.recordEnded(id, e.title, System.currentTimeMillis(), "Cancelled", "");
+            Job j = JOBS.get(id);
+            if (j != null && RUNNING.contains(id)) j.cancel = true;
+            ENDED.remove(id);
+            persist(a);
+        }
+        Diag.info(LOG, DownloadPolicy.logLine("cancel", id, e.title));
+        DownloadService s = instance;
+        if (s != null) s.wakeAll();
+        changed();
+    }
+
+    /** Cancels every job whose id starts with this (Delete offline copy: "charm."). */
+    static void cancelPrefix(Context c, String prefix) {
+        Context a = c.getApplicationContext();
+        List<String> ids = new ArrayList<>();
+        synchronized (DownloadService.class) { for (DownloadQueue.Entry e : queue(a).all()) if (e.id.startsWith(prefix)) ids.add(e.id); }
+        for (String id : ids) cancelJob(a, id);
+        for (String id : new ArrayList<>(ENDED.keySet())) if (id.startsWith(prefix)) ENDED.remove(id);
+    }
+
+    /**
+     * Move to top: the job goes ahead of the other jobs of its lane. When another job of the lane is running it is stopped at its next
+     * check (it keeps its place and stays queued, next in line) so the moved job starts now.
+     */
+    static void moveToTop(Context c, String id) {
+        Context a = c.getApplicationContext();
+        boolean moved;
+        synchronized (DownloadService.class) {
+            DownloadQueue q = queue(a);
+            moved = q.moveToTop(id);
+            DownloadQueue.Entry e = q.get(id);
+            if (moved && e != null && !RUNNING.contains(id)) {
+                for (String rid : RUNNING) {
+                    Job j = JOBS.get(rid);
+                    if (j != null && j.lane.equals(e.lane) && !rid.equals(id)) j.cancel = true;
+                }
+            }
+            if (moved) persist(a);
+        }
+        Diag.info(LOG, DownloadPolicy.logLine("move to top", id, moved ? "" : "already first in its lane"));
+        DownloadService s = instance;
+        if (s != null) s.wakeAll();
+        changed();
     }
 
     static boolean isQueued(String id) { synchronized (DownloadService.class) { return queue != null && queue.has(id); } }
@@ -178,14 +341,89 @@ public final class DownloadService extends Service {
     /** How the job with this id ended (DONE and so on) after it left the queue, or IDLE. */
     static State endedState(String id) { State s = ENDED.get(id); return s == null ? State.IDLE : s; }
 
-    /** Forgets every state (Delete offline copy). */
-    static void reset(Context c) {
-        stop(c);
-        ENDED.clear();
-        state = State.IDLE;
-        currentId = null;
-        line = "";
-        doneNow = totalNow = 0;
+    /** The state of one job now: running states while a lane works on it, else what the queue says. */
+    static State stateOf(String id) {
+        synchronized (DownloadService.class) {
+            DownloadQueue.Entry e = queue == null ? null : queue.get(id);
+            if (e == null) return endedState(id);
+            Job j = JOBS.get(id);
+            if (j != null && j.running && RUNNING.contains(id)) return j.state;
+            if (e.failure != null) return j != null && j.lowStorage ? State.LOW_STORAGE : State.ERROR;
+            if (!queue.wantRunning()) return timedOut ? State.TIMED_OUT : State.PAUSED;
+            return e.paused ? State.PAUSED : State.QUEUED;
+        }
+    }
+
+    /** The job's own last status line ("Manual: 2,345 of 9,870 · engine and fuel ready"), "" before it has run. */
+    static String lineOf(String id) { Job j = JOBS.get(id); return j == null ? "" : j.line; }
+
+    /** Why a job stopped (failure text, or the Android time-limit note), "" otherwise. */
+    static String messageOf(String id) {
+        synchronized (DownloadService.class) {
+            DownloadQueue.Entry e = queue == null ? null : queue.get(id);
+            if (e != null && e.failure != null) return e.failure;
+            return timedOut && queue != null && !queue.wantRunning() ? timeoutText : "";
+        }
+    }
+
+    /** The job (id starting with prefix) a screen should show: a running one first, else the first queued. */
+    static String firstId(String prefix) {
+        synchronized (DownloadService.class) {
+            for (String id : RUNNING) if (id.startsWith(prefix)) return id;
+            if (queue != null) for (DownloadQueue.Entry e : queue.all()) if (e.id.startsWith(prefix)) return e.id;
+        }
+        return null;
+    }
+
+    /** Something to tell the owner on the Downloads screen ("Open Jeep Dash to continue", the Android time-limit note), or "". */
+    static String note() {
+        if (timedOut && pausedAll()) return timeoutText;
+        return blockedNote;
+    }
+
+    /** Every job in queue order with what the Downloads screen shows. */
+    static List<Row> rows() {
+        List<Row> out = new ArrayList<>();
+        synchronized (DownloadService.class) {
+            if (queue == null) return out;
+            boolean all = queue.wantRunning();
+            for (DownloadQueue.Entry e : queue.all()) {
+                Row r = new Row();
+                r.id = e.id; r.title = e.title; r.lane = e.lane; r.laneLabel = DownloadQueue.laneLabel(e.lane);
+                r.pausedOwn = e.paused;
+                r.failed = e.failure != null;
+                Job j = JOBS.get(e.id);
+                boolean live = j != null && j.running && RUNNING.contains(e.id);
+                r.state = stateOf(e.id);
+                if (live) {
+                    r.line = j.line; r.bytes = j.bytes; r.bytesTotal = j.bytesTotal; r.bps = j.bps; r.eta = j.eta;
+                    r.fraction = DownloadPolicy.fraction(j.bytes, j.bytesTotal, j.done, j.total);
+                } else {
+                    r.line = j != null && !j.line.isEmpty() ? j.line : "";
+                    r.bytes = e.bytes; r.bytesTotal = e.bytesTotal;
+                    r.fraction = DownloadPolicy.fraction(e.bytes, e.bytesTotal, e.done, e.total);
+                }
+                String busyWith = null;
+                for (String rid : RUNNING) { Job o = JOBS.get(rid); if (o != null && o.lane.equals(e.lane) && !rid.equals(e.id)) busyWith = o.title; }
+                r.reason = DownloadPolicy.waitReason(!all, e.paused, e.failure, live && j.state == State.WAITING_WIFI, live && j.state == State.BACKOFF, live ? null : busyWith);
+                r.big = DownloadPolicy.needsCancelConfirm(Math.max(0, r.bytes), r.bytesTotal);
+                out.add(r);
+            }
+        }
+        return out;
+    }
+
+    /** Finished and cancelled jobs, newest first. */
+    static List<DownloadQueue.Recent> recent() { synchronized (DownloadService.class) { return queue == null ? new ArrayList<>() : queue.recent(); } }
+
+    /** Clears the "done recently" list. */
+    static void clearRecent(Context c) {
+        synchronized (DownloadService.class) {
+            DownloadQueue q = queue(c.getApplicationContext());
+            for (DownloadQueue.Recent r : q.recent()) q.forgetRecent(r.id);
+            persist(c.getApplicationContext());
+        }
+        Diag.info(LOG, DownloadPolicy.logLine("clear list", null, ""));
         changed();
     }
 
@@ -194,14 +432,40 @@ public final class DownloadService extends Service {
 
     static void removeListener(Runnable r) { LISTENERS.remove(r); }
 
-    /** Jobs call this as they go: sets the notification line and counts and tells the listeners. */
+    /** Jobs call this as they go (from their lane thread or a worker thread it started): sets the status line and counts and tells the listeners. */
     static void progress(String text, int done, int total) {
-        line = text;
-        doneNow = done;
-        totalNow = total;
+        Job j = CUR.get();
+        if (j == null) return;
+        publish(j, text, done, total);
         DownloadService s = instance;
-        if (s != null && s.inBatch) s.syncLocks();      // pushes the wake lock's safety timeout out again
+        if (s != null && j.inBatch) s.syncLocks();      // pushes the wake lock's safety timeout out again
+        if (s != null) s.notifyProgress(false);
         changed();
+    }
+
+    private static void publish(Job j, String text, long done, long total) {
+        j.line = text;
+        j.done = done;
+        j.total = total;
+        long b = -1, bt = -1;
+        DownloadJob dj = j.job;
+        if (dj != null) {
+            try { b = dj.bytesDone(); bt = dj.bytesTotal(); } catch (RuntimeException e) { /* not counted */ }
+        }
+        j.bytes = b;
+        j.bytesTotal = bt;
+        long now = SystemClock.elapsedRealtime();
+        if (b >= 0) { j.speed.add(now, b); j.bps = j.speed.bps(); } else j.bps = 0;
+        j.unitSpeed.add(now, done);
+        double ups = j.unitSpeed.bps();
+        if (bt > 0 && b >= 0) j.eta = MapDl.etaSeconds(bt - b, j.bps);
+        else j.eta = total > done && ups > 0.02 ? Math.round((total - done) / ups) : -1;
+        synchronized (DownloadService.class) {
+            if (queue != null) {
+                queue.setProgress(j.id, done, total, b, bt);
+                if (now - lastPersist > 5000 && app != null) { lastPersist = now; persist(app); }
+            }
+        }
     }
 
     private static void changed() {
@@ -217,11 +481,17 @@ public final class DownloadService extends Service {
         }, Math.max(0, 500 - (now - lastPublish)));
     }
 
-    /** Moves the shown state only when it is the expected one (workers racing to say "backing off" or "running again"). */
+    /** Moves the shown state of the calling job only when it is the expected one (workers racing to say "backing off" or "running again"). */
     static boolean moveState(State from, State to) {
+        Job j = CUR.get();
+        if (j == null) return false;
+        return moveState(j, from, to);
+    }
+
+    private static boolean moveState(Job j, State from, State to) {
         synchronized (DownloadService.class) {
-            if (state != from) return false;
-            state = to;
+            if (j.state != from) return false;
+            j.state = to;
         }
         DownloadService s = instance;
         if (s != null) { s.syncLocks(); s.notifyProgress(true); }
@@ -232,13 +502,13 @@ public final class DownloadService extends Service {
     // ---------------- what a running job asks of the service ----------------
 
     /**
-     * An allowed network for this job, waiting for one if there is none (the state shows "Waiting for Wi-Fi", the wake lock is
-     * dropped meanwhile). Throws Stopped when the service stops or cancelled turns true.
+     * An allowed network for this job, waiting for one if there is none (the job shows "Waiting for Wi-Fi", the wake lock is dropped
+     * meanwhile, other lanes carry on). Throws Stopped when the job is paused or cancelled, or the service stops.
      */
     static Network awaitNetwork(boolean wifiOnly, BooleanSupplier cancelled) throws DownloadJob.Stopped {
         DownloadService s = instance;
         if (s == null) throw new DownloadJob.Stopped();
-        return s.await(wifiOnly, cancelled);
+        return s.await(CUR.get(), wifiOnly, cancelled);
     }
 
     /** True when a network this job may use is there now. */
@@ -247,12 +517,13 @@ public final class DownloadService extends Service {
         return s != null && s.pick(wifiOnly) != null;
     }
 
-    /** Sleeps up to ms, in short slices, ending early when the service stops. */
+    /** Sleeps up to ms, in short slices, ending early when the job is paused or cancelled or the service stops. */
     static void sleep(long ms, BooleanSupplier cancelled) throws DownloadJob.Stopped {
         DownloadService s = instance;
+        Job j = CUR.get();
         long end = System.currentTimeMillis() + ms;
         while (System.currentTimeMillis() < end) {
-            if (s == null || s.stop || cancelled.getAsBoolean()) throw new DownloadJob.Stopped();
+            if (s == null || (j != null && j.cancel) || cancelled.getAsBoolean()) throw new DownloadJob.Stopped();
             synchronized (s.lock) { try { s.lock.wait(Math.min(1000, Math.max(1, end - System.currentTimeMillis()))); } catch (InterruptedException e) { throw new DownloadJob.Stopped(); } }
         }
     }
@@ -290,6 +561,7 @@ public final class DownloadService extends Service {
 
     private static DownloadQueue queue(Context c) {
         synchronized (DownloadService.class) {
+            if (app == null) app = c.getApplicationContext();
             if (queue == null) {
                 File f = queueFile(c);
                 String text = null;
@@ -320,8 +592,7 @@ public final class DownloadService extends Service {
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i);
         } catch (RuntimeException e) {
             // Android will not start a data-sync service from the background: the queue is kept and restarts when the app is in front
-            state = State.PAUSED;
-            message = "Open Jeep Dash to continue the download.";
+            blockedNote = "Open Jeep Dash to continue the download.";
             Diag.warn("DOWNLOAD", "could not start the service now: " + e);
             changed();
         }
@@ -331,9 +602,7 @@ public final class DownloadService extends Service {
 
     private final Object lock = new Object();           // wakes waits (network, sleep)
     private final Object locks = new Object();          // guards the two locks below
-    private volatile boolean stop, ending, clearOnEnd, inBatch;
-    private Thread worker;
-    private volatile DownloadJob job;
+    private volatile int lastStartId;
     private volatile Network unmetered, anyNet;
     private ConnectivityManager cm;
     private ConnectivityManager.NetworkCallback unmeteredCb, defaultCb;
@@ -352,44 +621,38 @@ public final class DownloadService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        lastStartId = startId;
         String a = intent == null ? null : intent.getAction();
         // started with startForegroundService, so it must be in the foreground within a few seconds, whatever the action
         boolean fg = goForeground();
-        if (ACTION_PAUSE.equals(a)) { pause(this); if (!running) stopSelf(); return START_STICKY; }
-        if (ACTION_STOP.equals(a)) { stop(this); if (!running) stopSelf(); return START_NOT_STICKY; }
-        boolean wanted;
-        synchronized (DownloadService.class) {
-            DownloadQueue q = queue(this);
-            if (a != null && !q.isEmpty() && !q.wantRunning()) { q.setWantRunning(true); persist(this); }
-            wanted = q.wantRunning() && !q.isEmpty();
-        }
-        if (!wanted) { endForeground(!ending); stopSelf(); return START_NOT_STICKY; }
-        if (!fg) {                                       // not allowed to run in the foreground right now: leave the queue for the next time the app is in front
-            if (!running) { state = State.PAUSED; message = "Open Jeep Dash to continue the download."; changed(); }
-            stopSelf();
+        if (ACTION_PAUSE.equals(a)) pauseAll(this, false, "pause (service)");
+        else if (ACTION_STOP.equals(a)) pauseAll(this, true, "stop (service)");
+        boolean work;
+        synchronized (DownloadService.class) { work = !queue(this).lanesWithWork(RUNNING).isEmpty() || !LANES.isEmpty(); }
+        if (!work || !fg) {
+            if (work) { blockedNote = "Open Jeep Dash to continue the download."; changed(); }
+            if (!isRunning()) finishRun();
             return START_NOT_STICKY;
         }
-        if (worker != null && worker.isAlive()) {
-            if (!stop) { notifyProgress(true); return START_STICKY; }
-            try { worker.join(3000); } catch (InterruptedException e) { /* go on */ }
-        }
-        stop = false;
-        ending = false;
-        clearOnEnd = false;
-        running = true;
-        worker = new Thread(this::loop, "download");
-        worker.start();
+        ensureLanes();
         return START_STICKY;
     }
 
-    /** Android 15 stops a data-sync service after about 6 hours a day: keep the place, say so in a normal notification, stop. */
+    /** Android 15 stops a data-sync service after about 6 hours a day: keep every place, pause everything, say so in a normal notification, stop. */
     public void onTimeout(int startId, int fgsType) {
-        state = State.TIMED_OUT;
-        DownloadJob cur = job;
-        String note = cur == null || "Manual".equals(cur.title()) || cur.title().startsWith("Manual") ? DownloadPolicy.TIMEOUT_NOTE : DownloadPolicy.timeoutNote(cur.title());
-        message = note;
-        halt();
-        saveJob();
+        String note;
+        synchronized (DownloadService.class) {
+            Job first = null;
+            for (String id : RUNNING) { first = JOBS.get(id); if (first != null) break; }
+            note = first == null || first.title.startsWith("Manual") ? DownloadPolicy.TIMEOUT_NOTE : DownloadPolicy.timeoutNote(first.title);
+            timedOut = true;
+            timeoutText = note;
+            queue(this).pauseAll(true);
+            persist(this);
+            for (String id : RUNNING) { Job j = JOBS.get(id); if (j != null) j.cancel = true; }
+        }
+        Diag.info(LOG, DownloadPolicy.logLine("android limit", null, note));
+        wakeAll();
         releaseLocks();
         endForeground(true);
         postAlert(note);
@@ -401,153 +664,188 @@ public final class DownloadService extends Service {
 
     @Override
     public void onDestroy() {
-        halt();
+        synchronized (DownloadService.class) {
+            for (String id : RUNNING) { Job j = JOBS.get(id); if (j != null) j.cancel = true; }     // the lane threads end each job cleanly (onHalt), the queue keeps them
+        }
+        wakeAll();
         unwatchNetwork();
         releaseLocks();
-        if (active()) { state = State.PAUSED; message = "Paused"; }
-        running = false;
         if (instance == this) instance = null;
         changed();
         super.onDestroy();
     }
 
-    private void halt() {
-        stop = true;
+    private void wakeAll() {
         CharmNet.wake();
         synchronized (lock) { lock.notifyAll(); }
     }
 
-    private void requestEnd(boolean clear) {
-        ending = true;
-        clearOnEnd = clear;
-        halt();
-    }
+    // ---------------- the lanes ----------------
 
-    private void saveJob() {
-        DownloadJob j = job;
-        if (j != null) try { j.save(); } catch (RuntimeException e) { /* saved at the next step */ }
-    }
-
-    // ---------------- the work loop ----------------
-
-    private void loop() {
-        try {
-            holdWifi();
-            watchNetwork();
-            while (!stop) {
-                DownloadQueue.Entry e;
-                synchronized (DownloadService.class) { e = queue(this).current(); }
-                if (e == null) break;
-                Factory f = FACTORIES.get(e.kind);
-                DownloadJob j = null;
-                try { if (f != null) j = f.create(getApplicationContext(), e); } catch (RuntimeException x) { Diag.warn("DOWNLOAD", "could not build " + e + ": " + x); }
-                if (j == null) { dropEntry(e.id, State.ERROR); continue; }
-                job = j;
-                currentId = e.id;
-                line = e.title + ": starting";
-                doneNow = totalNow = 0;
-                message = "";
-                synchronized (DownloadService.class) { state = State.RUNNING; }
-                changed();
-                notifyProgress(true);
-                try {
-                    runJob(j);
-                    j.save();
-                    dropEntry(e.id, State.DONE);
-                } catch (DownloadJob.Stopped s) {
-                    j.save();
-                    if (!stop) { state = State.ERROR; message = "Stopped: the download ended early. Tap Resume."; }
-                    break;
-                } catch (DownloadJob.Failed x) {
-                    j.save();
-                    state = x.lowStorage ? State.LOW_STORAGE : State.ERROR;
-                    message = x.getMessage();
-                    break;
-                } catch (Exception x) {
-                    j.save();
-                    state = State.ERROR;
-                    message = "Stopped: " + x.getMessage();
-                    Diag.warn("DOWNLOAD", e + " failed: " + x);
-                    break;
-                }
+    /** Starts a thread for every lane that has work and none running. */
+    private void ensureLanes() {
+        List<Thread> fresh = new ArrayList<>();
+        synchronized (DownloadService.class) {
+            stopRequested = false;
+            blockedNote = "";
+            for (final String lane : queue(this).lanesWithWork(RUNNING)) {
+                if (LANES.containsKey(lane)) continue;
+                Thread t = new Thread(() -> laneLoop(lane), "download-" + lane);
+                LANES.put(lane, t);
+                fresh.add(t);
             }
+        }
+        holdWifi();
+        watchNetwork();
+        for (Thread t : fresh) t.start();
+        changed();
+        notifyProgress(true);
+    }
+
+    private void laneLoop(String lane) {
+        try {
+            while (true) {
+                DownloadQueue.Entry e;
+                synchronized (DownloadService.class) {
+                    e = queue(this).next(lane, RUNNING, en -> pick(en.wifiOnly) != null);
+                    if (e == null) { LANES.remove(lane); break; }
+                    RUNNING.add(e.id);
+                }
+                runOne(e);
+            }
+        } catch (Throwable t) {
+            Diag.warn("DOWNLOAD", "lane " + lane + " ended: " + t);
+            synchronized (DownloadService.class) { LANES.remove(lane); }
         } finally {
-            finishRun();
+            laneEnded();
         }
     }
 
-    private void dropEntry(String id, State result) {
-        synchronized (DownloadService.class) { queue(this).remove(id); persist(this); }
-        ENDED.put(id, result);
+    /** A lane thread is over: the last one out (when nothing new arrived meanwhile) says where the service ended and lets it go. */
+    private void laneEnded() {
+        boolean more = false, last;
+        synchronized (DownloadService.class) {
+            last = LANES.isEmpty();
+            if (last && instance == this && !queue(this).lanesWithWork(RUNNING).isEmpty()) { more = true; last = false; }   // work arrived just as the last lane ended
+        }
+        if (more) { ensureLanes(); return; }
+        if (last) finishRun();
     }
 
-    private void runJob(DownloadJob j) throws Exception {
-        DownloadJob.Control control = () -> stop;
+    private void finishRun() {
+        releaseLocks();
+        unwatchNetwork();
+        boolean remove = stopRequested;
+        endForeground(remove);
+        if (remove) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            try { if (nm != null) nm.cancel(NOTIFICATION_ID); } catch (RuntimeException e) { /* gone */ }
+        } else {
+            notifyProgress(true);
+        }
+        changed();
+        stopSelf(lastStartId);                  // only when no newer start arrived meanwhile
+    }
+
+    private void runOne(DownloadQueue.Entry e) {
+        final Job j = new Job(e);
+        j.done = e.done; j.total = e.total; j.bytes = e.bytes; j.bytesTotal = e.bytesTotal;
+        j.line = e.title + ": starting";
+        j.running = true;
+        JOBS.put(e.id, j);
+        CUR.set(j);
+        DownloadJob dj = null;
+        try {
+            Factory f = FACTORIES.get(e.kind);
+            try { if (f != null) dj = f.create(getApplicationContext(), e); } catch (RuntimeException x) { Diag.warn("DOWNLOAD", "could not build " + e + ": " + x); }
+            if (dj == null) { fail(e.id, "This download is no longer available.", false); return; }
+            j.job = dj;
+            Diag.info(LOG, DownloadPolicy.logLine("start", e.id, DownloadQueue.laneLabel(e.lane)));
+            changed();
+            notifyProgress(true);
+            try {
+                runJob(j, dj);
+                safeSave(dj);
+                finished(e, j);
+            } catch (DownloadJob.Stopped s) {
+                safeSave(dj);
+                safeHalt(dj);
+                if (!j.cancel) fail(e.id, "The download ended early. Tap Retry.", false);
+            } catch (DownloadJob.Failed x) {
+                safeSave(dj);
+                safeHalt(dj);
+                fail(e.id, x.getMessage(), x.lowStorage);
+            } catch (Exception x) {
+                safeSave(dj);
+                safeHalt(dj);
+                Diag.warn("DOWNLOAD", e + " failed: " + x);
+                fail(e.id, "Stopped: " + x.getMessage(), false);
+            }
+        } finally {
+            j.running = false;
+            j.inBatch = false;
+            CUR.remove();
+            synchronized (DownloadService.class) { RUNNING.remove(e.id); persist(this); }
+            syncLocks();
+            changed();
+            notifyProgress(true);
+        }
+    }
+
+    private static void safeSave(DownloadJob j) { try { j.save(); } catch (RuntimeException x) { /* saved at the next step */ } }
+
+    private static void safeHalt(DownloadJob j) {
+        try { j.onHalt(); } catch (RuntimeException x) { Diag.warn("DOWNLOAD", "halt: " + x); }
+    }
+
+    /** A job failed: it stays in the list with its reason until the owner taps Retry or Cancel. */
+    private void fail(String id, String reason, boolean lowStorage) {
+        synchronized (DownloadService.class) {
+            Job j = JOBS.get(id);
+            if (j != null) j.lowStorage = lowStorage;
+            queue(this).setFailure(id, reason == null || reason.isEmpty() ? "stopped" : reason);
+            persist(this);
+        }
+        Diag.warn(LOG, DownloadPolicy.logLine("failed", id, reason));
+    }
+
+    private void finished(DownloadQueue.Entry e, Job j) {
+        synchronized (DownloadService.class) {
+            DownloadQueue q = queue(this);
+            q.remove(e.id);
+            q.recordEnded(e.id, e.title, System.currentTimeMillis(), "Done", j.line);
+            ENDED.put(e.id, State.DONE);
+            lastFinished = j.line;
+            persist(this);
+        }
+        j.state = State.DONE;
+        Diag.info(LOG, DownloadPolicy.logLine("done", e.id, j.line));
+    }
+
+    private void runJob(Job j, DownloadJob dj) throws Exception {
+        DownloadJob.Control control = () -> j.cancel;
         while (true) {
-            if (stop) throw new DownloadJob.Stopped();
-            await(j.wifiOnly(), control::cancelled);
-            beginBatch(true);
+            if (j.cancel) throw new DownloadJob.Stopped();
+            await(j, dj.wifiOnly(), control::cancelled);
+            j.inBatch = true;
+            syncLocks();
             DownloadJob.Step st;
-            try { st = j.runStep(control); } finally { beginBatch(false); }
-            String custom = j.statusLine(st);
-            progress(custom != null ? custom : DownloadPolicy.line(j.title(), st.done, st.total, st.detail), st.done, st.total);
+            try { st = dj.runStep(control); } finally { j.inBatch = false; syncLocks(); }
+            String custom = dj.statusLine(st);
+            publish(j, custom != null ? custom : DownloadPolicy.line(dj.title(), st.done, st.total, st.detail), st.done, st.total);
+            changed();
+            notifyProgress(false);
             if (st.finished) return;
         }
     }
 
-    /** One run of the worker is over: say where it ended and let the service go. */
-    private void finishRun() {
-        releaseLocks();
-        unwatchNetwork();
-        job = null;
-        State s = state;
-        boolean wasEnding = ending, clear = clearOnEnd;
-        if (s == State.TIMED_OUT) {
-            // onTimeout already posted the notice and stopped the foreground
-        } else if (wasEnding) {
-            if (clear) { state = State.IDLE; currentId = null; endForeground(true); }
-            else { state = State.PAUSED; message = "Paused"; endForeground(false); notifyProgress(true); }
-        } else if (s == State.ERROR || s == State.LOW_STORAGE) {
-            synchronized (DownloadService.class) { queue(this).setWantRunning(false); persist(this); }
-            endForeground(false);
-            notifyProgress(true);
-        } else if (!stop && lateJob()) {
-            return;                                     // a job was queued just as the last one ended: carry on
-        } else if (!stop) {
-            state = State.DONE;                         // the queue is empty
-            message = "Done";
-            synchronized (DownloadService.class) { queue(this).setWantRunning(false); persist(this); }
-            endForeground(false);
-            notifyProgress(true);
-        } else {
-            endForeground(false);
-        }
-        running = false;
-        changed();
-        stopSelf();
-    }
-
-    private boolean lateJob() {
-        synchronized (DownloadService.class) {
-            DownloadQueue q = queue(this);
-            if (q.isEmpty() || !q.wantRunning()) return false;
-        }
-        worker = new Thread(this::loop, "download");
-        worker.start();
-        return true;
-    }
-
     // ---------------- locks ----------------
 
-    private void beginBatch(boolean on) {
-        inBatch = on;
-        syncLocks();
-    }
-
-    /** The wake lock is held only while a batch runs and the state is plain RUNNING (not waiting for Wi-Fi, not backing off). */
+    /** The wake lock is held only while a step runs and the job's state is plain RUNNING (not waiting for Wi-Fi, not backing off). */
     private void syncLocks() {
         synchronized (locks) {
-            boolean want = inBatch && !stop && state == State.RUNNING;
+            boolean want = false;
+            for (Job j : JOBS.values()) if (j.running && j.inBatch && j.state == State.RUNNING && !j.cancel) { want = true; break; }
             try {
                 if (want) {
                     if (wake == null) {
@@ -584,7 +882,6 @@ public final class DownloadService extends Service {
 
     private void releaseLocks() {
         synchronized (locks) {
-            inBatch = false;
             try { if (wake != null && wake.isHeld()) wake.release(); } catch (RuntimeException e) { /* released */ }
             try { if (wifi != null && wifi.isHeld()) wifi.release(); } catch (RuntimeException e) { /* released */ }
         }
@@ -629,15 +926,20 @@ public final class DownloadService extends Service {
         return DownloadPolicy.mayRun(wifiOnly, u != null, any != null) ? (u != null ? u : any) : null;
     }
 
-    private Network await(boolean wifiOnly, BooleanSupplier cancelled) throws DownloadJob.Stopped {
+    private Network await(Job j, boolean wifiOnly, BooleanSupplier cancelled) throws DownloadJob.Stopped {
         Network n;
         while ((n = pick(wifiOnly)) == null) {
-            if (stop || cancelled.getAsBoolean()) throw new DownloadJob.Stopped();
-            if (state == State.RUNNING || state == State.BACKOFF) { synchronized (DownloadService.class) { if (state == State.RUNNING || state == State.BACKOFF) state = State.WAITING_WIFI; } syncLocks(); notifyProgress(true); changed(); }
+            if ((j != null && j.cancel) || cancelled.getAsBoolean()) throw new DownloadJob.Stopped();
+            if (j != null && (j.state == State.RUNNING || j.state == State.BACKOFF)) {
+                synchronized (DownloadService.class) { if (j.state == State.RUNNING || j.state == State.BACKOFF) j.state = State.WAITING_WIFI; }
+                syncLocks();
+                notifyProgress(true);
+                changed();
+            }
             synchronized (lock) { try { lock.wait(5000); } catch (InterruptedException e) { throw new DownloadJob.Stopped(); } }
         }
-        if (stop || cancelled.getAsBoolean()) throw new DownloadJob.Stopped();
-        if (state == State.WAITING_WIFI) moveState(State.WAITING_WIFI, State.RUNNING);
+        if ((j != null && j.cancel) || cancelled.getAsBoolean()) throw new DownloadJob.Stopped();
+        if (j != null && j.state == State.WAITING_WIFI) moveState(j, State.WAITING_WIFI, State.RUNNING);
         return n;
     }
 
@@ -654,7 +956,7 @@ public final class DownloadService extends Service {
         nm.createNotificationChannel(al);
     }
 
-    /** startForeground right away; false when Android will not allow it from here (the service then stops itself). */
+    /** startForeground right away (type dataSync, permission FOREGROUND_SERVICE_DATA_SYNC in the manifest); false when Android will not allow it from here. */
     private boolean goForeground() {
         makeChannels();
         try {
@@ -673,55 +975,75 @@ public final class DownloadService extends Service {
         } catch (RuntimeException e) { /* not in the foreground */ }
     }
 
-    private PendingIntent action(int code, String action) {
-        Intent i = new Intent(this, DownloadService.class).setAction(action);
-        return Build.VERSION.SDK_INT >= 26 ? PendingIntent.getForegroundService(this, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)
-                : PendingIntent.getService(this, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    /** The notification's Pause, Resume and Stop buttons go to a receiver, not the service: they work whether or not the service is alive, and never start it just to stop it. */
+    private PendingIntent action(int requestCode, String action) {
+        Intent i = new Intent(this, DownloadActionReceiver.class).setAction(action).setComponent(new ComponentName(this, DownloadActionReceiver.class));
+        return PendingIntent.getBroadcast(this, requestCode, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    /** The screen a tap on the notification opens: the Map tab for a map job, otherwise the Maintenance manual box (which restarts on resume). */
-    private Intent openIntent(boolean resume) {
-        String id = currentId;
-        if (id != null && id.startsWith("map:")) return new Intent(this, JeepCenterActivity.class).putExtra(HomeNav.EXTRA_TAB, "MAP");
-        Intent i = new Intent(this, MaintenanceActivity.class).putExtra("tab", 3);
-        return resume ? i.putExtra(EXTRA_RESUME, true) : i;
+    /** The screen a tap on the notification opens: the Downloads screen (every job, whatever started it). */
+    private PendingIntent open(int requestCode, boolean resume) {
+        Intent i = new Intent(this, DownloadsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (resume) i.putExtra(EXTRA_RESUME, true);
+        return PendingIntent.getActivity(this, requestCode, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private String lineFor(Job j) {
+        String l = j.line.isEmpty() ? j.title + ": starting" : j.line;
+        switch (j.state) {
+            case WAITING_WIFI: return DownloadPolicy.waitingForWifi(l);
+            case BACKOFF: return DownloadPolicy.busy(l);
+            default: return l;
+        }
     }
 
     private Notification notification() {
-        State s = state;
-        boolean act = s == State.QUEUED || s == State.RUNNING || s == State.WAITING_WIFI || s == State.BACKOFF;
-        String l = line.isEmpty() ? "Starting" : line, title;
-        switch (s) {
-            case WAITING_WIFI: title = DownloadPolicy.waitingForWifi(l); break;
-            case BACKOFF: title = DownloadPolicy.busy(l); break;
-            case PAUSED: title = DownloadPolicy.paused(l); break;
-            case LOW_STORAGE: case ERROR: case TIMED_OUT: title = message; break;
-            case DONE: title = l.isEmpty() ? "Downloads finished" : l; break;
-            default: title = l;
+        List<Job> run = new ArrayList<>();
+        boolean want;
+        int waiting = 0, paused = 0;
+        String failure = null;
+        synchronized (DownloadService.class) {
+            DownloadQueue q = queue(this);
+            want = q.wantRunning();
+            for (String id : RUNNING) { Job j = JOBS.get(id); if (j != null) run.add(j); }
+            for (DownloadQueue.Entry e : q.all()) {
+                if (RUNNING.contains(e.id)) continue;
+                if (e.failure != null) { if (failure == null) failure = e.failure; }
+                else if (e.paused || !want) paused++;
+                else waiting++;
+            }
         }
-        int waiting;
-        synchronized (DownloadService.class) { waiting = queue(this).waiting().size(); }
-        PendingIntent open = PendingIntent.getActivity(this, 0, openIntent(false), PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle(title)
-                .setContentIntent(open)
+                .setContentIntent(open(RC_OPEN, false))
                 .setOnlyAlertOnce(true)
-                .setShowWhen(false)
-                .setOngoing(act);
-        String note = DownloadPolicy.waitingNote(waiting);
-        if (!note.isEmpty()) b.setContentText(note);
-        if (act) {
-            int tot = Math.max(1, totalNow);
-            b.setProgress(tot, Math.min(doneNow, tot), false);
-            b.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Pause", action(2, ACTION_PAUSE)).build());
-            b.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Stop", action(3, ACTION_STOP)).build());
-        } else if (s == State.PAUSED || s == State.ERROR || s == State.LOW_STORAGE) {
-            b.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Resume", action(4, ACTION_START)).build());
-            b.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Stop", action(3, ACTION_STOP)).build());
-        } else {
-            b.setAutoCancel(true);
+                .setShowWhen(false);
+        if (!want) {
+            b.setContentTitle(timedOut && !timeoutText.isEmpty() ? timeoutText : DownloadPolicy.PAUSED_ALL).setOngoing(false);
+            String sub = run.isEmpty() ? "" : "Stopping at the next safe point";
+            if (!sub.isEmpty()) b.setContentText(sub);
+            b.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Resume", action(RC_RESUME, ACTION_RESUME)).build());
+            b.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Stop", action(RC_STOP, ACTION_STOP)).build());
+            return b.build();
         }
+        if (run.isEmpty()) {
+            b.setContentTitle(failure != null ? "Stopped: " + failure : lastFinished.isEmpty() ? "Downloads finished" : lastFinished).setOngoing(false).setAutoCancel(true);
+            if (paused > 0) b.setContentText(paused + " paused");
+            return b.build();
+        }
+        StringBuilder all = new StringBuilder();
+        for (Job j : run) { if (all.length() > 0) all.append('\n'); all.append(lineFor(j)); }
+        Job first = run.get(0);
+        b.setContentTitle(lineFor(first)).setOngoing(true);
+        StringBuilder sub = new StringBuilder();
+        for (int i = 1; i < run.size(); i++) { if (sub.length() > 0) sub.append("  ·  "); sub.append(lineFor(run.get(i))); }
+        String note = DownloadPolicy.waitingNote(waiting);
+        if (!note.isEmpty()) { if (sub.length() > 0) sub.append("  ·  "); sub.append(note); }
+        if (sub.length() > 0) b.setContentText(sub.toString()).setStyle(new Notification.BigTextStyle().bigText(all + (note.isEmpty() ? "" : "\n" + note)));
+        double f = DownloadPolicy.fraction(first.bytes, first.bytesTotal, first.done, first.total);
+        if (f >= 0) b.setProgress(1000, (int) Math.round(f * 1000), false); else b.setProgress(0, 0, true);
+        b.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Pause", action(RC_PAUSE, ACTION_PAUSE)).build());
+        b.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "Stop", action(RC_STOP, ACTION_STOP)).build());
         return b.build();
     }
 
@@ -733,15 +1055,14 @@ public final class DownloadService extends Service {
         try { if (nm != null) nm.notify(NOTIFICATION_ID, notification()); } catch (RuntimeException e) { /* skipped */ }
     }
 
-    /** A normal (not ongoing) notification that opens the Maintenance screen, which restarts the downloads. */
+    /** A normal (not ongoing) notification that opens the Downloads screen, which restarts the downloads. */
     private void postAlert(String text) {
         NotificationManager nm = getSystemService(NotificationManager.class);
         if (nm == null) return;
-        PendingIntent open = PendingIntent.getActivity(this, 1, openIntent(true), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new Notification.Builder(this, CHANNEL_ALERT)
                 .setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setContentTitle(text)
-                .setContentIntent(open)
+                .setContentIntent(open(RC_ALERT, true))
                 .setAutoCancel(true)
                 .build();
         try { nm.notify(ALERT_ID, n); } catch (RuntimeException e) { /* skipped */ }

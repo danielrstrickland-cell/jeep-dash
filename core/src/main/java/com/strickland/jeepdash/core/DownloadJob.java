@@ -2,8 +2,9 @@ package com.strickland.jeepdash.core;
 
 /**
  * One piece of work for the shared download service (app/DownloadService): the charm.li manual pages, Get all diagrams, and
- * whatever other feature adds a job (map areas, "Download everything"). The service runs one job at a time in the order queued
- * and calls {@link #runStep} again and again until a step says it is finished. A step is one short batch (about 20 seconds at
+ * whatever other feature adds a job (map areas, "Download everything"). The service runs jobs in lanes (see
+ * {@link DownloadQueue#laneOf}): one job at a time per lane in the order queued, the lanes side by side, so a long manual download
+ * never holds up a map. For each running job it calls {@link #runStep} again and again until a step says it is finished. A step is one short batch (about 20 seconds at
  * most), so the service can hold its wake lock per batch, publish progress and honour Pause between batches.
  *
  * A job keeps its own place on disk (the charm jobs: plan.txt and done.txt), so after a pause, a stop, Android's time limit or
@@ -28,6 +29,19 @@ public interface DownloadJob {
 
     /** Writes the place down (called on pause, stop, Android's time limit and after the last step). Must be quick. */
     void save();
+
+    /**
+     * Called by the service on the job's own lane thread after its last step when the job did not finish (Pause, Stop, Cancel,
+     * Android's time limit, a failure): stop anything that keeps working on its own, e.g. set the MapLibre offline regions
+     * inactive. Must be quick and safe to call twice. Default: nothing to stop.
+     */
+    default void onHalt() { }
+
+    /** Bytes stored so far for the Downloads screen, or -1 when the job does not count bytes. */
+    default long bytesDone() { return -1; }
+
+    /** Bytes expected in all, or -1 when not known. */
+    default long bytesTotal() { return -1; }
 
     /** The notification's line for a step; null (the default) uses the usual "Title: 1 of 9 · detail" text. */
     default String statusLine(Step st) { return null; }

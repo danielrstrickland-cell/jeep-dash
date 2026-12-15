@@ -80,6 +80,21 @@ final class MapJob implements DownloadJob {
 
     @Override public String statusLine(Step st) { return status.isEmpty() ? null : status; }
 
+    /** The service calls this on every way out but finishing (Pause, Stop, Cancel, Android's limit, a failure): the MapLibre regions go INACTIVE. */
+    @Override public void onHalt() { halt(); }
+
+    @Override public long bytesDone() {
+        long b = 0;
+        for (LayerRec l : rec.layers.values()) b += l.done;
+        return b;
+    }
+
+    @Override public long bytesTotal() {
+        long b = 0;
+        for (LayerRec l : rec.layers.values()) b += l.state == State.DONE ? l.done : Math.max(l.total, Math.max(l.estBytes, l.done));
+        return b > 0 ? b : -1;
+    }
+
     // ---------------- the steps ----------------
 
     @Override

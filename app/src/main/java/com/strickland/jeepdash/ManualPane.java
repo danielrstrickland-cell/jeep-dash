@@ -496,6 +496,8 @@ final class ManualPane {
                         Ui.lp(-2, -2, row2.getChildCount() > 0 ? 8 : 0, 0, 0, 0, act));
             }
         }
+        if (running || DownloadService.isQueued(CharmJobs.PAGES_ID) || DownloadService.isQueued(CharmJobs.IMAGES_ID))
+            row2.addView(Ui.button(act, "Downloads", false, v -> DownloadsActivity.open(act)), Ui.lp(-2, -2, row2.getChildCount() > 0 ? 8 : 0, 0, 0, 0, act));
         if (offline.count() > 0 || !line.isEmpty())
             row2.addView(Ui.button(act, "Delete offline copy", false, v -> askDeleteOffline()), Ui.lp(-2, -2, row2.getChildCount() > 0 ? 8 : 0, 0, 0, 0, act));
         charmBox.addView(row2, Ui.lp(-2, -2, 0, 8, 0, 0, act));

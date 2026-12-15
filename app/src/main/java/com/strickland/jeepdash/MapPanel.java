@@ -213,7 +213,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         surface.setSpots(spots.list());
         offline.refresh();
         DownloadService.addListener(dlListener);
-        wasActive = DownloadService.active();
+        wasActive = DownloadService.activeMaps();
         navVersion = -1;
         if (!ticking) {
             ticking = true;
@@ -1129,37 +1129,38 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     /** The queued-or-running download at the top of the download column: what the service is doing, Pause / Resume / Stop, the battery tip. */
     private View dlStatusCard() {
-        DownloadService.State st = DownloadService.state;
-        boolean mine = DownloadService.currentId != null && DownloadService.currentId.startsWith(MapJob.KIND + ":");
-        if (!mine || st == DownloadService.State.IDLE) return null;
+        final String id = DownloadService.firstId(MapJob.KIND + ":");
+        if (id == null) return null;
+        DownloadService.State st = DownloadService.stateOf(id);
+        if (st == DownloadService.State.IDLE) return null;
         LinearLayout c = card();
         c.addView(label("DOWNLOAD IN THE BACKGROUND"));
         String head;
         int col = AMBER;
+        String message = DownloadService.messageOf(id), line = DownloadService.lineOf(id);
         switch (st) {
             case RUNNING: head = "Downloading"; col = GOOD; break;
-            case QUEUED: head = "Starting"; break;
+            case QUEUED: head = "Waiting its turn"; break;
             case WAITING_WIFI: head = "Waiting for Wi-Fi"; break;
             case BACKOFF: head = "Server is busy, waiting to retry"; break;
             case PAUSED: head = "Paused"; break;
-            case LOW_STORAGE: case ERROR: case TIMED_OUT: head = DownloadService.message.isEmpty() ? "Stopped" : DownloadService.message; col = BAD; break;
+            case LOW_STORAGE: case ERROR: case TIMED_OUT: head = message.isEmpty() ? "Stopped" : message; col = BAD; break;
             default: head = "Finished"; col = GOOD;
         }
         c.addView(text(head, 15, col, true));
-        if (!DownloadService.line.isEmpty()) c.addView(text(DownloadService.line, 13, TEXT, false), gap(2));
-        if (DownloadService.active())
-            c.addView(text("It keeps going with the screen off or the app closed, as long as the tablet stays on Wi-Fi. The notification shows the progress.", 12, DIM, false), gap(4));
+        if (!line.isEmpty()) c.addView(text(line, 13, TEXT, false), gap(2));
+        if (st == DownloadService.State.RUNNING || st == DownloadService.State.QUEUED || st == DownloadService.State.WAITING_WIFI || st == DownloadService.State.BACKOFF)
+            c.addView(text("It keeps going with the screen off or the app closed, as long as the tablet stays on Wi-Fi. The manual download no longer holds it up.", 12, DIM, false), gap(4));
         LinearLayout b = row();
         LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
         g.leftMargin = px(8);
-        if (DownloadService.active()) {
-            b.addView(button("Pause", () -> { DownloadService.pause(ctx); rebuildDownload(); }));
-            b.addView(button("Stop", () -> { DownloadService.stop(ctx); rebuildDownload(); }), g);
+        if (st == DownloadService.State.RUNNING || st == DownloadService.State.QUEUED || st == DownloadService.State.WAITING_WIFI || st == DownloadService.State.BACKOFF) {
+            b.addView(button("Pause", () -> { DownloadService.pauseJob(ctx, id); rebuildDownload(); }));
         } else if (st == DownloadService.State.PAUSED || st == DownloadService.State.ERROR || st == DownloadService.State.LOW_STORAGE || st == DownloadService.State.TIMED_OUT) {
-            b.addView(button("Resume", () -> { DownloadService.resume(ctx); rebuildDownload(); }));
-            b.addView(button("Stop", () -> { DownloadService.stop(ctx); rebuildDownload(); }), g);
+            b.addView(button(st == DownloadService.State.PAUSED || st == DownloadService.State.TIMED_OUT ? "Resume" : "Retry", () -> { DownloadService.resumeJob(ctx, id, false); rebuildDownload(); }));
         }
-        if (b.getChildCount() > 0) c.addView(b, gap(8));
+        b.addView(button("Downloads", () -> DownloadsActivity.open(ctx)), b.getChildCount() > 0 ? g : new LinearLayout.LayoutParams(-2, -2));
+        c.addView(b, gap(8));
         if (DownloadService.batteryTipDue(ctx)) {
             c.addView(text(DownloadPolicy.BATTERY_TIP, 12, AMBER, false), gap(8));
             c.addView(button("Allow background", () -> { DownloadService.askBatteryExemption(ctx); rebuildDownload(); }), gap(4));
@@ -1174,6 +1175,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         if (status != null) rightCol.addView(status, gap(0));
         dlCard = card();
         dlCard.addView(label("DOWNLOAD THIS AREA"));
+        dlCard.addView(button("Downloads: every job, pause, move to top", () -> DownloadsActivity.open(ctx)), gap(4));
         LinearLayout modes = row();
         modes.addView(chip("Lasso", !rectangleMode, () -> { rectangleMode = false; beginDraw(); rebuildDownload(); }));
         LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
@@ -1592,7 +1594,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     /** The download service changed something (progress, a state, a layer done). Main thread, at most twice a second. */
     private void onDownloadsChanged() {
-        boolean act = DownloadService.active();
+        boolean act = DownloadService.activeMaps();
         if (wasActive && !act) {            // a download ended: show what it brought and index the new map
             reloadPublic();
             checkIndex();
@@ -1891,7 +1893,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private void checkIndex() {
         final String sig = MapDlStore.indexSig(offline.areas());
         if (sig.isEmpty() || sig.equals(prefs.getString(MapDlStore.P_INDEX, ""))) return;
-        if (DownloadService.active() || DownloadService.isQueued(MapJob.jobId(MapDlStore.HIDDEN_INDEX))) return;      // a running download builds the index when it ends
+        if (DownloadService.activeMaps() || DownloadService.isQueued(MapJob.jobId(MapDlStore.HIDDEN_INDEX))) return;      // a running download builds the index when it ends
         MapDlStore.Rec r = MapDlStore.get(ctx, MapDlStore.HIDDEN_INDEX);
         if (r == null) {
             r = new MapDlStore.Rec();

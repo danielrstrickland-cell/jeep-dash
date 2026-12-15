@@ -242,6 +242,7 @@ final class OfflineAreas {
         if (withSat) kl.add("sat");
         if (countyZoom > 0) kl.add("cty");
         String[] kinds = kl.toArray(new String[0]);
+        held.remove(areaId);                                // the job runs again: the area may start
         for (String kind : kinds) {
             if (skip.contains(kind)) continue;
             Row r = row(areaId, kind, part);
@@ -272,9 +273,17 @@ final class OfflineAreas {
         }
     }
 
-    /** Main thread: stops every unfinished region of an area (Pause, Stop, or a layer gave up). */
+    /** Areas whose download the owner paused (or the service stopped): nothing of them may turn ACTIVE until {@link #drive} runs for them again. Main thread. */
+    private final java.util.Set<String> held = new java.util.HashSet<>();
+
+    /**
+     * Main thread: stops every unfinished region of an area (Pause, Stop, or a layer gave up). Every unfinished region is set INACTIVE, not
+     * only the ones this class believes are active: that belief comes from status callbacks that can lag, and a region that was still being
+     * created when the pause came is set INACTIVE when it appears (see create) instead of being started.
+     */
     void pauseArea(String areaId) {
-        for (Row r : rows) if (r.areaId.equals(areaId) && !r.complete && r.active) {
+        held.add(areaId);
+        for (Row r : rows) if (r.areaId.equals(areaId) && !r.complete) {
             r.region.setDownloadState(OfflineRegion.STATE_INACTIVE);
             r.active = false;
         }
@@ -320,8 +329,13 @@ final class OfflineAreas {
                 Row row = new Row(region, meta(region));
                 rows.add(row);
                 watch(row);
-                region.setDownloadState(OfflineRegion.STATE_ACTIVE);
-                row.active = true;
+                if (held.contains(areaId)) {                // paused while the region was being created: leave it stopped
+                    region.setDownloadState(OfflineRegion.STATE_INACTIVE);
+                    row.active = false;
+                } else {
+                    region.setDownloadState(OfflineRegion.STATE_ACTIVE);
+                    row.active = true;
+                }
                 changed();
             }
 
@@ -378,7 +392,7 @@ final class OfflineAreas {
         row.region.setObserver(new OfflineRegion.OfflineRegionObserver() {
             @Override public void onStatusChanged(OfflineRegionStatus s) {
                 apply(row, s);
-                if (s.isComplete()) row.region.setDownloadState(OfflineRegion.STATE_INACTIVE);
+                if (s.isComplete() || (held.contains(row.areaId) && s.getDownloadState() == OfflineRegion.STATE_ACTIVE)) row.region.setDownloadState(OfflineRegion.STATE_INACTIVE);
                 else if (s.getDownloadState() == OfflineRegion.STATE_ACTIVE && MapKit.freeBytes(ctx) < MapLimits.MIN_FREE_BYTES / 2) {
                     row.region.setDownloadState(OfflineRegion.STATE_INACTIVE);       // stop well before the tablet is full
                     row.message = "Stopped: the tablet is nearly out of space";
@@ -428,6 +442,7 @@ final class OfflineAreas {
     void resume(Row r) {
         String why = blocker();
         if (why != null) { say(why); return; }
+        held.remove(r.areaId);
         watch(r);
         r.error = false;
         r.message = "";
