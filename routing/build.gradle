@@ -1,0 +1,27 @@
+plugins {
+    id 'java-library'
+}
+
+// The bridge between the app's own navigation classes (core) and BRouter's routing core (third_party/brouter).
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+dependencies {
+    api project(':core')
+    implementation project(':brouter')
+}
+
+// Same in-repo harness as core: `gradle :routing:runRoutingTests`. Routes for real over the small test segments in src/test/data
+// with the profiles the app ships (app/src/main/assets/route).
+tasks.register('runRoutingTests', JavaExec) {
+    group = 'verification'
+    description = 'Runs the routing tests (a real BRouter route over test data).'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.strickland.jeepdash.routing.RoutingTestMain'
+    systemProperty 'jeepdash.profiles', rootProject.file('app/src/main/assets/route').absolutePath
+    systemProperty 'jeepdash.testdata', file('src/test/data').absolutePath
+    inputs.dir(rootProject.file('app/src/main/assets/route'))
+    inputs.dir(file('src/test/data'))
+}

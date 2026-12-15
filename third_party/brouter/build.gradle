@@ -1,0 +1,15 @@
+plugins {
+    id 'java-library'
+}
+
+// BRouter's routing core (see README.md here): upstream sources, unchanged, built into a jar the app and the routing tests use.
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.warnings = false
+    options.deprecation = false
+}

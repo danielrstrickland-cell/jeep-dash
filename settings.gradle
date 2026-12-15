@@ -13,4 +13,6 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "jeep-dash"
-include ":core", ":app"
+include ":core", ":brouter", ":routing", ":app"
+// BRouter's routing core, vendored source (MIT): see third_party/brouter/README.md
+project(":brouter").projectDir = file("third_party/brouter")

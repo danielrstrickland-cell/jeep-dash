@@ -20,9 +20,11 @@ public final class MapStyle {
     public enum Theme { DARK, HOLO, XP, RETRO, TOPO, SATELLITE }
 
     public static final String SRC_VECTOR = "ofm", SRC_DEM = "dem", SRC_DRIVE = "drive", SRC_BACK = "wayback", SRC_ME = "me", SRC_AREA = "area",
-            SRC_SAT = "sat", SRC_PUBLIC = "public", SRC_SPOTS = "spots", SRC_PIN = "pin";
+            SRC_SAT = "sat", SRC_PUBLIC = "public", SRC_SPOTS = "spots", SRC_PIN = "pin", SRC_ROUTE = "route";
     public static final String HATCH_IMAGE = "hatch-green", PUBLIC_PREFIX = "pub-";
     public static final String ARROW_IMAGE = "jeep-arrow";
+    /** The route line's purple. */
+    public static final String ROUTE_COLOR = "#a855f7";
     public static final String HIGHLIGHT_PREFIX = "hi-";
     /** Source-layer names this style reads (also what the tests hold it to). */
     public static final String[] SOURCE_LAYERS = {"transportation", "transportation_name", "building", "housenumber", "poi", "place", "water",
@@ -288,6 +290,13 @@ public final class MapStyle {
                 "\"line-color\":\"rgba(0,0,0,0.6)\",\"line-width\":" + zoomSize(8, 3.5, 14, 8, 20, 18), 0, 0);
         b.add("drive", "line", SRC_DRIVE, null, null, "\"line-cap\":\"round\",\"line-join\":\"round\"",
                 "\"line-color\":[\"get\",\"c\"],\"line-width\":" + zoomSize(8, 1.8, 14, 5, 20, 12), 0, 0);
+        // the route (purple, as in the approved mockup) under the way back dots; "done" marks the part already driven
+        b.add("route-casing", "line", SRC_ROUTE, null, "[\"==\",\"$type\",\"LineString\"]", "\"line-cap\":\"round\",\"line-join\":\"round\"",
+                "\"line-color\":\"#ffffff\",\"line-width\":" + zoomSize(8, 5, 14, 10, 20, 22), 0, 0);
+        b.add("route", "line", SRC_ROUTE, null, "[\"==\",\"$type\",\"LineString\"]", "\"line-cap\":\"round\",\"line-join\":\"round\"",
+                "\"line-color\":\"" + ROUTE_COLOR + "\",\"line-width\":" + zoomSize(8, 3.2, 14, 7, 20, 17), 0, 0);
+        b.add("route-end", "circle", SRC_ROUTE, null, "[\"==\",\"$type\",\"Point\"]", null, "\"circle-radius\":" + zoomSize(8, 6, 16, 9, 20, 13)
+                + ",\"circle-color\":\"" + ROUTE_COLOR + "\",\"circle-stroke-color\":\"#ffffff\",\"circle-stroke-width\":3", 0, 0);
         b.add("wayback-casing", "line", SRC_BACK, null, null, "\"line-cap\":\"round\",\"line-join\":\"round\"",
                 "\"line-color\":" + q(p.backCasing) + ",\"line-width\":" + zoomSize(8, 3, 14, 6, 20, 14), 0, 0);
         b.add("wayback", "line", SRC_BACK, null, null, "\"line-cap\":\"round\",\"line-join\":\"round\"",
@@ -372,7 +381,7 @@ public final class MapStyle {
         if (p.sat) sb.append(',').append(satSource());
         else sb.append(',').append(q(SRC_DEM)).append(":{\"type\":\"raster-dem\",\"tiles\":[").append(q(MapLimits.DEM_URL)).append("],\"encoding\":\"terrarium\",\"tileSize\":256,\"minzoom\":0,\"maxzoom\":")
                 .append(MapLimits.DEM_MAX_ZOOM).append(",\"attribution\":").append(q(MapLimits.DEM_ATTRIBUTION)).append("}");
-        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN})
+        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN, SRC_ROUTE})
             sb.append(',').append(q(g)).append(":{\"type\":\"geojson\",\"data\":").append(MapGeoJson.EMPTY).append('}');
         sb.append("},\"layers\":[").append(b.layers).append("]}");
         return sb.toString();

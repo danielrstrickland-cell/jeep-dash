@@ -111,6 +111,7 @@ public final class TestMain {
             ManualContentsTest.class,
             MapTest.class,
             MapR2Test.class,
+            NavTest.class,
     };
 
     public static void main(String[] args) {
