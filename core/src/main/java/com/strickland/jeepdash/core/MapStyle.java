@@ -21,7 +21,8 @@ public final class MapStyle {
 
     public static final String SRC_VECTOR = "ofm", SRC_DEM = "dem", SRC_DRIVE = "drive", SRC_BACK = "wayback", SRC_ME = "me", SRC_AREA = "area",
             SRC_SAT = "sat", SRC_PUBLIC = "public", SRC_SPOTS = "spots", SRC_PIN = "pin", SRC_ROUTE = "route", SRC_WMA = "wma", SRC_CONTOURS = "contours",
-            SRC_COUNTY = "county", SRC_TRAIL = "trail", SRC_WET = "wet", SRC_NHD = "nhd";
+            SRC_COUNTY = "county", SRC_TRAIL = "trail", SRC_WET = "wet", SRC_NHD = "nhd",
+            SRC_COMMUTE_ALT = "commute-alt", SRC_COMMUTE_LAB = "commute-lab";
     /** Layer id prefixes the Overlays chips switch: FWC wildlife area data and contour lines. */
     public static final String WMA_PREFIX = "wma-", CONTOUR_PREFIX = "ct-";
     /** Layer id prefixes the Corbett extras chips switch: Florida National Scenic Trail, National Wetlands Inventory, National Hydrography water lines. */
@@ -374,6 +375,12 @@ public final class MapStyle {
                 "\"line-color\":\"" + ROUTE_COLOR + "\",\"line-width\":" + zoomSize(8, 3.2, 14, 7, 20, 17), 0, 0);
         b.add("route-end", "circle", SRC_ROUTE, null, "[\"==\",\"$type\",\"Point\"]", null, "\"circle-radius\":" + zoomSize(8, 6, 16, 9, 20, 13)
                 + ",\"circle-color\":\"" + ROUTE_COLOR + "\",\"circle-stroke-color\":\"#ffffff\",\"circle-stroke-width\":3", 0, 0);
+        // Commute panel: a router way dashed purple, and short labels ("slow: 3.2 min for 0.4 mi")
+        b.add("commute-alt", "line", SRC_COMMUTE_ALT, null, null, "\"line-cap\":\"butt\",\"line-join\":\"round\"",
+                "\"line-color\":\"" + ROUTE_COLOR + "\",\"line-width\":" + zoomSize(8, 3, 14, 6, 20, 14) + ",\"line-dasharray\":[2,1.4]", 0, 0);
+        b.add("commute-lab", "symbol", SRC_COMMUTE_LAB, null, null,
+                "\"text-field\":[\"get\",\"t\"],\"text-font\":" + BOLD + ",\"text-size\":13,\"text-anchor\":\"top\",\"text-offset\":[0,0.8],\"text-max-width\":14",
+                "\"text-color\":\"#ffffff\",\"text-halo-color\":\"#0a0d12\",\"text-halo-width\":1.8", 0, 0);
         b.add("wayback-casing", "line", SRC_BACK, null, null, "\"line-cap\":\"round\",\"line-join\":\"round\"",
                 "\"line-color\":" + q(p.backCasing) + ",\"line-width\":" + zoomSize(8, 3, 14, 6, 20, 14), 0, 0);
         b.add("wayback", "line", SRC_BACK, null, null, "\"line-cap\":\"round\",\"line-join\":\"round\"",
@@ -470,7 +477,7 @@ public final class MapStyle {
         if (p.sat) sb.append(',').append(satSource());
         if (theme == Theme.COUNTY) sb.append(',').append(countySource(countyMaxZoom));
         if (!p.sat && dem) sb.append(',').append(demSource());
-        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN, SRC_ROUTE, SRC_WMA, SRC_CONTOURS, SRC_TRAIL, SRC_WET, SRC_NHD})
+        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN, SRC_ROUTE, SRC_WMA, SRC_CONTOURS, SRC_TRAIL, SRC_WET, SRC_NHD, SRC_COMMUTE_ALT, SRC_COMMUTE_LAB})
             sb.append(',').append(q(g)).append(":{\"type\":\"geojson\",\"data\":").append(MapGeoJson.EMPTY).append('}');
         sb.append("},\"layers\":[").append(b.layers).append("]}");
         return sb.toString();

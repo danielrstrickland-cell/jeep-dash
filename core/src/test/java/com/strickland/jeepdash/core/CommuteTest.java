@@ -444,6 +444,36 @@ public final class CommuteTest {
         T.eq("12:15", CommuteStats.clockShort(15), "just after midnight");
     }
 
+    public static void aRouteThroughAWaypointIsTwoLegsJoined() {
+        double[] la1 = {26.70, 26.71, 26.72}, lo1 = {-80.1, -80.1, -80.1}, la2 = {26.72, 26.72, 26.72}, lo2 = {-80.1, -80.09, -80.08};
+        NavRoute a = NavRoute.fromHints(NavRoute.Kind.CAR, la1, lo1, new double[]{0, 100, 200}, new int[]{1}, new int[]{2}, new int[]{0}, "via");
+        NavRoute b = NavRoute.fromHints(NavRoute.Kind.CAR, la2, lo2, new double[]{0, 50, 100}, new int[]{1}, new int[]{5}, new int[]{0}, "Work");
+        NavRoute j = NavRoute.join(a, b, "Work");
+        T.eq(5, j.size(), "points joined, the waypoint once");
+        T.near(300, j.totalS(), 0.01, "times carry on");
+        T.eq(NavRoute.Turn.ARRIVE, j.steps.get(j.steps.size() - 1).turn, "ends with the arrival");
+        T.eq(3, j.steps.size(), "left, right, arrive");
+        T.near(a.totalM() + b.steps.get(0).atM, j.steps.get(1).atM, 0.5, "second leg's turn moved on");
+        T.ok(NavRoute.join(null, b, "x") == null, "a missing leg gives none");
+    }
+
+    public static void waypointsFollowTheDistinctStretches() {
+        CommuteStats.Analysis a = Commute.analyze(cutAll(withB(3)), true, TZ);
+        CommuteStats.TripRun b = null;
+        for (CommuteStats.Route r : a.routes) if (r != a.usual) b = r.typical();
+        double[][] w = CommuteAlt.waypoints(CommuteStretches.Path.of(b.trip), b.stretches, a.usual.ids, a.book);
+        T.ok(w.length >= 1 && w.length <= 2, "one or two waypoints: " + w.length);
+        for (double[] p : w) {
+            T.ok(CommuteAlt.distToPath(CommuteTrips_lats(a.usual.typical().trip), CommuteTrips_lons(a.usual.typical().trip), p[0], p[1]) > 100, "off the usual way");
+            T.ok(CommuteAlt.distToPath(b.trip.lat, b.trip.lon, p[0], p[1]) < 10, "on its own way");
+        }
+        double[][] u = CommuteAlt.waypoints(CommuteStretches.Path.of(a.usual.typical().trip), a.usual.typical().stretches, null, a.book);
+        T.eq(2, u.length, "two for the usual way");
+    }
+
+    static double[] CommuteTrips_lats(CommuteTrips.Trip t) { return t.lat; }
+    static double[] CommuteTrips_lons(CommuteTrips.Trip t) { return t.lon; }
+
     /** Runs the extraction over any real drive CSVs kept in the repo's test folders. There are none with GPS today; this says so. */
     public static void realDriveLogsIfAny() throws Exception {
         int logs = 0, withGps = 0, trips = 0;

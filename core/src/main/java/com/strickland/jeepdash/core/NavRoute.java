@@ -145,6 +145,41 @@ public final class NavRoute {
         return new NavRoute(kind, lat.clone(), lon.clone(), timeS == null ? null : timeS.clone(), steps, destName);
     }
 
+    /**
+     * Two routes end to end (a route through a waypoint is two legs): the first leg's arrival becomes a plain continue, the second
+     * leg's steps follow with their distances moved on. Times carry on when both legs have them. Null when a leg is missing.
+     */
+    public static NavRoute join(NavRoute a, NavRoute b, String destName) {
+        if (a == null || b == null) return null;
+        int na = a.size(), nb = b.size();
+        double[] lat = new double[na + nb - 1], lon = new double[na + nb - 1];
+        System.arraycopy(a.lat, 0, lat, 0, na);
+        System.arraycopy(a.lon, 0, lon, 0, na);
+        System.arraycopy(b.lat, 1, lat, na, nb - 1);
+        System.arraycopy(b.lon, 1, lon, na, nb - 1);
+        double[] t = null;
+        if (a.timeS != null && b.timeS != null) {
+            t = new double[lat.length];
+            System.arraycopy(a.timeS, 0, t, 0, na);
+            for (int i = 1; i < nb; i++) t[na - 1 + i] = a.timeS[na - 1] + b.timeS[i] - b.timeS[0];
+        }
+        List<Step> steps = new ArrayList<>();
+        for (Step s : a.steps) if (s.turn != Turn.ARRIVE) steps.add(s);
+        double off = a.totalM();
+        for (Step s : b.steps) {
+            if (s.index == 0) continue;                      // a maneuver at the waypoint itself is the waypoint
+            Step n = new Step(s.index + na - 1, s.turn, s.exit, s.atM + off);
+            n.street = s.street;
+            steps.add(n);
+        }
+        if (steps.isEmpty() || steps.get(steps.size() - 1).turn != Turn.ARRIVE) {
+            Step end = new Step(lat.length - 1, Turn.ARRIVE, 0, running(lat, lon)[lat.length - 1]);
+            end.street = destName == null || destName.isEmpty() ? null : destName;
+            steps.add(end);
+        }
+        return new NavRoute(a.kind, lat, lon, t, steps, destName);
+    }
+
     // ---------------- the way back ----------------
 
     /** Turns under this many degrees are the road bending, not a turn. */

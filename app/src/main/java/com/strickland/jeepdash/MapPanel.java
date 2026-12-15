@@ -95,6 +95,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private final OfflineAreas offline;
 
     private LinearLayout left, rightCol, viewCard, dlCard, savedCard, bar;
+    private CommuteView commute;
     private ScrollView rightScroll;
     private TextView followBtn, wayBtn, banner, recenter, attribution;
     private final TextView[] readVal = new TextView[6];
@@ -198,6 +199,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         buildRight();
         buildBottom();
         buildBanners();
+        buildCommute();
         refreshButtons();
         applyView();
     }
@@ -246,6 +248,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         surface.setSpots(spots.list());
         reloadPublic();
         surface.setDrive(drive == null ? MapGeoJson.EMPTY : MapGeoJson.segments(drive, MapDrives.values(drive, metric), metric, MapPerf.SIMPLIFY_DRIVE_M));
+        if (commute != null) commute.onMapReady();
         navVersion = -1;
     }
 
@@ -454,6 +457,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         left.addView(wayBtn, gap(8));
         left.addView(button("☰  Drives", this::showDrives), gap(8));
         left.addView(button("↩  Route back", this::routeBack), gap(8));
+        left.addView(button("⏱  Commute", this::openCommute), gap(8));
         left.addView(button("♪  Voice", () -> ButlerSettingsDialog.show(ctx, nav)), gap(8));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(210), -2, Gravity.TOP | Gravity.START);
         lp.setMargins(px(12), px(12), 0, 0);
@@ -770,6 +774,56 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         haveCentered = false;
         refreshButtons();
         update(true);
+    }
+
+    // ---------------- commute ----------------
+
+    private void buildCommute() {
+        commute = new CommuteView(ctx, surface, new CommuteView.Host() {
+            @Override public double[] jeep() { return Double.isNaN(lastLat) ? null : new double[]{lastLat, lastLon, lastBearing}; }
+            @Override public double[] mapCenter() {
+                org.maplibre.android.geometry.LatLng c = surface.centerPoint();
+                return c == null ? null : new double[]{c.getLatitude(), c.getLongitude()};
+            }
+            @Override public void fit(double minLat, double minLon, double maxLat, double maxLon) { surface.fit(minLat, minLon, maxLat, maxLon, px(120)); }
+            @Override public void routeThrough(double[][] via, double toLat, double toLon, String name) {
+                double[] me = jeep();
+                if (me == null) {
+                    Toast.makeText(ctx, "No GPS position yet: the route starts where the Jeep is.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                nav.routeThrough(me[0], me[1], me[2], via, toLat, toLon, name, NavRoute.Kind.CAR);
+                commute.close();
+                follow = true;
+                haveCentered = false;
+                refreshButtons();
+                update(true);
+            }
+            @Override public void closed() {
+                left.setVisibility(VISIBLE);
+                rightScroll.setVisibility(VISIBLE);
+                update(true);
+            }
+            @Override public void restoreDrive() {
+                surface.setDrive(drive == null ? MapGeoJson.EMPTY : MapGeoJson.segments(drive, MapDrives.values(drive, metric), metric, MapPerf.SIMPLIFY_DRIVE_M));
+            }
+        }, prefs);
+        FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(commute.leftWidthPx(), -2, Gravity.TOP | Gravity.START);
+        l.setMargins(px(12), px(12), 0, px(12));
+        addView(commute.leftView(), l);
+        FrameLayout.LayoutParams r = new FrameLayout.LayoutParams(commute.rightWidthPx(), -2, Gravity.TOP | Gravity.END);
+        r.setMargins(0, px(12), px(12), px(12));
+        addView(commute.rightView(), r);
+    }
+
+    private void openCommute() {
+        if (downloadMode) leaveDownload();
+        searchMode = false;
+        follow = false;
+        left.setVisibility(GONE);
+        rightScroll.setVisibility(GONE);
+        refreshButtons();
+        commute.open();
     }
 
     private void routeBack() {

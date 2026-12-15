@@ -85,6 +85,30 @@ public final class BRouterEngine {
         }
     }
 
+    /**
+     * A route that passes through waypoints (each a {lat, lon}), worked out as one leg after another and joined. The first leg
+     * that fails gives the failure. With no waypoints this is {@link #route}.
+     */
+    public static Result routeVia(File segmentDir, File profile, NavRoute.Kind kind, double fromLat, double fromLon, double[][] via,
+                                  double toLat, double toLon, double startBearing, String destName, long maxMs, int memoryMb) {
+        if (via == null || via.length == 0) return route(segmentDir, profile, kind, fromLat, fromLon, toLat, toLon, startBearing, destName, maxMs, memoryMb);
+        long t0 = System.nanoTime();
+        NavRoute acc = null;
+        java.util.Map<String, Double> hw = new java.util.TreeMap<>();
+        double unpaved = 0, curLat = fromLat, curLon = fromLon;
+        for (int i = 0; i <= via.length; i++) {
+            double la = i < via.length ? via[i][0] : toLat, lo = i < via.length ? via[i][1] : toLon;
+            Result r = route(segmentDir, profile, kind, curLat, curLon, la, lo, i == 0 ? startBearing : Double.NaN, destName, maxMs, memoryMb);
+            if (r.route == null) return r;
+            acc = acc == null ? r.route : NavRoute.join(acc, r.route, destName);
+            for (java.util.Map.Entry<String, Double> e : r.highwayM.entrySet()) hw.merge(e.getKey(), e.getValue(), Double::sum);
+            unpaved += r.unpavedM;
+            curLat = la;
+            curLon = lo;
+        }
+        return new Result(acc, null, null, (System.nanoTime() - t0) / 1000000, hw, unpaved);
+    }
+
     private static OsmNodeNamed node(String name, double lat, double lon) {
         OsmNodeNamed n = new OsmNodeNamed();
         n.name = name;

@@ -205,4 +205,27 @@ public final class CommuteAlt {
         }
         return new CommuteStretches.Path(a, o, c, t);
     }
+
+    /**
+     * Waypoints that make the router follow a way: the middle of its (up to) two longest timed stretches that are not in skip,
+     * in driving order, as {lat, lon}. With none left (every stretch skipped) the longest stretches are used anyway.
+     */
+    public static double[][] waypoints(CommuteStretches.Path p, List<CommuteStretches.Stretch> stretches, Set<Integer> skip, CommuteStats.Book book) {
+        List<CommuteStretches.Stretch> cand = new ArrayList<>();
+        for (CommuteStretches.Stretch s : stretches) {
+            if (s.partial) continue;
+            if (skip != null && skip.contains(book.find(s))) continue;
+            cand.add(s);
+        }
+        if (cand.isEmpty()) for (CommuteStretches.Stretch s : stretches) if (!s.partial) cand.add(s);
+        cand.sort((x, y) -> Double.compare(y.lengthM(), x.lengthM()));
+        List<CommuteStretches.Stretch> pick = new ArrayList<>(cand.subList(0, Math.min(2, cand.size())));
+        pick.sort((x, y) -> Double.compare(x.startM, y.startM));
+        double[][] out = new double[pick.size()][];
+        for (int i = 0; i < out.length; i++) {
+            double m = (pick.get(i).startM + pick.get(i).endM) / 2;
+            out[i] = new double[]{p.latAtM(m), p.lonAtM(m)};
+        }
+        return out;
+    }
 }

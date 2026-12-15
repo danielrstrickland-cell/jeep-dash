@@ -58,4 +58,42 @@ final class TileNames {
             if (db != null) db.close();
         }
     }
+
+    /**
+     * The named roads of the z14 tiles that cover the given places, for Commute learning (map matching a drive to road names).
+     * Keys are (x shl 24) or y of the z14 tile. Null when the tablet has no map tiles at all.
+     */
+    static com.strickland.jeepdash.core.RoadMap roads(Context c, java.util.Set<Long> keys) {
+        File src = new SearchDb(c).tileDb();
+        if (src == null) return null;
+        SQLiteDatabase db = null;
+        com.strickland.jeepdash.core.RoadMap map = new com.strickland.jeepdash.core.RoadMap();
+        try {
+            db = SQLiteDatabase.openDatabase(src.getPath(), null, SQLiteDatabase.OPEN_READONLY);
+            for (long key : keys) {
+                int x = (int) (key >> 24), y = (int) (key & 0xffffff);
+                try (Cursor cur = db.rawQuery("SELECT data FROM tiles WHERE z = ? AND x = ? AND y = ? AND url_template NOT LIKE '%nationalmap%' AND url_template NOT LIKE '%elevation-tiles%'",
+                        new String[]{String.valueOf(StreetName.ZOOM), String.valueOf(x), String.valueOf(y)})) {
+                    boolean done = false;
+                    while (!done && cur.moveToNext()) {
+                        if (cur.isNull(0)) continue;
+                        try {
+                            List<Mvt.Layer> l = Mvt.decode(cur.getBlob(0));
+                            for (Mvt.Layer layer : l) if (layer.name.equals("transportation_name")) { map.addTile(l, StreetName.ZOOM, x, y); done = true; break; }
+                        } catch (java.io.IOException | RuntimeException bad) {
+                            // not a vector tile: try the next row
+                        }
+                    }
+                } catch (RuntimeException e) {
+                    Diag.warn("MAP", "commute: tile " + x + "/" + y + ": " + e);
+                }
+            }
+            return map;
+        } catch (RuntimeException e) {
+            Diag.warn("MAP", "commute: road tiles failed: " + e);
+            return null;
+        } finally {
+            if (db != null) db.close();
+        }
+    }
 }
