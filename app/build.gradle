@@ -90,4 +90,4 @@ dependencies {
 }
 
 // The routing tests (a real route over BRouter's own test data, both profiles) run before every app build.
-tasks.named('preBuild') { dependsOn ':routing:runRoutingTests' }
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn ':routing:runRoutingTests' }
