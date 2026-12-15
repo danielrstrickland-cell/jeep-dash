@@ -385,9 +385,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         TextView t = new TextView(ctx);
         t.setText(s);
         t.setTextColor(DIM);
-        t.setTextSize(12);
-        t.setLetterSpacing(0.15f);
-        t.setPadding(0, px(8), 0, px(6));
+        t.setTextSize(13);
+        t.setPadding(0, px(8), 0, px(8));
         return t;
     }
 
@@ -445,7 +444,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     private void buildLeft() {
         left = card();
-        left.addView(label("MAP"));
+        left.addView(label("Map"));
         followBtn = button("", () -> {
             if (!follow) { follow = true; haveCentered = false; }
             else { headingUp = !headingUp; prefs.edit().putBoolean(P_UP, headingUp).apply(); }
@@ -503,7 +502,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         View pc = pinCard();
         if (pc != null) rightCol.addView(pc, gap(nc == null ? 0 : 10));
         viewCard = card();
-        viewCard.addView(label("VIEW"));
+        viewCard.addView(label("View"));
         LinearLayout r1 = row();
         r1.addView(chip("Theme", viewMode == ViewMode.THEME, () -> setView(ViewMode.THEME)));
         LinearLayout.LayoutParams g = new LinearLayout.LayoutParams(-2, -2);
@@ -521,7 +520,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
                     + "Offline needs County aerials ticked when the area is downloaded (small areas inside the county only).", 12, DIM, false), gap(8));
         if (viewMode == ViewMode.SATELLITE)
             viewCard.addView(text("Satellite: USGS imagery, public domain, US only. Roads, names and trails are drawn on top. Offline needs the satellite box ticked when the area is downloaded.", 12, DIM, false), gap(8));
-        viewCard.addView(label("OVERLAYS"));
+        viewCard.addView(label("Overlays"));
         LinearLayout r2 = row();
         r2.addView(chip("Trails & dirt", trails, () -> {
             trails = !trails;
@@ -592,7 +591,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             rebuildView();
         }));
         viewCard.addView(r2d, gap(6));
-        viewCard.addView(label("COLOR DRIVE BY"));
+        viewCard.addView(label("Color drive by"));
         LinearLayout r3 = row(), r4 = row();
         SegmentColors.Metric[] all = SegmentColors.Metric.values();
         for (int i = 0; i < all.length; i++) {
@@ -900,8 +899,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private void askFeedback(final Nav.ScenicRun run) {
         new AlertDialog.Builder(ctx).setTitle("How was " + run.name + "?")
                 .setMessage("A thumbs up or down teaches the Drives panel which roads and saved drives you like.")
-                .setPositiveButton("👍  Good", (d, w) -> ScenicStore.vote(ctx, run, 1))
-                .setNegativeButton("👎  Not for me", (d, w) -> ScenicStore.vote(ctx, run, -1))
+                .setPositiveButton("Good", (d, w) -> ScenicStore.vote(ctx, run, 1))
+                .setNegativeButton("Not for me", (d, w) -> ScenicStore.vote(ctx, run, -1))
                 .setNeutralButton("Skip", null).show();
     }
 
@@ -975,7 +974,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         final NavRoute r = nav.route();
         if (r == null && !nav.busy() && nav.status().isEmpty() && routeMsg.isEmpty()) return null;
         LinearLayout c = card();
-        c.addView(label("ROUTE"));
+        c.addView(label("Route"));
         if (r != null) {
             TextView to = text(r.kind == NavRoute.Kind.BACK ? "Back the way I came" : r.destName.isEmpty() ? "To the pin" : "To " + r.destName, 16, TEXT, true);
             c.addView(to);
@@ -1046,7 +1045,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     /** The ROUTING DATA card of the download panel: what is on the tablet, what this area needs, and the button that fetches it. */
     private View routingCard() {
         LinearLayout c = card();
-        c.addView(label("ROUTING DATA (FOR ROUTE HERE)"));
+        c.addView(label("Routing data (for Route here)"));
         java.util.List<java.io.File> have = RouteData.files(ctx);
         if (have.isEmpty()) c.addView(text("None on the tablet yet. Routes are worked out on the tablet from these files, with no connection.", 13, DIM, false));
         for (java.io.File f : have) c.addView(sizeLine("✓ " + f.getName().replace(RouteSegments.SUFFIX, ""), OfflineAreas.sizeText(f.length())), gap(2));
@@ -1269,7 +1268,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         DownloadService.State st = DownloadService.stateOf(id);
         if (st == DownloadService.State.IDLE) return null;
         LinearLayout c = card();
-        c.addView(label("DOWNLOAD IN THE BACKGROUND"));
+        c.addView(label("Download in the background"));
         String head;
         int col = AMBER;
         String message = DownloadService.messageOf(id), line = DownloadService.lineOf(id);
@@ -1309,7 +1308,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         View status = dlStatusCard();
         if (status != null) rightCol.addView(status, gap(0));
         dlCard = card();
-        dlCard.addView(label("DOWNLOAD THIS AREA"));
+        dlCard.addView(label("Download this area"));
         dlCard.addView(button("Downloads: every job, pause, move to top", () -> DownloadsActivity.open(ctx)), gap(4));
         LinearLayout modes = row();
         modes.addView(chip("Lasso", !rectangleMode, () -> { rectangleMode = false; beginDraw(); rebuildDownload(); }));
@@ -1317,7 +1316,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         g.leftMargin = px(8);
         modes.addView(chip("Rectangle", rectangleMode, () -> { rectangleMode = true; beginDraw(); rebuildDownload(); }), g);
         dlCard.addView(modes);
-        dlCard.addView(label("PRESETS"));
+        dlCard.addView(label("Presets"));
         LinearLayout pres = row();
         for (final MapPresets.Preset pr : MapPresets.all()) {
             LinearLayout.LayoutParams pg = new LinearLayout.LayoutParams(-2, -2);
@@ -1380,7 +1379,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
                     withCounty = false;
                     if (ctyOffer != null) dlCard.addView(text("County aerials: " + ctyOffer.why, 12, DIM, false), gap(2));
                 }
-                dlCard.addView(label("EXTRAS (J.W. CORBETT AND ANYWHERE THE DATA EXISTS)"), gap(6));
+                dlCard.addView(label("Extras (J.W. Corbett and anywhere the data exists)"), gap(6));
                 final boolean flOk = MapExtras.inFlorida(shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon());
                 final boolean hydroOk = plan.areaSqMi <= MapExtras.MAX_SQMI;
                 if (flOk) dlCard.addView(box("Florida National Scenic Trail (US Forest Service), small", withTrail, on -> withTrail = on), gap(2));
@@ -1432,7 +1431,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         rightCol.addView(routingCard(), gap(10));
 
         savedCard = card();
-        savedCard.addView(label(String.format(Locale.US, "DOWNLOADED AREAS · %.1f GB FREE", MapKit.freeBytes(ctx) / (double) (1L << 30))));
+        savedCard.addView(label(String.format(Locale.US, "Downloaded areas · %.1f GB free", MapKit.freeBytes(ctx) / (double) (1L << 30))));
         List<OfflineAreas.Area> areas = offline.areas();
         List<MapDlStore.Rec> recs = new ArrayList<>();
         for (MapDlStore.Rec r : MapDlStore.all(ctx)) if (!r.hidden) recs.add(r);
@@ -1930,7 +1929,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         View pc = pinCard();
         if (pc != null) rightCol.addView(pc, gap(nc == null ? 0 : 10));
         LinearLayout c = card();
-        c.addView(label("SEARCH (WORKS OFFLINE)"));
+        c.addView(label("Search (works offline)"));
         final EditText in = new EditText(ctx);
         in.setHint("Street, place, gas, address");
         in.setTextColor(TEXT);
@@ -2061,7 +2060,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private View pinCard() {
         if (pin == null) return null;
         LinearLayout c = card();
-        c.addView(label("PIN"));
+        c.addView(label("Pin"));
         c.addView(text(pin.name, 16, TEXT, true));
         c.addView(text(String.format(Locale.US, "%.5f, %.5f", pin.lat, pin.lon), 12, DIM, false), gap(2));
         LinearLayout r = row();

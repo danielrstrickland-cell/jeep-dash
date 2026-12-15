@@ -121,14 +121,13 @@ final class DrivesView {
         t.setText(s);
         t.setTextColor(color);
         t.setTextSize(size);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        if (bold) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         return t;
     }
 
     private TextView label(String s) {
-        TextView t = text(s, 12, DIM, false);
-        t.setLetterSpacing(0.15f);
-        t.setPadding(0, px(8), 0, px(6));
+        TextView t = text(s, 13, DIM, false);
+        t.setPadding(0, px(8), 0, px(8));
         return t;
     }
 
@@ -136,7 +135,7 @@ final class DrivesView {
         TextView t = text(s, 13, TEXT, false);
         t.setGravity(Gravity.CENTER);
         t.setSingleLine(true);
-        t.setPadding(px(9), px(7), px(9), px(7));
+        t.setPadding(px(8), px(8), px(8), px(8));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(on ? CHIP_ON : CHIP);
         bg.setCornerRadius(20 * dp);
@@ -170,7 +169,7 @@ final class DrivesView {
         col.removeAllViews();
         LinearLayout make = card();
         LinearLayout top = row();
-        top.addView(label("MAKE A DRIVE"), new LinearLayout.LayoutParams(0, -2, 1));
+        top.addView(label("Make a drive"), new LinearLayout.LayoutParams(0, -2, 1));
         TextView close = text("Close", 14, DIM, false);
         close.setPadding(px(10), px(4), 0, px(4));
         close.setOnClickListener(v -> close());
@@ -196,7 +195,7 @@ final class DrivesView {
         make.addView(r3, lp(-2, -2, 0, 8));
         TextView find = text(working ? "Stop" : "Find drives", 16, TEXT, true);
         find.setGravity(Gravity.CENTER);
-        find.setPadding(0, px(11), 0, px(11));
+        find.setPadding(0, px(12), 0, px(12));
         find.setBackground(solid(working ? 0xff6b2a2a : GO));
         find.setOnClickListener(v -> { if (working) stopFinding(); else findDrives(); });
         make.addView(find, lp(-1, -2, 0, 12));
@@ -206,11 +205,11 @@ final class DrivesView {
             make.addView(text(message, 13, AMBER, false), lp(-1, -2, 0, 8));
         }
         if (!cards.isEmpty() && !working) {
-            make.addView(label("BEST " + cards.size() + " · CHECKED AGAINST THE MAP'S TAGS: NO DEAD ENDS, GATES" + (dirtOk ? "" : ", DIRT") + " OR PRIVATE ROADS"));
+            make.addView(label("Best " + cards.size() + " · checked against the map's tags: no dead ends, gates" + (dirtOk ? "" : ", dirt") + " or private roads"));
             for (int i = 0; i < cards.size(); i++) make.addView(driveCard(i, cards.get(i)), lp(-1, -2, 0, i == 0 ? 0 : 8));
             TextView start = text("Start drive", 16, TEXT, true);
             start.setGravity(Gravity.CENTER);
-            start.setPadding(0, px(11), 0, px(11));
+            start.setPadding(0, px(12), 0, px(12));
             start.setBackground(solid(GO));
             start.setOnClickListener(v -> startPicked());
             make.addView(start, lp(-1, -2, 0, 10));
@@ -218,7 +217,7 @@ final class DrivesView {
         col.addView(make, lp(-1, -2, 0, 0));
 
         LinearLayout saved = card();
-        saved.addView(label("SAVED DRIVES (HAND-PICKED, OFFLINE)"));
+        saved.addView(label("Saved drives (hand-picked, offline)"));
         List<ScenicDrives.Drive> lib = ScenicStore.library(ctx);
         if (lib.isEmpty()) saved.addView(text("The saved drive list could not be read.", 14, AMBER, false));
         com.strickland.jeepdash.core.ScenicFeedback fb = ScenicStore.feedback(ctx);
@@ -237,7 +236,7 @@ final class DrivesView {
     private View driveCard(final int i, DrivesEngine.Card c) {
         LinearLayout l = new LinearLayout(ctx);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(px(12), px(9), px(12), px(9));
+        l.setPadding(px(12), px(8), px(12), px(8));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(i == picked ? GOOD_BG : Color.TRANSPARENT);
         bg.setCornerRadius(10 * dp);
@@ -255,8 +254,8 @@ final class DrivesView {
 
     private View savedRow(final ScenicDrives.Drive d, int vote) {
         LinearLayout r = row();
-        r.setPadding(0, px(7), 0, px(7));
-        String name = d.name + (vote > 0 ? "  👍" : vote < 0 ? "  👎" : "");
+        r.setPadding(0, px(8), 0, px(8));
+        String name = d.name + (vote > 0 ? "  · liked" : vote < 0 ? "  · not for me" : "");
         r.addView(text(name, 15, TEXT, false), new LinearLayout.LayoutParams(0, -2, 1));
         String right = d.dirt ? "dirt · permit" : d.via.length == 0 ? "" : String.format(Locale.US, "%.0f+ mi", d.straightMiles());
         r.addView(text(right, 13, d.dirt ? AMBER : DIM, false));
@@ -288,7 +287,7 @@ final class DrivesView {
         working = true;
         message = "";
         cards = new ArrayList<>();
-        progressText = "Looking for drives from " + from + "...";
+        progressText = "Looking for drives from " + from + "…";
         render();
         DrivesEngine.find(ctx, rq, t -> { if (active && working) { progressText = t; render(); } }, (best, msg) -> {
             working = false;
