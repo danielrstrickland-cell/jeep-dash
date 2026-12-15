@@ -25,6 +25,20 @@ final class GpsFeed implements LocationListener {
     private LiveValues values;
     private java.util.function.Consumer<Location> sink;
     private LocationListener rough;
+    private long intervalMs = 1000;
+
+    /** Fix rate: 1 s while a screen or log uses the position, slower when it only keeps the GPS warm. */
+    void setInterval(long ms) {
+        if (ms == intervalMs) return;
+        intervalMs = ms;
+        LocationManager lm = locations;
+        if (lm == null) return;
+        try {
+            lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, ms, 0, this, Looper.getMainLooper());     // replaces the old request
+        } catch (RuntimeException ignored) {
+            // keeps the old rate
+        }
+    }
 
     /**
      * The latest Wi-Fi/cell position (network provider), only to put the Map's dot somewhere while the GPS has no fix.
@@ -72,8 +86,9 @@ final class GpsFeed implements LocationListener {
             values = v;
             this.sink = sink;
             locations = c.getSystemService(LocationManager.class);
-            locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, this, Looper.getMainLooper());
+            locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, intervalMs, 0, this, Looper.getMainLooper());
             startRough();
+            GpsAssist.refresh(c);
             return true;
         } catch (RuntimeException e) {
             locations = null;

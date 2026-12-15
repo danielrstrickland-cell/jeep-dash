@@ -1019,7 +1019,20 @@ public class LinkService extends Service {
                     l.hasSpeed() ? l.getSpeed() : Double.NaN, Double.NaN, Double.NaN))) return false;
             posFeed = f;
         }
+        // only keeping warm: a fix every 5 s holds the lock at a fraction of the battery
+        posFeed.setInterval(posOwners.size() == 1 && posOwners.contains(WARM) ? 5000 : 1000);
         return true;
+    }
+
+    private static final String WARM = "warm";
+    private android.net.ConnectivityManager.NetworkCallback assistWatch;
+
+    /**
+     * Keeps the GPS running while the dash app runs, so the Map opens already locked. Android only delivers fixes while
+     * the app is on screen, so this costs nothing in the background. Main thread.
+     */
+    private void warmGps() {
+        if (!posOwners.contains(WARM) && GpsFeed.usable(this)) wantPosition(WARM, true);
     }
 
     public Status status() { return status; }
@@ -1541,6 +1554,8 @@ public class LinkService extends Service {
         }
         ticker = Executors.newSingleThreadScheduledExecutor();
         ticker.scheduleWithFixedDelay(this::safeTick, 100, 100, TimeUnit.MILLISECONDS);
+        warmGps();
+        assistWatch = GpsAssist.watch(this);
     }
 
     @Override
@@ -1555,6 +1570,7 @@ public class LinkService extends Service {
         }
         goForeground();
         startWorker();
+        warmGps();          // location may have been allowed since the service started
         return START_NOT_STICKY;
     }
 
@@ -1583,6 +1599,12 @@ public class LinkService extends Service {
         if (lp != null) lp.release();
         sound.release();
         if (tablet != null) tablet.stop();
+        GpsAssist.unwatch(this, assistWatch);
+        synchronized (this) {
+            posOwners.clear();
+            if (posFeed != null) posFeed.stop();
+            posFeed = null;
+        }
         stopWorker();
         try {
             unregisterReceiver(pairingWatcher);
