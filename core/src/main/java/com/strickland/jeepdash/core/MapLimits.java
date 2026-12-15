@@ -33,10 +33,10 @@ public final class MapLimits {
     public static final String ATTRIBUTION = "© OpenStreetMap contributors · OpenFreeMap";
     public static final String DEM_ATTRIBUTION = "Terrain: Mapzen/AWS Terrain Tiles, USGS 3DEP";
 
-    /** Satellite: USGS The National Map imagery (public domain, US only), plain XYZ raster tiles (note the z/y/x order). Cached to level 16 in the US. */
+    /** Satellite: USGS The National Map imagery (public domain, US only), plain XYZ raster tiles (note the z/y/x order). The service lists levels to 23; level 18 is about 0.5 m a pixel here (2 ft), as sharp as the USGS imagery gets in Palm Beach County. */
     public static final String SAT_URL = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}";
     public static final String SAT_HOST = "basemap.nationalmap.gov";
-    public static final int SAT_MAX_ZOOM = 16;
+    public static final int SAT_MAX_ZOOM = 18;
     /** A free government service: a gentle request rate (at most 3 at once). */
     public static final int SAT_PARALLEL = 3;
     public static final double SAT_TILE_KB = 28;
