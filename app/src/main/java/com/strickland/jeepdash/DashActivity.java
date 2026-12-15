@@ -1353,6 +1353,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         if (service != null) s.volume = service.volumeFollowsSpeed().name();
         s.autoStart = prefs.getString(AutoStartReceiver.DEVICE, null) == null ? null
                 : prefs.getString(AutoStartReceiver.NAME, "on");
+        s.kindleBoard = KindleServer.get(this).wanted();
         s.speedCorrectionPct = service != null ? service.speedCorrection()
                 : prefs.getFloat(Catalog.vehicle().key("speed_corr"), 0);
         s.canEdit = view.chrome.canEdit;
@@ -1500,6 +1501,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 else startActivity(new Intent(this, TuneLogActivity.class));
                 break;
             case DashMenu.AUTO_START: chooseAutoStart(); break;
+            case DashMenu.KINDLE: KindleDialog.show(this); break;
             case DashMenu.UPDATE: UpdateChecker.check(this, buildNumber(), true); break;
             case DashMenu.CRASH: showLastCrash(); break;
             case DashMenu.TRUCK: showHoloSettings(); break;
