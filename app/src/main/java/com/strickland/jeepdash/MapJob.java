@@ -114,6 +114,7 @@ final class MapJob implements DownloadJob {
                     case WETLANDS: stepExtra(c, Layer.WETLANDS); break;
                     case WATER: stepExtra(c, Layer.WATER); break;
                     case INFO: stepInfo(c); break;
+                    case ADDRESS: stepAddress(c); break;
                     default: stepSearch(c);
                 }
             } catch (Stopped | Failed s) {
@@ -529,6 +530,47 @@ final class MapJob implements DownloadJob {
         l.done = AreaInfoStore.bytes(ctx, rec.id);
         if (err == null) finishLayer(l, summary.toString());
         else { l.detail = summary.toString(); fail(l, err); }
+    }
+
+    // ---------------- county address packs ----------------
+
+    /** The address pack of every county the area touches (Palm Beach, St. Lucie), one at a time, carried on across steps from the stored page offset. */
+    private void stepAddress(Control c) throws Exception {
+        final LayerRec l = rec.layer(Layer.ADDRESS);
+        startLayer(l);
+        java.util.List<com.strickland.jeepdash.core.AddressSources.County> cs = com.strickland.jeepdash.core.AddressSources.touching(rec.south, rec.west, rec.north, rec.east);
+        if (cs.isEmpty()) { skip(l, "this area is not in Palm Beach or St. Lucie County"); return; }
+        double est = 0;
+        for (com.strickland.jeepdash.core.AddressSources.County cty : cs) est += cty.estPointsMb + cty.estRangesMb;
+        l.estBytes = Math.max(l.estBytes, Math.round(est * 1048576));
+        int doneCounties = 0;
+        StringBuilder sum = new StringBuilder();
+        for (com.strickland.jeepdash.core.AddressSources.County cty : cs) {
+            if (AddressPack.complete(ctx, cty)) {
+                doneCounties++;
+                if (sum.length() > 0) sum.append("; ");
+                sum.append(cty.shortName).append(": ").append(AddressPack.summary(ctx, cty));
+                continue;
+            }
+            AddressPack.Result r = AddressPack.step(ctx, cty, wifiOnly, c::cancelled, STEP_MS);
+            l.done = r.bytes;
+            l.total = Math.max(l.estBytes, r.bytes);
+            l.frac = Math.min(0.99, (doneCounties + r.frac) / cs.size());
+            if (!r.error.isEmpty()) { l.detail = cty.shortName + ": " + r.detail; fail(l, cty.name + ": " + r.error); return; }
+            if (!r.done) { l.detail = cty.shortName + ": " + r.detail; return; }       // next step carries on
+            doneCounties++;
+            if (sum.length() > 0) sum.append("; ");
+            sum.append(cty.shortName).append(": ").append(AddressPack.summary(ctx, cty));
+        }
+        long b = 0;
+        for (com.strickland.jeepdash.core.AddressSources.County cty : cs) b += addressBytes(cty);
+        l.done = b > 0 ? b : l.done;
+        finishLayer(l, sum.toString());
+    }
+
+    private long addressBytes(com.strickland.jeepdash.core.AddressSources.County cty) {
+        com.strickland.jeepdash.AddressDb db = new com.strickland.jeepdash.AddressDb(ctx);
+        try { return db.metaLong(cty.fips, "dl_bytes"); } catch (RuntimeException e) { return 0; } finally { db.close(); }
     }
 
     // ---------------- search index ----------------

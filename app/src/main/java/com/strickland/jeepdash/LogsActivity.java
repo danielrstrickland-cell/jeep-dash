@@ -77,7 +77,9 @@ public class LogsActivity extends GlassActivity {
         save.setOnClickListener(v -> { kit.service = service; kit.saveDiag(); });
         TextView refresh = pill("Refresh", PLAIN);
         refresh.setOnClickListener(v -> reload());
-        for (View b : new View[]{all, bundle, save, refresh}) {
+        TextView downloads = pill("Downloads", PLAIN);
+        downloads.setOnClickListener(v -> startActivity(new android.content.Intent(this, DownloadsActivity.class)));
+        for (View b : new View[]{all, bundle, save, refresh, downloads}) {
             LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             l.rightMargin = px(12);
             bar.addView(b, l);

@@ -57,7 +57,7 @@ final class MapSurface extends FrameLayout {
     private String wmaJson = MapGeoJson.EMPTY, contourJson = MapGeoJson.EMPTY, trailJson = MapGeoJson.EMPTY, wetJson = MapGeoJson.EMPTY, waterJson = MapGeoJson.EMPTY;
     private boolean highlight = true, publicLand = true, started, destroyed, interactive = true;
     private String driveJson = MapGeoJson.EMPTY, backJson = MapGeoJson.EMPTY, meJson = MapGeoJson.EMPTY, areaJson = MapGeoJson.EMPTY,
-            publicJson = MapGeoJson.EMPTY, spotsJson = MapGeoJson.EMPTY, pinJson = MapGeoJson.EMPTY, routeJson = MapGeoJson.EMPTY;
+            publicJson = MapGeoJson.EMPTY, spotsJson = MapGeoJson.EMPTY, pinJson = MapGeoJson.EMPTY, routeJson = MapGeoJson.EMPTY, commuteAltJson = MapGeoJson.EMPTY, commuteLabJson = MapGeoJson.EMPTY;
     /** What each source holds on the map now, so the same text is never sent twice. */
     private final java.util.Map<String, String> sent = new java.util.HashMap<>();
     private double meLat = Double.NaN, meLon = Double.NaN, meBrg = Double.NaN;
@@ -327,6 +327,8 @@ final class MapSurface extends FrameLayout {
             push(MapStyle.SRC_PIN, pinJson);
             push(MapStyle.SRC_DRIVE, driveJson);
             push(MapStyle.SRC_ROUTE, routeJson);
+            push(MapStyle.SRC_COMMUTE_ALT, commuteAltJson);
+            push(MapStyle.SRC_COMMUTE_LAB, commuteLabJson);
             push(MapStyle.SRC_BACK, backJson);
             push(MapStyle.SRC_ME, meJson);
             push(MapStyle.SRC_AREA, areaJson);
@@ -350,6 +352,11 @@ final class MapSurface extends FrameLayout {
 
     /** The route line and its end point (core MapGeoJson.route), or EMPTY for none. */
     void setRoute(String geojson) { routeJson = geojson; push(MapStyle.SRC_ROUTE, geojson); }
+
+    /** The Commute panel's router way (dashed purple) and its short map labels. */
+    void setCommuteAlt(String geojson) { commuteAltJson = geojson; push(MapStyle.SRC_COMMUTE_ALT, geojson); }
+
+    void setCommuteLabels(String geojson) { commuteLabJson = geojson; push(MapStyle.SRC_COMMUTE_LAB, geojson); }
 
     void setDrive(String geojson) { driveJson = geojson; push(MapStyle.SRC_DRIVE, geojson); }
 

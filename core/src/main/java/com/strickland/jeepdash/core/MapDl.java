@@ -18,7 +18,7 @@ public final class MapDl {
         MAP("Map", "map"), TERRAIN("Terrain", "terrain"), SATELLITE("Satellite", "satellite"), COUNTY("County aerials (Palm Beach 2025)", "county"),
         ROUTING("Routing", "routing"), PUBLIC("Public land", "public land"), WMA("FWC wildlife area data", "fwc"), CONTOURS("Contours", "contours"),
         TRAIL("Florida Trail", "trail"), WETLANDS("Wetlands", "wetlands"), WATER("Water lines", "water"), INFO("FWC area info", "info"),
-        SEARCH("Search index", "search");
+        ADDRESS("Address search (county)", "address"), SEARCH("Search index", "search");
 
         public final String label, key;
 
@@ -51,6 +51,12 @@ public final class MapDl {
     /** The same with the county aerials and the Corbett extras (Florida Trail, wetlands, water lines, FWC area info). */
     public static List<Layer> plan(boolean satellite, boolean county, boolean routing, boolean wma, boolean contours,
                                    boolean trail, boolean wetlands, boolean water, boolean info) {
+        return plan(satellite, county, routing, wma, contours, trail, wetlands, water, info, false);
+    }
+
+    /** The same with the county address pack (Palm Beach / St. Lucie) before the search index. */
+    public static List<Layer> plan(boolean satellite, boolean county, boolean routing, boolean wma, boolean contours,
+                                   boolean trail, boolean wetlands, boolean water, boolean info, boolean address) {
         List<Layer> l = new ArrayList<>();
         l.add(Layer.MAP);
         l.add(Layer.TERRAIN);
@@ -64,6 +70,7 @@ public final class MapDl {
         if (wetlands) l.add(Layer.WETLANDS);
         if (water) l.add(Layer.WATER);
         if (info) l.add(Layer.INFO);
+        if (address) l.add(Layer.ADDRESS);
         l.add(Layer.SEARCH);
         return l;
     }

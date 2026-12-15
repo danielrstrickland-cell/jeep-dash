@@ -57,6 +57,7 @@ final class Nav {
     private NavRoute.Kind kind;
     private double destLat, destLon;
     private String destName = "";
+    private double[][] vias = new double[0][];        // waypoints of the way picked in the Commute panel (first route only)
     private boolean busy, ticking, positionOn, arrivedSaid, offTrailSaid, muted;
     private String status = "", routeInfo = "";
     private int version, job;
@@ -90,6 +91,8 @@ final class Nav {
     /** "Car · 4.2 mi · 11 min · 0.6 mi unpaved": said about the route when it was found. */
     String routeInfo() { return routeInfo; }
     boolean muted() { return muted; }
+    /** BRouter's memory class, for the Commute panel's own router calls. */
+    int memoryMb() { return memoryMb; }
     String voiceNote() { return speaker.note(); }
 
     /** The sentence for a stage, in the Butler's words when that voice is on and ready, else the standard ones. */
@@ -146,7 +149,13 @@ final class Nav {
 
     /** Routes from where the Jeep is to a place with the Car or Jeep 4WD profile. fromLat/fromLon is the last GPS fix. */
     void routeTo(double fromLat, double fromLon, double bearing, double toLat, double toLon, String name, NavRoute.Kind k) {
+        routeThrough(fromLat, fromLon, bearing, new double[0][], toLat, toLon, name, k);
+    }
+
+    /** The same, passing through waypoints ({lat, lon} each) in order: a way picked in the Commute panel. A re-route afterwards goes straight to the destination. */
+    void routeThrough(double fromLat, double fromLon, double bearing, double[][] via, double toLat, double toLon, String name, NavRoute.Kind k) {
         kind = k;
+        vias = via == null ? new double[0][] : via;
         destLat = toLat;
         destLon = toLon;
         destName = name == null ? "" : name;
@@ -163,6 +172,8 @@ final class Nav {
         final NavRoute.Kind k = kind;
         final double tLat = destLat, tLon = destLon;
         final String name = destName;
+        final double[][] via = again ? new double[0][] : vias;
+        if (again) vias = new double[0][];
         busy = true;
         status = again ? "Off route: finding a new way..." : "Finding a route (" + k.label + ")...";
         version++;
@@ -175,7 +186,7 @@ final class Nav {
                     res = null;
                 } else {
                     File profile = RouteData.prepare(ctx, k == NavRoute.Kind.JEEP ? RouteData.JEEP : RouteData.CAR);
-                    res = BRouterEngine.route(RouteData.segmentDir(ctx), profile, k, fromLat, fromLon, tLat, tLon, bearing, name, ROUTE_MAX_MS, memoryMb);
+                    res = BRouterEngine.routeVia(RouteData.segmentDir(ctx), profile, k, fromLat, fromLon, via, tLat, tLon, bearing, name, ROUTE_MAX_MS, memoryMb);
                     if (res.route != null) named = TileNames.fill(ctx, res.route);
                 }
             } catch (java.io.IOException | RuntimeException e) {

@@ -37,6 +37,8 @@ import com.strickland.jeepdash.core.Gpx;
 import com.strickland.jeepdash.core.HoloFace;
 import com.strickland.jeepdash.core.LogNames;
 import com.strickland.jeepdash.core.MapPresets;
+import com.strickland.jeepdash.core.AddressParse;
+import com.strickland.jeepdash.core.AddressSearch;
 import com.strickland.jeepdash.core.MapSearch;
 import com.strickland.jeepdash.core.MapTiles;
 import com.strickland.jeepdash.core.PadUs;
@@ -95,6 +97,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private final OfflineAreas offline;
 
     private LinearLayout left, rightCol, viewCard, dlCard, savedCard, bar;
+    private CommuteView commute;
     private ScrollView rightScroll;
     private TextView followBtn, wayBtn, banner, recenter, attribution;
     private final TextView[] readVal = new TextView[6];
@@ -114,6 +117,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private SpotForm form;
     private Uri cameraUri;
     private boolean withSat, withRouting = true, withWma, withContours, wmaOn = true, contoursOn = true, hasWma, hasContours, wasActive;
+    private Boolean addrChoice;          // null = ticked by default when the area is in Palm Beach or St. Lucie County
     private boolean withCounty, withTrail, withWet, withWater, withInfo, trailOn = true, wetOn = true, waterOn = true, hasTrail, hasWet, hasWater;
     private CountyAerial.Offer ctyOffer;
     private long satTiles;
@@ -166,6 +170,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         waterOn = prefs.getBoolean(P_WATER_ON, true);
         spots = new SpotStore(ctx);
         searchDb = new SearchDb(ctx);
+        addressDb = new AddressDb(ctx);
         nav = Nav.get(ctx);
         trails = prefs.getBoolean(P_TRAILS, true);
         headingUp = prefs.getBoolean(P_UP, true);
@@ -198,6 +203,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         buildRight();
         buildBottom();
         buildBanners();
+        buildCommute();
         refreshButtons();
         applyView();
     }
@@ -246,6 +252,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         surface.setSpots(spots.list());
         reloadPublic();
         surface.setDrive(drive == null ? MapGeoJson.EMPTY : MapGeoJson.segments(drive, MapDrives.values(drive, metric), metric, MapPerf.SIMPLIFY_DRIVE_M));
+        if (commute != null) commute.onMapReady();
         navVersion = -1;
     }
 
@@ -454,6 +461,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         left.addView(wayBtn, gap(8));
         left.addView(button("☰  Drives", this::showDrives), gap(8));
         left.addView(button("↩  Route back", this::routeBack), gap(8));
+        left.addView(button("⏱  Commute", this::openCommute), gap(8));
         left.addView(button("♪  Voice", () -> ButlerSettingsDialog.show(ctx, nav)), gap(8));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(210), -2, Gravity.TOP | Gravity.START);
         lp.setMargins(px(12), px(12), 0, 0);
@@ -770,6 +778,56 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         haveCentered = false;
         refreshButtons();
         update(true);
+    }
+
+    // ---------------- commute ----------------
+
+    private void buildCommute() {
+        commute = new CommuteView(ctx, surface, new CommuteView.Host() {
+            @Override public double[] jeep() { return Double.isNaN(lastLat) ? null : new double[]{lastLat, lastLon, lastBearing}; }
+            @Override public double[] mapCenter() {
+                org.maplibre.android.geometry.LatLng c = surface.centerPoint();
+                return c == null ? null : new double[]{c.getLatitude(), c.getLongitude()};
+            }
+            @Override public void fit(double minLat, double minLon, double maxLat, double maxLon) { surface.fit(minLat, minLon, maxLat, maxLon, px(120)); }
+            @Override public void routeThrough(double[][] via, double toLat, double toLon, String name) {
+                double[] me = jeep();
+                if (me == null) {
+                    Toast.makeText(ctx, "No GPS position yet: the route starts where the Jeep is.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                nav.routeThrough(me[0], me[1], me[2], via, toLat, toLon, name, NavRoute.Kind.CAR);
+                commute.close();
+                follow = true;
+                haveCentered = false;
+                refreshButtons();
+                update(true);
+            }
+            @Override public void closed() {
+                left.setVisibility(VISIBLE);
+                rightScroll.setVisibility(VISIBLE);
+                update(true);
+            }
+            @Override public void restoreDrive() {
+                surface.setDrive(drive == null ? MapGeoJson.EMPTY : MapGeoJson.segments(drive, MapDrives.values(drive, metric), metric, MapPerf.SIMPLIFY_DRIVE_M));
+            }
+        }, prefs);
+        FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(commute.leftWidthPx(), -2, Gravity.TOP | Gravity.START);
+        l.setMargins(px(12), px(12), 0, px(12));
+        addView(commute.leftView(), l);
+        FrameLayout.LayoutParams r = new FrameLayout.LayoutParams(commute.rightWidthPx(), -2, Gravity.TOP | Gravity.END);
+        r.setMargins(0, px(12), px(12), px(12));
+        addView(commute.rightView(), r);
+    }
+
+    private void openCommute() {
+        if (downloadMode) leaveDownload();
+        searchMode = false;
+        follow = false;
+        left.setVisibility(GONE);
+        rightScroll.setVisibility(GONE);
+        refreshButtons();
+        commute.open();
     }
 
     private void routeBack() {
@@ -1220,6 +1278,18 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
                                 : "Routing data for Route here: " + routeMissing.size() + " file" + (routeMissing.size() > 1 ? "s" : "") + ", a few hundred MB each (brouter.de)")
                                 : "Routing data: this area spans " + routeNames.size() + " files, too many",
                         withRouting && routeOk, on -> withRouting = on), gap(2));
+                final List<com.strickland.jeepdash.core.AddressSources.County> addrCounties = com.strickland.jeepdash.core.AddressSources.touching(shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon());
+                if (!addrCounties.isEmpty()) {
+                    double addrMb = 0;
+                    StringBuilder addrNames = new StringBuilder();
+                    for (com.strickland.jeepdash.core.AddressSources.County ac : addrCounties) {
+                        addrMb += ac.estPointsMb + ac.estRangesMb;
+                        if (addrNames.length() > 0) addrNames.append(" + ");
+                        addrNames.append(ac.shortName);
+                    }
+                    dlCard.addView(box(String.format(Locale.US, "Address search (county): street addresses for %s, about %d MB (county address points and Census ranges)", addrNames, Math.round(addrMb)),
+                            addrChoice == null || addrChoice, on -> addrChoice = on), gap(2));
+                }
                 dlCard.addView(box("Wildlife management area data (FWC, Florida only): boundaries and entrances, small", withWma, on -> withWma = on), gap(2));
                 final boolean contourOk = ContourStore.fits(shape.minLat(), shape.minLon(), shape.maxLat(), shape.maxLon());
                 dlCard.addView(box(contourOk ? "Contour lines every " + Math.round(MapPresets.CORBETT_CONTOUR_FT) + " ft (made on the tablet from terrain data, about 40 tiles)"
@@ -1369,7 +1439,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         boolean trail = withTrail && MapExtras.inFlorida(r.south, r.west, r.north, r.east);
         boolean hydro = shape.areaSqMi() <= MapExtras.MAX_SQMI;
         boolean info = withInfo && MapExtras.touchesCorbett(r.south, r.west, r.north, r.east);
-        for (MapDl.Layer l : MapDl.plan(withSat, county, routing, withWma, contours, trail, withWet && hydro, withWater && hydro, info)) r.add(l);
+        boolean address = (addrChoice == null || addrChoice) && !com.strickland.jeepdash.core.AddressSources.touching(r.south, r.west, r.north, r.east).isEmpty();
+        for (MapDl.Layer l : MapDl.plan(withSat, county, routing, withWma, contours, trail, withWet && hydro, withWater && hydro, info, address)) r.add(l);
         if (county) r.countyZoom = ctyOffer.maxZoom;
         if (routing) r.routeNames.addAll(routeNames);
         r.layer(MapDl.Layer.MAP).estBytes = vecB;
@@ -1805,32 +1876,60 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         final double fla = la, flo = lo;
         new Thread(() -> {
             final List<MapSearch.Hit> hits = searchDb.query(typed, fla, flo);
+            // a query that starts with a number is tried as a street address first (county address points, then address ranges)
+            final List<MapSearch.Hit> addr = new ArrayList<>();
+            boolean addressLike = AddressParse.looksLikeAddress(typed);
+            if (addressLike) {
+                for (AddressSearch.Hit a : new AddressDb(ctx).search(AddressParse.parse(typed), fla, flo, 12)) addr.add(addressHit(a));
+                // online fallback: only with a connection and nothing offline matched; only the typed address goes out
+                boolean osmAddress = false;
+                for (MapSearch.Hit o : hits) if (o.kind.equals("address")) osmAddress = true;
+                if (addr.isEmpty() && !osmAddress && MapKit.online(ctx) && AddressParse.parse(typed).name.length() > 0) {
+                    for (AddressSearch.Hit a : CensusNet.lookup(ctx, typed)) addr.add(addressHit(a));
+                }
+            }
             main.post(() -> {
                 if (mine != searchSeq) return;
                 hits.addAll(MapSearch.spotHits(spots.list(), typed));
-                results = MapSearch.rank(hits, fla, flo, 40);
+                List<MapSearch.Hit> ranked = MapSearch.rank(hits, fla, flo, 40);
+                for (MapSearch.Hit a : addr) a.distM = MapSearch.distanceM(fla, flo, a.lat, a.lon);
+                List<MapSearch.Hit> all = new ArrayList<>(addr);
+                all.addAll(ranked);
+                results = all;
+                addressTried = addressLike;
                 renderResults();
             });
         }, "map-search").start();
+    }
+
+    private final AddressDb addressDb;
+    private boolean addressTried;
+
+    /** An address result as a search hit: the full address as the name, where it came from as the detail line. */
+    private static MapSearch.Hit addressHit(AddressSearch.Hit a) {
+        MapSearch.Hit h = new MapSearch.Hit(a.label, "address", "address", a.lat, a.lon, false, null);
+        h.detail = a.source;
+        return h;
     }
 
     private void renderResults() {
         if (resultsBox == null || searchStatus == null) return;
         resultsBox.removeAllViews();
         String typed = searchInput == null ? "" : searchInput.getText().toString();
-        boolean ready = searchDb.ready();
+        boolean ready = searchDb.ready() || addressDb.ready();
         if (indexing) searchStatus.setText(indexNote);
         else if (indexError) searchStatus.setText(indexNote);
         else if (!ready && spots.list().isEmpty()) searchStatus.setText("Nothing to search yet. Download an area (Download area) and the search is built from it.");
         else if (MapSearch.match(typed) == null) searchStatus.setText(ready ? "Type a street, a place, a store, \"gas\" or an address like 123 Main." : "Saved spots can be searched; download an area to search streets and places.");
-        else searchStatus.setText(results.isEmpty() ? "No match in the downloaded areas or your saved spots." : results.size() + " found, nearest first");
+        else searchStatus.setText(results.isEmpty() ? (addressTried && !addressDb.ready() ? "No match. Street addresses need the address pack: Download area (Address search) or Downloads > Address packs." : "No match in the downloaded areas or your saved spots.")
+                : results.size() + " found, best match first");
         if (MapSearch.match(typed) == null) return;
         for (final MapSearch.Hit h : results) {
             LinearLayout r = new LinearLayout(ctx);
             r.setOrientation(LinearLayout.VERTICAL);
             r.setPadding(0, px(6), 0, px(6));
             r.addView(text((h.saved ? "★ " : "") + h.name, 15, TEXT, false));
-            r.addView(text(kindText(h) + " · " + MapSearch.distanceText(h.distM), 12, DIM, false));
+            r.addView(text((h.detail != null ? "address · " + h.detail : kindText(h)) + " · " + MapSearch.distanceText(h.distM), 12, DIM, false));
             r.setOnClickListener(v -> pickResult(h));
             resultsBox.addView(r);
         }
