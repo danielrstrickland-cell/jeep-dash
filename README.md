@@ -193,6 +193,19 @@ coolant and a scan tool shows fuel trims. On the highway choose the gauge look: 
 bottom) or Dash cam (readings round the edge with a REC mark). Highway demo shows the highway while parked, with
 the road moving and the wheels turning as if at 55 mph; the gauges keep showing the real readings.
 
+**Map ground (Setup > Look > 3D truck, Jeep only).** A switch in the Holo settings, off by default, for the Drive scene: instead of the painted
+garage and highway, the truck stands on the real ground where the Jeep is. The ground is the satellite picture you downloaded
+for that area in the Map tab, laid over the real shape of the land from the downloaded terrain, about 600 metres across with
+the far part fading into the sky. The truck points the way the GPS says the Jeep is heading and leans with the slope under it,
+the camera rides behind it, and the current route (purple) and the way back (white dots) are painted on the ground. As you
+drive, a new piece of ground is made every couple of hundred metres. Where no satellite picture is stored it paints the
+downloaded map instead (roads, water, woods, buildings); where no terrain is stored the ground is flat. It uses only what is
+already on the tablet and only the real GPS position: with no GPS fix, or outside every downloaded area, you get the garage
+and highway as before, and the line under the switch says why ("Map ground: waiting for GPS" or "Map ground: no offline
+imagery here"). After dark the ground is shown dim. It is built for this tablet's weak graphics chip: the picture and the
+shape are worked out on the processor in the background, and the graphics chip only gets one picture and one sheet to draw.
+The Highway demo keeps the painted highway while it is on.
+
 **Quality mode (Setup > Look).** Ultra: 30 frames a second, sharpest picture, soft shadow under the truck,
 strongest glow. High (normal): 60 frames a second, dropping to 30 when nothing moves or changes. Power saver: 30
 frames a second (about 12 when still), lighter picture, no glow; cooler and easier on the battery.

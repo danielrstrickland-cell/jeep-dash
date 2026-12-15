@@ -103,6 +103,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     private static final int REQ_FULL = 41, REQ_LITE = 42;
     private FrameLayout root;
     private MapGauges mapGauges;
+    private GroundData groundData;
     private final HoloState holoState = new HoloState();
     private HoloTheme holoTheme;
     private HoloBackView backView;
@@ -344,6 +345,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         night.stop();
         if (service != null) service.removeListener(this);
         mapGauges.stop();                 // map gauges and their GPS stop with the screen
+        if (groundData != null) groundData.stop();          // the Map ground's GPS too; its next frame asks again
         service = null;
         if (bound) {
             unbindService(this);
@@ -651,6 +653,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         sceneLive(false);
         scene = null;
         stage = null;
+        if (groundData != null) groundData.stop();
+        GroundData.clear();
         WindowManager.LayoutParams lp = getWindow().getAttributes();
         lp.preferredRefreshRate = 0;
         getWindow().setAttributes(lp);
@@ -711,6 +715,16 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
                 scene.view.setOpaque(drive);
                 if (backView != null) backView.invalidate();
                 view.invalidate();
+            }
+            // Map ground (Jeep only): the Drive scene's truck on the real ground where the GPS says it is
+            boolean mapGround = drive && prefs.getBoolean(GroundData.PREF, false) && Catalog.vehicle() == com.strickland.jeepdash.core.Vehicle.JEEP;
+            if (mapGround) {
+                if (groundData == null) groundData = new GroundData(this, () -> service);
+                stage.setMapGround(groundData);
+            } else {
+                stage.setMapGround(null);
+                if (groundData != null) groundData.stop();
+                GroundData.clear();
             }
             stage.setExposure(prefs.getFloat(HoloSettingsDialog.LIGHT, 0));
             holoState.sceneOk = !paused;

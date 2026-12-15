@@ -30,7 +30,8 @@ final class HoloSettingsDialog {
     private HoloSettingsDialog() { }
 
     static final String MOTION = "truck_motion", LIGHT = "truck_ev", QUALITY = "holo_quality", EFFECTS = "holo_effects",
-            CALM = "holo_calm", DRIVE = "holo_trail", DASH_CAM = "holo_dashcam", ROAD_DEMO = "holo_road_demo";
+            CALM = "holo_calm", DRIVE = "holo_trail", DASH_CAM = "holo_dashcam", ROAD_DEMO = "holo_road_demo",
+            MAP_GROUND = GroundData.PREF;
     static final String[] SCENES = {"Projector room", "Drive: garage parked, highway moving"};
     static final String[] GAUGE_LOOKS = {"Cinematic", "Dash cam"};
 
@@ -119,6 +120,13 @@ final class HoloSettingsDialog {
         box.addView(lookSpin);
         CheckBox demo = check(a, "Highway demo (show the highway while parked, as if at 55 mph)", prefs.getBoolean(ROAD_DEMO, false));
         box.addView(demo);
+        CheckBox mapGround = check(a, "Map ground (Drive scene: the truck on the satellite picture and terrain of where the Jeep is)",
+                prefs.getBoolean(MAP_GROUND, false));
+        box.addView(mapGround);
+        final TextView groundText = text(a, "", 12);
+        final Runnable groundNote = () -> groundText.setText(groundNote(a, prefs));
+        groundNote.run();
+        box.addView(groundText);
 
         box.addView(text(a, "Quality mode", 13));
         Spinner quality = new Spinner(a);
@@ -157,8 +165,12 @@ final class HoloSettingsDialog {
                     .putBoolean(DRIVE, sceneSpin.getSelectedItemPosition() == 1)
                     .putBoolean(DASH_CAM, lookSpin.getSelectedItemPosition() == 1)
                     .putBoolean(ROAD_DEMO, demo.isChecked())
+                    .putBoolean(MAP_GROUND, mapGround.isChecked())
                     .apply();
             act.settingsChanged();
+            groundNote.run();
+            // what it says a moment later (waiting for GPS, no imagery here, or what the ground was made from)
+            groundText.postDelayed(groundNote, 3000);
         };
         SeekBar.OnSeekBarChangeListener bars = new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int p, boolean user) {
@@ -178,6 +190,12 @@ final class HoloSettingsDialog {
         sceneSpin.setOnItemSelectedListener(picked);
         lookSpin.setOnItemSelectedListener(picked);
         for (CheckBox c : new CheckBox[]{effects, calm, heat, demo}) c.setOnCheckedChangeListener((b, on) -> save.run());
+        mapGround.setOnCheckedChangeListener((b, on) -> {
+            // it needs the GPS position: ask for location the first time it is switched on
+            if (on && a.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                a.requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION}, 22);
+            save.run();
+        });
         for (int i = 0; i < slots.size(); i++) {
             final String k = slotKinds.get(i);
             slots.get(i).setOnClickListener(v -> {
@@ -199,6 +217,16 @@ final class HoloSettingsDialog {
             dlg.dismiss();
             act.forgetModels();
         });
+    }
+
+    /** The line under the Map ground switch: where it stands now, in plain words. */
+    static String groundNote(Activity a, SharedPreferences prefs) {
+        if (!prefs.getBoolean(MAP_GROUND, false))
+            return "Off: the garage while parked, the highway while moving.";
+        if (!prefs.getBoolean(DRIVE, false)) return "Map ground shows in the Drive scene: pick it under Scene.";
+        if (prefs.getBoolean(ROAD_DEMO, false)) return "Map ground waits while the highway demo is on.";
+        String now = GroundData.status();
+        return now.isEmpty() ? "Map ground: starting. It needs a GPS fix and a downloaded map area with satellite (Map tab)." : now;
     }
 
     private static String ev(int progress) {

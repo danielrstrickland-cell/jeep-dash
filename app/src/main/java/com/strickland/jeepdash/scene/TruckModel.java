@@ -335,12 +335,19 @@ public final class TruckModel {
 
     /** The same, moved along the way it faces by so many scene units (the Drive scene's pull out and back in). */
     public void pose(double yaw, double rollDeg, double pitchDeg, double steer, double spin, double hood, double gate, double along) {
+        pose(yaw, rollDeg, pitchDeg, steer, spin, hood, gate, along, null);
+    }
+
+    /** The same, then the whole truck laid on a slope: onGround turns it about the origin (Map ground; null for level). */
+    public void pose(double yaw, double rollDeg, double pitchDeg, double steer, double spin, double hood, double gate, double along,
+                     double[] onGround) {
         if (destroyed) return;
         double[] root = TruckPose.root(rig, LENGTH, yaw, rollDeg, pitchDeg);
         if (along != 0) {
             double[] nose = Mat4.dir(Mat4.rotate(new double[]{0, 1, 0}, yaw), new double[]{0, 0, 1});
             root = Mat4.mul(Mat4.translate(nose[0] * along, 0, nose[2] * along), root);
         }
+        if (onGround != null) root = Mat4.mul(onGround, root);
         tm.setTransform(rootInstance, Mat4.toFloat(root));
         double[] body = TruckPose.body(rig, rollDeg, pitchDeg);
         if (rig.hasWheels()) {
