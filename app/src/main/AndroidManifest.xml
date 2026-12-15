@@ -21,6 +21,13 @@
     <!-- Auto-start with Bluetooth device: lets the dash open itself from the background (owner grants it). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
+    <!-- Spoken turn directions: lets the app find the tablet's text-to-speech engine (needed since Android 11). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"

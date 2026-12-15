@@ -7,6 +7,7 @@ import android.widget.FrameLayout;
 
 import com.strickland.jeepdash.core.MapGeoJson;
 import com.strickland.jeepdash.core.MapLimits;
+import com.strickland.jeepdash.core.MapPerf;
 import com.strickland.jeepdash.core.MapStyle;
 
 import org.maplibre.android.camera.CameraPosition;
@@ -27,6 +28,10 @@ import org.maplibre.android.style.sources.GeoJsonSource;
  * One MapLibre map in the app's own style (see core MapStyle), with the moving layers the Map tab and the gauge fill: the colored drive,
  * the way back dots, the Jeep and the download area. Everything set here is remembered and put back when the style reloads (a look
  * change). The owner calls start/stop/destroy with its screen. Main thread only.
+ *
+ * Gentle on the tablet's small graphics chip (see core MapPerf): a source is sent to the map only when its text changed, the
+ * arrow and the camera only when the Jeep moved enough to see, the frame rate is capped by the owner, and one line every ten
+ * seconds in the diagnostics log (tag MAP) says how many frames were drawn and how long they took.
  */
 final class MapSurface extends FrameLayout {
     interface Events {
@@ -49,15 +54,28 @@ final class MapSurface extends FrameLayout {
     private MapStyle.Theme theme = MapStyle.Theme.DARK;
     private boolean highlight = true, publicLand = true, started, destroyed, interactive = true;
     private String driveJson = MapGeoJson.EMPTY, backJson = MapGeoJson.EMPTY, meJson = MapGeoJson.EMPTY, areaJson = MapGeoJson.EMPTY,
-            publicJson = MapGeoJson.EMPTY, spotsJson = MapGeoJson.EMPTY, pinJson = MapGeoJson.EMPTY;
+            publicJson = MapGeoJson.EMPTY, spotsJson = MapGeoJson.EMPTY, pinJson = MapGeoJson.EMPTY, routeJson = MapGeoJson.EMPTY;
+    /** What each source holds on the map now, so the same text is never sent twice. */
+    private final java.util.Map<String, String> sent = new java.util.HashMap<>();
+    private double meLat = Double.NaN, meLon = Double.NaN, meBrg = Double.NaN;
+    private double camLat = Double.NaN, camLon = Double.NaN, camBrg = Double.NaN, camZoom = Double.NaN;
+    private int fps = -1;
+    private final String perfName;
+    private long perfStartMs, lastTouchMs;
+    private int perfFrames, perfDrawCalls;
+    private double perfRenderS, perfRenderMaxS, perfEncodeS;
     private CameraPosition pendingCamera;
     private float downX, downY;
     private long downAt;
     private boolean dragged, multi;
 
-    MapSurface(Context c, boolean texture, double lat, double lon, double zoom) {
+    MapSurface(Context c, boolean texture, double lat, double lon, double zoom) { this(c, texture, lat, lon, zoom, 0); }
+
+    /** pixelRatio 0 keeps the screen's own; the gauge passes a lower one and stretches the smaller picture (MapPerf.GAUGE_RENDER_SCALE). */
+    MapSurface(Context c, boolean texture, double lat, double lon, double zoom, float pixelRatio) {
         super(c);
         MapKit.init(c);
+        perfName = texture ? "gauge map" : "map tab";
         MapLibreMapOptions o = MapLibreMapOptions.createFromAttributes(c)
                 .textureMode(texture)
                 .attributionEnabled(false)       // the credit line is drawn by the owner, always on screen (OpenStreetMap, OpenFreeMap, terrain)
@@ -65,9 +83,13 @@ final class MapSurface extends FrameLayout {
                 .compassEnabled(false)
                 .maxZoomPreference(MapLimits.VIEW_MAX_ZOOM)
                 .camera(new CameraPosition.Builder().target(new LatLng(lat, lon)).zoom(zoom).build());
+        if (pixelRatio > 0) o.pixelRatio(pixelRatio);
         view = new MapView(c, o);
         addView(view, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         view.onCreate(null);
+        view.addOnDidFinishRenderingFrameListener(new MapView.OnDidFinishRenderingFrameWithStatsListener() {
+            @Override public void onDidFinishRenderingFrame(boolean fully, org.maplibre.android.maps.RenderingStats st) { perf(st); }
+        });
         view.getMapAsync(m -> {
             if (destroyed) return;
             map = m;
@@ -105,8 +127,64 @@ final class MapSurface extends FrameLayout {
         if (map != null) map.getUiSettings().setAllGesturesEnabled(on);
     }
 
-    /** Texture-mode gauges run slower than the Map tab so the Holo 3D view keeps its frame rate. */
-    void setMaxFps(int fps) { view.setMaximumFps(fps); }
+    /** The most frames a second the map may draw (it draws none when nothing changes). Set only when it differs. */
+    void setMaxFps(int f) {
+        if (f == fps) return;
+        fps = f;
+        view.setMaximumFps(f);
+    }
+
+    /** True for a moment after a finger was on the map or the camera was sent somewhere. */
+    boolean touchedLately() { return android.os.SystemClock.elapsedRealtime() - lastTouchMs < MapPerf.TOUCH_HOLD_MS; }
+
+    private boolean fpsPolicy, moving;
+    private final Runnable fpsDrop = this::applyFps;
+
+    /**
+     * The Map tab's frame rate looks after itself: the full rate while the Jeep moves, a finger is on the map or the camera is
+     * flying somewhere, the low rate otherwise (MapPerf.tabFps). The owner only says whether the Jeep is moving.
+     */
+    void setMoving(boolean on) {
+        fpsPolicy = true;
+        if (on == moving && fps > 0) return;
+        moving = on;
+        applyFps();
+    }
+
+    private void applyFps() {
+        if (!fpsPolicy || destroyed) return;
+        setMaxFps(MapPerf.tabFps(moving, touchedLately(), false));
+    }
+
+    /** The map is about to move for a reason other than the Jeep: full rate now, back down a moment after. */
+    private void wake() {
+        lastTouchMs = android.os.SystemClock.elapsedRealtime();
+        if (!fpsPolicy) return;
+        applyFps();
+        removeCallbacks(fpsDrop);
+        postDelayed(fpsDrop, MapPerf.TOUCH_HOLD_MS + 100);
+    }
+
+    /** One drawn frame: counted, and summed up into a diagnostics line every MapPerf.PERF_LOG_MS (so the tablet's real numbers can be read). */
+    private void perf(org.maplibre.android.maps.RenderingStats st) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (perfStartMs == 0) perfStartMs = now;
+        perfFrames++;
+        if (st != null) {
+            perfRenderS += st.renderingTime;
+            perfEncodeS += st.encodingTime;
+            perfRenderMaxS = Math.max(perfRenderMaxS, st.renderingTime);
+            perfDrawCalls += st.numDrawCalls;
+        }
+        if (now - perfStartMs < MapPerf.PERF_LOG_MS) return;
+        double secs = (now - perfStartMs) / 1000.0;
+        Diag.info("MAP", String.format(java.util.Locale.US, "%s %dx%d cap %d fps: %d frames in %.0f s (%.1f fps), render avg %.1f max %.1f ms, encode avg %.1f ms, %d draw calls a frame",
+                perfName, view.getWidth(), view.getHeight(), fps, perfFrames, secs, perfFrames / secs, perfRenderS / perfFrames * 1000, perfRenderMaxS * 1000,
+                perfEncodeS / perfFrames * 1000, perfDrawCalls / perfFrames));
+        perfStartMs = now;
+        perfFrames = perfDrawCalls = 0;
+        perfRenderS = perfEncodeS = perfRenderMaxS = 0;
+    }
 
     // ---------------- lifecycle ----------------
 
@@ -129,6 +207,7 @@ final class MapSurface extends FrameLayout {
         stop();
         destroyed = true;
         events = null;
+        removeCallbacks(fpsDrop);
         view.onDestroy();
     }
 
@@ -185,6 +264,7 @@ final class MapSurface extends FrameLayout {
     private void loadStyle() {
         if (map == null || destroyed) return;
         style = null;
+        sent.clear();
         map.setStyle(new Style.Builder().fromJson(MapStyle.build(theme, highlight, publicLand)), s -> {
             if (destroyed) return;
             style = s;
@@ -194,6 +274,7 @@ final class MapSurface extends FrameLayout {
             push(MapStyle.SRC_SPOTS, spotsJson);
             push(MapStyle.SRC_PIN, pinJson);
             push(MapStyle.SRC_DRIVE, driveJson);
+            push(MapStyle.SRC_ROUTE, routeJson);
             push(MapStyle.SRC_BACK, backJson);
             push(MapStyle.SRC_ME, meJson);
             push(MapStyle.SRC_AREA, areaJson);
@@ -205,19 +286,34 @@ final class MapSurface extends FrameLayout {
         });
     }
 
+    /** Sends a source's GeoJSON to the map, unless that exact text is what the map already has. */
     private void push(String source, String json) {
         if (style == null) return;
+        if (json.equals(sent.get(source))) return;
         GeoJsonSource src = style.getSourceAs(source);
-        if (src != null) src.setGeoJson(json);
+        if (src == null) return;
+        src.setGeoJson(json);
+        sent.put(source, json);
     }
+
+    /** The route line and its end point (core MapGeoJson.route), or EMPTY for none. */
+    void setRoute(String geojson) { routeJson = geojson; push(MapStyle.SRC_ROUTE, geojson); }
 
     void setDrive(String geojson) { driveJson = geojson; push(MapStyle.SRC_DRIVE, geojson); }
 
     void setWayBack(String geojson) { backJson = geojson; push(MapStyle.SRC_BACK, geojson); }
 
-    void setMe(double lat, double lon, double bearing) { meJson = MapGeoJson.me(lat, lon, bearing); push(MapStyle.SRC_ME, meJson); }
+    /** The Jeep arrow: re-sent only when it moved or turned enough to see (GPS jitter at a stop draws nothing). */
+    void setMe(double lat, double lon, double bearing) {
+        if (meJson != MapGeoJson.EMPTY && !MapPerf.meShouldMove(meLat, meLon, meBrg, lat, lon, bearing)) return;
+        meLat = lat;
+        meLon = lon;
+        meBrg = bearing;
+        meJson = MapGeoJson.me(lat, lon, bearing);
+        push(MapStyle.SRC_ME, meJson);
+    }
 
-    void clearMe() { meJson = MapGeoJson.EMPTY; push(MapStyle.SRC_ME, meJson); }
+    void clearMe() { meJson = MapGeoJson.EMPTY; meLat = meLon = meBrg = Double.NaN; push(MapStyle.SRC_ME, meJson); }
 
     void setArea(String geojson) { areaJson = geojson; push(MapStyle.SRC_AREA, geojson); }
 
@@ -226,7 +322,18 @@ final class MapSurface extends FrameLayout {
     double zoom() { return map == null ? 14 : map.getCameraPosition().zoom; }
 
     /** Centers on a point; bearing NaN keeps north up. animate eases over a second so the 1 Hz fixes look smooth. */
-    void center(double lat, double lon, double bearing, double zoom, boolean animate) {
+    void center(double lat, double lon, double bearing, double zoom, boolean animate) { center(lat, lon, bearing, zoom, animate, false); }
+
+    /**
+     * The same; unless forced, nothing happens when the camera is already there to within what can be seen (MapPerf), so a parked
+     * Jeep costs no frames.
+     */
+    void center(double lat, double lon, double bearing, double zoom, boolean animate, boolean force) {
+        if (!force && map != null && style != null && !MapPerf.cameraShouldMove(camLat, camLon, camBrg, camZoom, lat, lon, bearing, zoom)) return;
+        camLat = lat;
+        camLon = lon;
+        camBrg = bearing;
+        camZoom = zoom;
         CameraPosition cp = new CameraPosition.Builder().target(new LatLng(lat, lon)).zoom(zoom).bearing(Double.isNaN(bearing) ? 0 : bearing).tilt(0).build();
         if (map == null || style == null) {
             pendingCamera = cp;
@@ -235,11 +342,17 @@ final class MapSurface extends FrameLayout {
         CameraUpdate u = CameraUpdateFactory.newCameraPosition(cp);
         if (animate) map.easeCamera(u, 900);
         else map.moveCamera(u);
+        if (force) wake();
     }
+
+    /** The camera was moved by something other than center(): the next center() always moves it. */
+    void forgetCamera() { camLat = camLon = camBrg = camZoom = Double.NaN; }
 
     /** Flies to a point at a zoom (the search result or a spot). */
     void goTo(double lat, double lon, double zoom) {
         if (map == null) return;
+        forgetCamera();
+        wake();
         map.easeCamera(CameraUpdateFactory.newCameraPosition(new CameraPosition.Builder().target(new LatLng(lat, lon)).zoom(zoom).bearing(0).tilt(0).build()), 900);
     }
 
@@ -248,6 +361,8 @@ final class MapSurface extends FrameLayout {
 
     void fit(double minLat, double minLon, double maxLat, double maxLon, int paddingPx) {
         if (map == null) return;
+        forgetCamera();
+        wake();
         LatLngBounds b = new LatLngBounds.Builder().include(new LatLng(minLat, minLon)).include(new LatLng(maxLat, maxLon)).build();
         map.easeCamera(CameraUpdateFactory.newLatLngBounds(b, paddingPx), 700);
     }
@@ -263,6 +378,8 @@ final class MapSurface extends FrameLayout {
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
+        wake();
+        if (interactive) forgetCamera();          // a finger may have moved the map: the next follow step must really move it back
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = e.getX();
