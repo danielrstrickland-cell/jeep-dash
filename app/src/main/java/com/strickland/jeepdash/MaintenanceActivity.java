@@ -98,7 +98,8 @@ public class MaintenanceActivity extends Activity {
         if (chipsRight == null) return;
         chipsRight.removeAllViews();
         if (tab == 3) {
-            chipsRight.addView(Ui.chip(this, manual.summary(), false, Ui.BTN, Ui.T2, null));
+            if (!manual.contentsShown()) chipsRight.addView(Ui.chip(this, manual.summary(), false, Ui.BTN, Ui.T2, null), Ui.lp(-2, -2, 0, 0, 8, 0, this));
+            chipsRight.addView(manual.modeSwitch());
             return;
         }
         Double left = m.oilMilesLeft(LocalDate.now());
