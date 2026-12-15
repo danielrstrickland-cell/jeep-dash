@@ -110,6 +110,7 @@ public final class TestMain {
             ObdCodeNamesTest.class,
             TruckTestTest.class,
             JeepWatchesTest.class,
+            CodeSnapshotsTest.class,
             CharmCrawlTest.class,
             DownloadQueueTest.class,
             ManualContentsTest.class,

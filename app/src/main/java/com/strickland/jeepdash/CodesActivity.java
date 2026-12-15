@@ -10,6 +10,7 @@ import android.widget.TextView;
 
 import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.CodeHistory;
+import com.strickland.jeepdash.core.CodeSnapshots;
 import com.strickland.jeepdash.core.CodeText;
 import com.strickland.jeepdash.core.SciCodes;
 import com.strickland.jeepdash.core.Vehicle;
@@ -23,8 +24,9 @@ import java.util.Locale;
 /**
  * Codes, on its own screen (Home, Codes tile): the engine computer's stored codes with Read and Clear, every code ever seen
  * (the Jeep's CodeHistoryStore) and the detail of the chosen one. Reading and clearing go through the same link service calls
- * and the same "Clear these codes?" question as the Codes dialog. The history keeps only when a code was seen and in how many
- * reads, so that is all the detail shows; no engine values are stored with a code, and none are made up.
+ * and the same "Clear these codes?" question as the Codes dialog. The history keeps when a code was seen and in how many
+ * reads; the engine values logged when a code newly set (CodeSnapshotStore) show as chips and small graphs, and when none
+ * were logged it says so; none are made up.
  */
 public class CodesActivity extends GlassActivity {
     private static final long RECENT_MS = 30L * 24 * 3600 * 1000;
@@ -276,16 +278,100 @@ public class CodesActivity extends GlassActivity {
         }
         if (nowStored) figs.addView(fig("Now", "Stored"));
         if (figs.getChildCount() > 0) p.addView(figs);
-        TextView honest = HomeGlassUi.text(this, jeep
-                ? "The dash keeps when a code was seen, not the engine values at that moment, so none are shown here."
-                : "The dash keeps no history for this car; the code is shown while it is stored.", 13, ink.faint, HomeGlassUi.REG);
-        honest.setSingleLine(false);
-        honest.setPadding(0, px(14), 0, px(14));
-        p.addView(honest);
+        if (jeep) addSnapshot(p);
+        else {
+            TextView honest = HomeGlassUi.text(this, "The dash keeps no history for this car; the code is shown while it is stored.", 13, ink.faint, HomeGlassUi.REG);
+            honest.setSingleLine(false);
+            honest.setPadding(0, px(14), 0, px(14));
+            p.addView(honest);
+        }
         TextView look = pill("Look up on Google", PLAIN);
         look.setOnClickListener(v -> lookUp(selected));
         p.addView(look, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return p;
+    }
+
+    /** The values logged when this code set (CodeSnapshotStore): chips for the five main ones and a small graph each when the window was kept. */
+    private void addSnapshot(LinearLayout p) {
+        CodeSnapshots.Snap sn = CodeSnapshotStore.latest(this, selected);
+        if (sn == null) {
+            TextView none = HomeGlassUi.text(this, "No values were logged when this code set; they will be from now on.", 13, ink.faint, HomeGlassUi.REG);
+            none.setSingleLine(false);
+            none.setPadding(0, px(14), 0, px(14));
+            p.addView(none);
+            return;
+        }
+        TextView cap = HomeGlassUi.text(this, "when it set, " + whenSet(sn.ms), 13, ink.dim, HomeGlassUi.REG);
+        cap.setPadding(0, px(14), 0, px(6));
+        p.addView(cap);
+        int[] cols = {CodeSnapshots.RPM, CodeSnapshots.COOLANT, CodeSnapshots.STFT, CodeSnapshots.LTFT, CodeSnapshots.MAP};
+        String[] units = {"", " F", "%", "%", " kPa"};
+        String[] fmt = {"%.0f", "%.0f", "%+.1f", "%+.1f", "%.0f"};
+        LinearLayout chips = new LinearLayout(this);
+        for (int i = 0; i < cols.length; i++) {
+            double v = sn.value(cols[i]);
+            chips.addView(fig(CodeSnapshots.LABELS[i], Double.isNaN(v) ? "—" : String.format(Locale.US, fmt[i], v) + units[i]));
+        }
+        p.addView(chips);
+        List<CodeSnapshots.Sample> series = sn.series();
+        if (series.size() >= 2) {
+            LinearLayout graphs = new LinearLayout(this);
+            for (int i = 0; i < cols.length; i++) {
+                double[] y = new double[series.size()];
+                for (int k = 0; k < y.length; k++) y[k] = series.get(k).v[cols[i]];
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.VERTICAL);
+                cell.addView(HomeGlassUi.text(this, CodeSnapshots.LABELS[i], 12, ink.faint, HomeGlassUi.REG));
+                cell.addView(new Trace(this, y, ink.info, ink.faint), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(46)));
+                LinearLayout.LayoutParams l = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+                l.rightMargin = px(10);
+                graphs.addView(cell, l);
+            }
+            LinearLayout.LayoutParams gl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            gl.topMargin = px(10);
+            p.addView(graphs, gl);
+            TextView span = HomeGlassUi.text(this, "the minute before it, to the moment it set", 12, ink.faint, HomeGlassUi.REG);
+            span.setPadding(0, px(4), 0, px(14));
+            p.addView(span);
+        } else {
+            View gap = new View(this);
+            p.addView(gap, new LinearLayout.LayoutParams(1, px(14)));
+        }
+    }
+
+    private static String whenSet(long ms) {
+        return new SimpleDateFormat("MMM d h:mm a", Locale.US).format(new Date(ms)).replace("AM", "am").replace("PM", "pm");
+    }
+
+    /** A plain line graph of one value (a gap where there was no reading); drawn once, nothing animates. */
+    private static final class Trace extends View {
+        private final double[] y;
+        private final android.graphics.Paint line = new android.graphics.Paint(), base = new android.graphics.Paint();
+        Trace(android.content.Context c, double[] y, int color, int faint) {
+            super(c);
+            this.y = y;
+            line.setColor(color);
+            line.setStrokeWidth(3f);
+            base.setColor(faint);
+            base.setStrokeWidth(1f);
+        }
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+            for (double d : y) if (!Double.isNaN(d)) { lo = Math.min(lo, d); hi = Math.max(hi, d); }
+            float w = getWidth(), h = getHeight();
+            cv.drawLine(0, h - 1, w, h - 1, base);
+            if (lo > hi) return;
+            double span = hi - lo < 1e-9 ? 1 : hi - lo;
+            float px = 0, py = 0;
+            boolean have = false;
+            for (int i = 0; i < y.length; i++) {
+                if (Double.isNaN(y[i])) { have = false; continue; }
+                float x = y.length == 1 ? 0 : w * i / (y.length - 1);
+                float yy = (float) (h - 4 - (y[i] - lo) / span * (h - 8));
+                if (have) cv.drawLine(px, py, x, yy, line);
+                px = x; py = yy; have = true;
+            }
+        }
     }
 
     private View fig(String label, String value) {

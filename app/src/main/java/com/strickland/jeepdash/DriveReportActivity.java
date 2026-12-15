@@ -9,6 +9,7 @@ import android.widget.TextView;
 
 import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.CenterLogs;
+import com.strickland.jeepdash.core.DriveDelta;
 import com.strickland.jeepdash.core.DriveReport;
 import com.strickland.jeepdash.core.JeepDriveReport;
 import com.strickland.jeepdash.core.LogNames;
@@ -130,6 +131,10 @@ public class DriveReportActivity extends GlassActivity {
             JeepDriveReport d = jdrives.get(0);
             title = day(d.startMs) + " · " + minText(d.minutes);
             sub = String.format(Locale.US, "%.1f mi", d.miles);
+            double[] warm = new double[jdrives.size()];
+            for (int i = 0; i < warm.length; i++) warm[i] = jdrives.get(i).warmMin;
+            String delta = DriveDelta.warmUp(warm);
+            if (delta != null) sub += " · " + delta;
             boolean warmStart = d.startCoolantF >= JeepDriveReport.WARM_F;
             tiles.add(new String[]{"Warm-up", Double.isNaN(d.warmMin) ? (warmStart ? "warm" : "—") : clock(d.warmMin),
                     Double.isNaN(d.warmMin) ? (warmStart ? "started warm" : "not reached") : "to 180 F", "n"});
@@ -142,6 +147,10 @@ public class DriveReportActivity extends GlassActivity {
             DriveReport d = drives.get(0);
             title = day(d.startMs) + " · " + minText(d.minutes);
             sub = Double.isNaN(d.miles) ? "" : String.format(Locale.US, "%.1f mi", d.miles);
+            double[] warm = new double[drives.size()];
+            for (int i = 0; i < warm.length; i++) warm[i] = drives.get(i).coolantWarmMin;
+            String delta = DriveDelta.warmUp(warm);
+            if (delta != null) sub += (sub.isEmpty() ? "" : " · ") + delta;
             tiles.add(new String[]{"Warm-up", Double.isNaN(d.coolantWarmMin) ? "—" : clock(d.coolantWarmMin), "coolant to 180 F", "n"});
             tiles.add(new String[]{"Oil", Double.isNaN(d.oilWarmMin) ? "—" : clock(d.oilWarmMin), "to 175 F", "n"});
             tiles.add(new String[]{"Boost", Double.isNaN(d.peakBoost) ? "—" : String.format(Locale.US, "%.1f psi", d.peakBoost), d.shortPulls == 0 ? "peak" : d.shortPulls + " short", d.shortPulls == 0 ? "n" : "w"});

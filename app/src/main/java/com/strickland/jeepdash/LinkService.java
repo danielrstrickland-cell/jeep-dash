@@ -192,6 +192,7 @@ public class LinkService extends Service {
     static final String JEEP_DRIVE_REPORTS_PREF = "drive_reports_j";
     private com.strickland.jeepdash.core.JeepDriveReport.Recorder jeepRec = new com.strickland.jeepdash.core.JeepDriveReport.Recorder();
     private volatile java.util.List<com.strickland.jeepdash.core.JeepDriveReport> jeepDrives;
+    private final com.strickland.jeepdash.core.CodeSnapshots.Ring codeRing = new com.strickland.jeepdash.core.CodeSnapshots.Ring();
     private final com.strickland.jeepdash.core.KeyOnCheck keyOn = new com.strickland.jeepdash.core.KeyOnCheck();
     private boolean engineRunning;
 
@@ -450,6 +451,7 @@ public class LinkService extends Service {
 
         // release 2: the drive report, the key-on check and the panel gauges (all from readings already taken)
         jeepRec.tick(System.currentTimeMillis(), t, values);
+        codeRing.add(com.strickland.jeepdash.core.CodeSnapshots.sample(values, t, System.currentTimeMillis()));     // the last minute, in memory, for a code that sets
         String k = keyOn.sample(values, t);
         if (k != null) note("-- " + k);
         if (keyOn.needsCodes() && codesJob == null) {
@@ -1280,7 +1282,15 @@ public class LinkService extends Service {
                 answerCodes(job, c.left, c.outcome);
             } else {
                 List<Integer> codes = r.readCodes();
-                if (jeep()) CodeHistoryStore.record(this, codes);
+                if (jeep()) {
+                    List<Integer> fresh = CodeHistoryStore.record(this, codes);
+                    if (!fresh.isEmpty()) {                 // a code newly set: keep the real values at this moment and the minute before
+                        long wall = System.currentTimeMillis();
+                        com.strickland.jeepdash.core.CodeSnapshots.Sample at = com.strickland.jeepdash.core.CodeSnapshots.sample(values, now(), wall);
+                        List<com.strickland.jeepdash.core.CodeSnapshots.Sample> before = codeRing.before(wall, com.strickland.jeepdash.core.CodeSnapshots.WINDOW_S * 1000L);
+                        for (int code : fresh) CodeSnapshotStore.add(this, code, wall, at, before);
+                    }
+                }
                 String m = MisfireCodes.first(codes, Catalog.vehicle());
                 if (m != null && misfire != null) misfire.trigger(now(), m);     // misfire code in the list: keep 30 s either side
                 answerCodes(job, codes, null);
