@@ -29,7 +29,7 @@ public final class CountyAerial {
     public static final double TILE_KB = 22;
     /** The most tiles one area may ask for (about 3 GB), and the biggest area offered at all. */
     public static final long TILE_BUDGET = 150_000;
-    public static final double MAX_SQMI = 200;
+    public static final double MAX_SQMI = 750;      // the whole Delray Beach to Jupiter box (about 700) fits, at zoom 18 within the tile budget
     public static final int MIN_DOWNLOAD_ZOOM = 12;
     /** No county tile is asked for below this zoom (one tile would be a whole county of blank edges); the USGS imagery shows there. */
     public static final int MIN_SOURCE_ZOOM = 10;
@@ -85,9 +85,20 @@ public final class CountyAerial {
         return in;
     }
 
-    /** True when every corner of the shape and its centre lie inside the county outline. */
+    /** How far (degrees, about a mile) a corner may stick out past the county box: a box drawn along the coast reaches into the sea. */
+    private static final double EDGE_DEG = 0.02;
+
+    /**
+     * True when the shape's centre lies inside the county outline and every corner is inside the county or at most about a mile
+     * past the county box (the coast, the Martin County line). The few tiles past the line come back as plain ground or sea.
+     */
     public static boolean inCounty(GeoPoly p) {
-        for (int i = 0; i < p.size(); i++) if (!inCounty(p.lat[i], p.lon[i])) return false;
+        double[] b = bounds();
+        for (int i = 0; i < p.size(); i++) {
+            double la = p.lat[i], lo = p.lon[i];
+            if (inCounty(la, lo)) continue;
+            if (lo < b[0] - EDGE_DEG || la < b[1] - EDGE_DEG || lo > b[2] + EDGE_DEG || la > b[3] + EDGE_DEG) return false;
+        }
         return inCounty((p.minLat() + p.maxLat()) / 2, (p.minLon() + p.maxLon()) / 2);
     }
 

@@ -60,8 +60,10 @@ public class MapExtrasTest {
         T.ok(c.tiles <= CountyAerial.TILE_BUDGET && c.sizeText().length() > 0, "budget " + c.tiles);
         CountyAerial.Offer outside = CountyAerial.offer(MapPresets.PORT_ST_LUCIE.poly());
         T.ok(!outside.ok && outside.why.contains("not inside Palm Beach County"), "outside the county says so: " + outside.why);
-        CountyAerial.Offer big = CountyAerial.offer(MapPresets.box("big", "Big", "", 26.65, -80.45, 20).poly());
-        T.ok(!big.ok && big.why.contains("too big"), "a 400 sq mi box is too big: " + big.why);
+        CountyAerial.Offer dj = CountyAerial.offer(MapPresets.DELRAY_JUPITER.poly());
+        T.ok(dj.ok && dj.maxZoom >= 18 && dj.tiles <= CountyAerial.TILE_BUDGET, "Delray Beach to Jupiter is offered at zoom 18: " + dj.maxZoom + " " + dj.why);
+        CountyAerial.Offer big = CountyAerial.offer(MapPresets.box("big", "Big", "", 26.65, -80.45, 30).poly());
+        T.ok(!big.ok && big.why.contains("too big"), "a 900 sq mi box is too big: " + big.why);
         double prev = 21;
         for (double mi : new double[]{2, 4, 7, 10, 13.5}) {
             CountyAerial.Offer o = CountyAerial.offer(MapPresets.box("x", "x", "", 26.85, -80.40, mi).poly());
