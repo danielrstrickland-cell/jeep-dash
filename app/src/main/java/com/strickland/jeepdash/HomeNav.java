@@ -20,7 +20,7 @@ import com.strickland.jeepdash.core.Vehicle;
 final class HomeNav {
     private HomeNav() { }
 
-    static final String FROM_HOME = "from_home", EXTRA_TAB = "tab_name", EXTRA_MENU = "menu";
+    static final String FROM_HOME = "from_home", EXTRA_TAB = "tab_name", EXTRA_MENU = "menu", EXTRA_ENTRY = "entry";
     private static final String LAST = "home_last", LEFT = "home_left_ms";
 
     /** The boot check (SplashActivity) runs once per app start, not on every tap of the Dash tile. */
@@ -55,6 +55,7 @@ final class HomeNav {
         if (a instanceof DashActivity) return HomeTiles.DASH;
         if (a instanceof VisualizerActivity) return HomeTiles.VISUALIZER;
         if (a instanceof SoundActivity) return HomeTiles.SOUND;
+        if (a instanceof SettingsActivity) return HomeTiles.SETTINGS;
         if (a instanceof JeepCenterActivity) return HomeTiles.CENTER;
         if (a instanceof EngineTestsActivity) return HomeTiles.TESTS;
         if (a instanceof DriveReportActivity) return HomeTiles.REPORTS;
@@ -85,7 +86,7 @@ final class HomeNav {
             case HomeTiles.REPORTS: i = new Intent(a, DriveReportActivity.class); break;
             case HomeTiles.MAINT: i = new Intent(a, MaintenanceActivity.class).putExtra("tab", 0); break;
             case HomeTiles.MANUAL: i = new Intent(a, MaintenanceActivity.class).putExtra("tab", 3); break;
-            case HomeTiles.SETTINGS: i = new Intent(a, DashActivity.class).putExtra(EXTRA_MENU, true); break;
+            case HomeTiles.SETTINGS: i = new Intent(a, SettingsActivity.class); break;
             default: {
                 CenterTabs.Tab t = HomeTiles.centerTab(id);
                 if (t == null) return;
