@@ -14,11 +14,14 @@ import com.strickland.jeepdash.core.ButlerPhrases;
 import com.strickland.jeepdash.core.ButlerVoice;
 import com.strickland.jeepdash.core.NavVoice;
 import com.strickland.jeepdash.core.RouteSegments;
+import com.strickland.jeepdash.core.ScenicScore;
 import com.strickland.jeepdash.core.TrailLog;
 import com.strickland.jeepdash.routing.BRouterEngine;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The navigation in progress, one for the whole app so the Map tab and the dash's map gauge show the same route and the voice
@@ -60,6 +63,9 @@ final class Nav {
     private double[][] vias = new double[0][];        // waypoints of the way picked in the Commute panel (first route only)
     private boolean busy, ticking, positionOn, arrivedSaid, offTrailSaid, muted;
     private String status = "", routeInfo = "";
+    private ScenicRun scenic;                          // set while a scenic drive (Drives panel) is the route: its profile switches and what to ask afterwards
+    private ScenicRun feedbackDue;
+    private boolean feedbackAsked;
     private int version, job;
     private long lastRerouteMs, arrivedAtMs;
 
@@ -76,6 +82,19 @@ final class Nav {
             // keep the default
         }
         memoryMb = Math.max(32, Math.min(128, cls / 2));
+    }
+
+    /** A scenic drive in progress: its name, the saved drives it uses, the roads it follows (for the thumbs), and the profile switches a re-route keeps. */
+    static final class ScenicRun {
+        final String name;
+        final List<String> driveIds;
+        final Map<String, String> switches;
+        List<String> roads = new ArrayList<>();
+        ScenicRun(String name, List<String> driveIds, Map<String, String> switches) {
+            this.name = name;
+            this.driveIds = driveIds == null ? new ArrayList<>() : new ArrayList<>(driveIds);
+            this.switches = switches;
+        }
     }
 
     // ---------------- what the screens read ----------------
@@ -154,6 +173,64 @@ final class Nav {
 
     /** The same, passing through waypoints ({lat, lon} each) in order: a way picked in the Commute panel. A re-route afterwards goes straight to the destination. */
     void routeThrough(double fromLat, double fromLon, double bearing, double[][] via, double toLat, double toLon, String name, NavRoute.Kind k) {
+        scenic = null;
+        routeThrough0(fromLat, fromLon, bearing, via, toLat, toLon, name, k);
+    }
+
+    /** A saved scenic drive: from where the Jeep is through its waypoints, routed with the Scenic profile (switches: allow_dirt, avoid_toll, avoid_drawbridges as 1 or 0). */
+    void routeScenic(double fromLat, double fromLon, double bearing, double[][] via, double toLat, double toLon, String name, List<String> driveIds, Map<String, String> switches) {
+        scenic = new ScenicRun(name, driveIds, switches);
+        feedbackAsked = false;
+        feedbackDue = null;
+        routeThrough0(fromLat, fromLon, bearing, via, toLat, toLon, name, NavRoute.Kind.CAR);
+    }
+
+    /** A drive the Drives panel already routed and picked: turn-by-turn starts on it at once (a re-route afterwards uses the Scenic profile with the same switches). */
+    void startScenic(NavRoute r, String name, List<String> driveIds, Map<String, String> switches) {
+        job++;
+        busy = false;
+        kind = NavRoute.Kind.CAR;
+        vias = new double[0][];
+        destLat = r.destLat;
+        destLon = r.destLon;
+        destName = r.destName == null ? "" : r.destName;
+        arrivedSaid = false;
+        offTrailSaid = false;
+        scenic = new ScenicRun(name, driveIds, switches);
+        feedbackAsked = false;
+        feedbackDue = null;
+        routeInfo = "Scenic · " + MapSearch.distanceText(r.totalM()) + (Double.isNaN(r.totalS()) ? "" : " · " + NavTracker.durationText(r.totalS()));
+        notedRoads(r);
+        Diag.info("MAP", String.format(java.util.Locale.US, "scenic drive started: \"%s\", %.1f mi, %d steps, roads %s", name, r.totalM() / 1609.344, r.steps.size(), scenic.roads));
+        adopt(r, true);
+        status = "";
+        version++;
+        ensureTicking();
+    }
+
+    /** The scenic drive that just ended and has not been asked about yet (arrived, or ended by the driver); null otherwise. Once only. */
+    ScenicRun takeFeedbackRun() {
+        ScenicRun r = feedbackDue;
+        feedbackDue = null;
+        return r;
+    }
+
+    private void notedRoads(NavRoute r) {
+        if (scenic == null) return;
+        List<Map.Entry<String, Double>> es = new ArrayList<>(ScenicScore.roadMetres(r).entrySet());
+        es.sort((a, b) -> Double.compare(b.getValue(), a.getValue()));
+        scenic.roads = new ArrayList<>();
+        for (int i = 0; i < es.size() && i < 6; i++) if (es.get(i).getValue() >= 400) scenic.roads.add(es.get(i).getKey());
+    }
+
+    private void askAboutScenic() {
+        if (scenic != null && !feedbackAsked) {
+            feedbackAsked = true;
+            feedbackDue = scenic;
+        }
+    }
+
+    private void routeThrough0(double fromLat, double fromLon, double bearing, double[][] via, double toLat, double toLon, String name, NavRoute.Kind k) {
         kind = k;
         vias = via == null ? new double[0][] : via;
         destLat = toLat;
@@ -173,6 +250,7 @@ final class Nav {
         final double tLat = destLat, tLon = destLon;
         final String name = destName;
         final double[][] via = again ? new double[0][] : vias;
+        final ScenicRun sc = scenic;
         if (again) vias = new double[0][];
         busy = true;
         status = again ? "Off route: finding a new way..." : "Finding a route (" + k.label + ")...";
@@ -185,8 +263,9 @@ final class Nav {
                 if (RouteData.files(ctx).isEmpty() || !RouteData.has(ctx, RouteSegments.name(fromLat, fromLon))) {
                     res = null;
                 } else {
-                    File profile = RouteData.prepare(ctx, k == NavRoute.Kind.JEEP ? RouteData.JEEP : RouteData.CAR);
-                    res = BRouterEngine.routeVia(RouteData.segmentDir(ctx), profile, k, fromLat, fromLon, via, tLat, tLon, bearing, name, ROUTE_MAX_MS, memoryMb);
+                    File profile = RouteData.prepare(ctx, sc != null ? RouteData.SCENIC : k == NavRoute.Kind.JEEP ? RouteData.JEEP : RouteData.CAR);
+                    res = BRouterEngine.routeVia(RouteData.segmentDir(ctx), profile, k, fromLat, fromLon, via, tLat, tLon, bearing, name, ROUTE_MAX_MS, memoryMb,
+                            sc == null ? null : sc.switches);
                     if (res.route != null) named = TileNames.fill(ctx, res.route);
                 }
             } catch (java.io.IOException | RuntimeException e) {
@@ -211,7 +290,9 @@ final class Nav {
                     String info = k.label + " · " + MapSearch.distanceText(r.route.totalM());
                     if (!Double.isNaN(r.route.totalS())) info += " · " + NavTracker.durationText(r.route.totalS());
                     if (r.unpavedM >= 100) info += " · " + MapSearch.distanceText(r.unpavedM) + " unpaved";
+                    if (sc != null) info = "Scenic · " + info.substring(k.label.length() + 3);
                     routeInfo = info;
+                    if (sc != null && !again) notedRoads(r.route);
                     adopt(r.route, !again);
                     status = "";
                 }
@@ -238,6 +319,7 @@ final class Nav {
             version++;
             return false;
         }
+        scenic = null;
         job++;
         busy = false;
         kind = NavRoute.Kind.BACK;
@@ -266,6 +348,8 @@ final class Nav {
 
     /** Ends the navigation (the End route button, or a while after arriving). */
     void stop() {
+        if (route != null && tracker != null && tracker.matched() && tracker.remainingM() < route.totalM() * 0.7) askAboutScenic();
+        scenic = null;
         job++;
         busy = false;
         route = null;
@@ -320,6 +404,7 @@ final class Nav {
             if (!arrivedSaid) {
                 arrivedSaid = true;
                 arrivedAtMs = now;
+                askAboutScenic();
                 if (!muted) speaker.say(phrase(NavVoice.NOW, route.steps.get(route.steps.size() - 1), 0, null, 0));
                 Diag.info("MAP", "navigation: arrived");
                 version++;

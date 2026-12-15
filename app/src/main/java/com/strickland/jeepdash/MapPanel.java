@@ -98,6 +98,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     private LinearLayout left, rightCol, viewCard, dlCard, savedCard, bar;
     private CommuteView commute;
+    private DrivesView scenicDrives;
     private ScrollView rightScroll;
     private TextView followBtn, wayBtn, banner, recenter, attribution;
     private final TextView[] readVal = new TextView[6];
@@ -204,6 +205,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         buildBottom();
         buildBanners();
         buildCommute();
+        buildScenic();
         refreshButtons();
         applyView();
     }
@@ -253,6 +255,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         reloadPublic();
         surface.setDrive(drive == null ? MapGeoJson.EMPTY : MapGeoJson.segments(drive, MapDrives.values(drive, metric), metric, MapPerf.SIMPLIFY_DRIVE_M));
         if (commute != null) commute.onMapReady();
+        if (scenicDrives != null) scenicDrives.onMapReady();
         navVersion = -1;
     }
 
@@ -462,6 +465,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         left.addView(button("☰  Drives", this::showDrives), gap(8));
         left.addView(button("↩  Route back", this::routeBack), gap(8));
         left.addView(button("⏱  Commute", this::openCommute), gap(8));
+        left.addView(button("🌴  Scenic drives", this::openScenic), gap(8));
         left.addView(button("♪  Voice", () -> ButlerSettingsDialog.show(ctx, nav)), gap(8));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(210), -2, Gravity.TOP | Gravity.START);
         lp.setMargins(px(12), px(12), 0, 0);
@@ -830,6 +834,64 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         commute.open();
     }
 
+    // ---------------- scenic drives ----------------
+
+    private void buildScenic() {
+        scenicDrives = new DrivesView(ctx, surface, new DrivesView.Host() {
+            @Override public double[] jeep() { return Double.isNaN(lastLat) ? null : new double[]{lastLat, lastLon, lastBearing}; }
+            @Override public double[] mapCenter() {
+                org.maplibre.android.geometry.LatLng c = surface.centerPoint();
+                return c == null ? null : new double[]{c.getLatitude(), c.getLongitude()};
+            }
+            @Override public void fit(double minLat, double minLon, double maxLat, double maxLon) { surface.fit(minLat, minLon, maxLat, maxLon, px(120)); }
+            @Override public void start(NavRoute route, String name, List<String> driveIds, java.util.Map<String, String> switches) {
+                nav.startScenic(route, name, driveIds, switches);
+                follow = true;
+                haveCentered = false;
+            }
+            @Override public void routeSaved(double[][] via, double toLat, double toLon, String name, List<String> driveIds, java.util.Map<String, String> switches) {
+                double[] me = jeep();
+                if (me == null) {
+                    Toast.makeText(ctx, "No GPS position yet: the route starts where the Jeep is.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                nav.routeScenic(me[0], me[1], me[2], via, toLat, toLon, name, driveIds, switches);
+                follow = true;
+                haveCentered = false;
+            }
+            @Override public void closed() {
+                navFrom = -1;                                   // draw the navigation's own line again
+                if (nav.route() == null) surface.setRoute(MapGeoJson.EMPTY);
+                left.setVisibility(VISIBLE);
+                rightScroll.setVisibility(VISIBLE);
+                refreshButtons();
+                update(true);
+            }
+        }, prefs);
+        FrameLayout.LayoutParams l = new FrameLayout.LayoutParams(scenicDrives.widthPx(), -2, Gravity.TOP | Gravity.START);
+        l.setMargins(px(12), px(12), 0, px(12));
+        addView(scenicDrives.view(), l);
+    }
+
+    private void openScenic() {
+        if (downloadMode) leaveDownload();
+        searchMode = false;
+        follow = false;
+        left.setVisibility(GONE);
+        rightScroll.setVisibility(GONE);
+        refreshButtons();
+        scenicDrives.open();
+    }
+
+    /** After a scenic drive: a thumbs up or down, kept for the next search (core ScenicFeedback). */
+    private void askFeedback(final Nav.ScenicRun run) {
+        new AlertDialog.Builder(ctx).setTitle("How was " + run.name + "?")
+                .setMessage("A thumbs up or down teaches the Drives panel which roads and saved drives you like.")
+                .setPositiveButton("👍  Good", (d, w) -> ScenicStore.vote(ctx, run, 1))
+                .setNegativeButton("👎  Not for me", (d, w) -> ScenicStore.vote(ctx, run, -1))
+                .setNeutralButton("Skip", null).show();
+    }
+
     private void routeBack() {
         if (downloadMode) leaveDownload();
         if (nav.routeBack()) {
@@ -842,6 +904,8 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     /** Twice a second: the route line when the route changed or the Jeep got on, the banner, what is left. */
     private void syncNav() {
+        Nav.ScenicRun due = nav.takeFeedbackRun();
+        if (due != null) askFeedback(due);
         boolean changed = nav.version() != navVersion;
         NavRoute r = nav.route();
         NavTracker t = nav.tracker();
