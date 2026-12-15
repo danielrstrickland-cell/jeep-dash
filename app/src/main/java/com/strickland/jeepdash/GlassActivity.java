@@ -51,6 +51,8 @@ abstract class GlassActivity extends Activity implements ServiceConnection {
     protected abstract String screenSubtitle();
     /** Fills the area under the header (a vertical LinearLayout that scrolls). */
     protected abstract void buildBody(LinearLayout body);
+    /** False for a body that scrolls its own panes (the body then fills the space under the header instead of sitting in a ScrollView). */
+    protected boolean scrollBody() { return true; }
     /** The service has just connected (main thread). */
     protected void serviceReady() { }
 
@@ -143,15 +145,19 @@ abstract class GlassActivity extends Activity implements ServiceConnection {
         bar.addView(linkDot, dl);
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setVerticalScrollBarEnabled(false);
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(body, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
         sp.topMargin = px(16);
-        root.addView(scroll, sp);
+        if (scrollBody()) {
+            ScrollView scroll = new ScrollView(this);
+            scroll.setFillViewport(true);
+            scroll.setVerticalScrollBarEnabled(false);
+            scroll.addView(body, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(scroll, sp);
+        } else {
+            root.addView(body, sp);
+        }
         buildBody(body);
         setContentView(root);
         shownLink = null;

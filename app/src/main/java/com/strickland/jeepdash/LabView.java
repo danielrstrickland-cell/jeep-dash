@@ -35,17 +35,16 @@ import java.util.TimeZone;
 import java.util.function.Supplier;
 
 /**
- * The Jeep Center's Lab tab (Jeep only, reads only): a screen for debugging and decoding. Explorer (pick a source, read once or watch),
+ * The Lab screen (Home, Lab tile; Jeep only, reads only): a screen for debugging and decoding. Explorer (pick a source, read once or watch),
  * watch list with sparklines and the owner's labels, snapshots with a diff, export for sending off, and a trace viewer. All the logic is
  * in core ({@code Lab*}); the frames it can send are only those of {@code Protocols.allowedLab}. It reads only while it is on screen: the
- * Center calls {@link #tick} every 300 ms, which renews the read lease in {@link LabQueue} (it runs out 3 s after the screen goes).
+ * LabActivity calls {@link #tick} every 300 ms, which renews the read lease in {@link LabQueue} (it runs out 3 s after the screen goes).
  */
 final class LabView extends LinearLayout {
-    private static final int PANEL = Color.rgb(16, 16, 16), TEXT = Color.rgb(235, 235, 235), DIM = Color.rgb(130, 135, 140),
-            HEAD = Color.rgb(110, 150, 200), GOOD = Color.rgb(60, 220, 120), AMBER = Color.rgb(250, 190, 40), BTN = Color.rgb(28, 28, 28),
-            ON = Color.rgb(60, 90, 140), RAW = Color.rgb(70, 140, 90);
+    private final int TEXT, DIM, HEAD, GOOD, AMBER, BTN, ON, RAW;
     private static final int[] TRACE_LINES = {50, 100, 200, 500};
 
+    private final HomeGlassUi.Ink ink;
     private final Activity act;
     private final Supplier<LinkService> svc;
     private final SharedPreferences prefs;
@@ -69,8 +68,16 @@ final class LabView extends LinearLayout {
     private EditText addr, noteIn, traceFilter;
     private LinearLayout watchHolder, snapHolder;
 
-    LabView(Activity act, Supplier<LinkService> svc) {
+    LabView(Activity act, Supplier<LinkService> svc, HomeGlassUi.Ink ink) {
         super(act);
+        this.ink = ink;
+        boolean day = ink.day;
+        TEXT = ink.text; DIM = ink.dim; BTN = ink.chip;
+        HEAD = day ? 0xFF2F6FE0 : ink.info;
+        GOOD = day ? 0xFF1F9D5B : ink.good;
+        AMBER = day ? 0xFFC98200 : ink.warn;
+        ON = day ? 0x553B6FE0 : 0xFF3C5A8C;
+        RAW = day ? 0xFF2E7D4F : 0xFF46C078;
         this.act = act;
         this.svc = svc;
         this.dp = act.getResources().getDisplayMetrics().density;
@@ -86,7 +93,7 @@ final class LabView extends LinearLayout {
     private void build() {
         addView(text("A screen for debugging and decoding. Reads only: it can ask the engine computer for F4 live-data ids 00-EF, command 14 ids 01-69, "
                 + "1A and 22 parameters 01-04, RAM $8000-$8A4B and flash banks 0-3, and nothing else; it never writes or runs a test. "
-                + "It reads only while this tab is open, one value about every 0.6 s, in between the normal live-data reads.", 12, DIM, false), pad(8, 6, 8, 6));
+                + "It reads only while this screen is open, one value about every 0.6 s, in between the normal live-data reads.", 12, DIM, false), pad(8, 6, 8, 6));
 
         // explorer
         LinearLayout ex = card("EXPLORER");
@@ -102,7 +109,7 @@ final class LabView extends LinearLayout {
         addr = edit("hex", "00");
         r1.addView(addr, new LayoutParams(px(120), ViewGroup.LayoutParams.WRAP_CONTENT));
         wordBtn = button("word (+1)");
-        wordBtn.setOnClickListener(v -> { word = !word; wordBtn.setBackgroundColor(word ? ON : BTN); });
+        wordBtn.setOnClickListener(v -> { word = !word; wordBtn.setBackground(HomeGlassUi.fill(act, word ? ON : BTN, 14)); });
         r1.addView(wordBtn, gap());
         TextView once = button("Read once");
         once.setOnClickListener(v -> readOnce());
@@ -193,7 +200,7 @@ final class LabView extends LinearLayout {
 
     // ---------------- the tab is showing ----------------
 
-    /** Called every 300 ms by the Center while the Lab tab is the one showing. */
+    /** Called every 300 ms by LabActivity while the screen is showing. */
     void tick() {
         LinkService s = svc.get();
         if (s == null) return;
@@ -221,7 +228,7 @@ final class LabView extends LinearLayout {
         }
     }
 
-    /** The tab was left or the Center went to the background: nothing more is read. */
+    /** The screen was left or went to the background: nothing more is read. */
     void stop() {
         LinkService s = svc.get();
         if (s != null) s.lab().hide();
@@ -440,7 +447,7 @@ final class LabView extends LinearLayout {
         DriveShare.kick(act);                                   // it is a vehicle-tagged log: auto-share picks it up
         LinkService s = svc.get();
         if (s != null) s.logCenter("Lab export " + name);
-        toast("Saved " + name + " (also in the Logs tab)");
+        toast("Saved " + name + " (also in Logs)");
         redrawExportInfo();
     }
 
@@ -498,7 +505,7 @@ final class LabView extends LinearLayout {
         TextView t = mono(s, 13, TEXT, false);
         t.setGravity(Gravity.CENTER);
         t.setPadding(px(10), px(7), px(10), px(7));
-        t.setBackgroundColor(BTN);
+        t.setBackground(HomeGlassUi.fill(act, BTN, 14));
         t.setClickable(true);
         return t;
     }
@@ -512,7 +519,7 @@ final class LabView extends LinearLayout {
         e.setTextColor(TEXT);
         e.setHintTextColor(DIM);
         e.setTypeface(Typeface.MONOSPACE);
-        e.setBackgroundColor(BTN);
+        e.setBackground(HomeGlassUi.fill(act, BTN, 10));
         e.setPadding(px(8), px(7), px(8), px(7));
         return e;
     }
@@ -527,7 +534,8 @@ final class LabView extends LinearLayout {
     private LinearLayout card(String title) {
         LinearLayout c = new LinearLayout(act);
         c.setOrientation(VERTICAL);
-        c.setBackgroundColor(PANEL);
+        c.setBackground(HomeGlassUi.panel(act, ink, 18));
+        c.setPadding(px(10), px(6), px(10), px(8));
         c.addView(mono(title, 12, HEAD, true), pad(8, 6, 8, 4));
         LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = px(8);

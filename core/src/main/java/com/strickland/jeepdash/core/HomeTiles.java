@@ -49,25 +49,24 @@ public final class HomeTiles {
     public static String centerTitle(Vehicle v) { return DashMenu.centerTitle(v); }
 
     /**
-     * The tiles this car has, in the default order. Tiles that open a Jeep Center tab are there when the car has that tab;
+     * The tiles this car has, in the default order. Codes and Logs are every car's; Lab, Maintenance and Manual are the Jeep's;
      * the Sound hub is not the Silverado's; Engine tools are the Jeep's; Reports are the Jeep's and the Cayenne's.
-     * The Map tile is there when the car has the Jeep Center's Map tab (the Jeep), or when a separate map screen is passed in ({@code mapAvailable}).
+     * The Map tile is there when the car has the Jeep Center's Map tab (the Jeep, which still has it as a Center tab), or when a separate map screen is passed in ({@code mapAvailable}).
      */
     public static List<Tile> forVehicle(Vehicle v, boolean mapAvailable) {
-        List<CenterTabs.Tab> tabs = CenterTabs.forVehicle(v);
         List<Tile> out = new ArrayList<>();
         for (Tile t : ALL) {
             boolean keep;
             switch (t.id) {
-                case MAP: keep = mapAvailable || tabs.contains(CenterTabs.Tab.MAP); break;
+                case MAP: keep = mapAvailable || v == Vehicle.JEEP; break;
                 case SOUND: keep = v != Vehicle.SILVERADO; break;
                 case TESTS: keep = v == Vehicle.JEEP; break;
                 case REPORTS: keep = v != Vehicle.SILVERADO; break;
-                case CODES: keep = tabs.contains(CenterTabs.Tab.CODES); break;
-                case LAB: keep = tabs.contains(CenterTabs.Tab.LAB); break;
-                case LOGS: keep = tabs.contains(CenterTabs.Tab.LOGS); break;
-                case MAINT: keep = tabs.contains(CenterTabs.Tab.MAINTENANCE); break;
-                case MANUAL: keep = tabs.contains(CenterTabs.Tab.MANUAL); break;
+                case CODES: keep = true; break;
+                case LAB: keep = v == Vehicle.JEEP; break;
+                case LOGS: keep = true; break;
+                case MAINT: keep = v == Vehicle.JEEP; break;
+                case MANUAL: keep = v == Vehicle.JEEP; break;
                 default: keep = true;
             }
             if (keep) out.add(t.id.equals(CENTER) ? new Tile(CENTER, centerTitle(v), t.hint, t.group) : t);
@@ -148,13 +147,10 @@ public final class HomeTiles {
         return formatOrder(v);
     }
 
-    /** The Jeep Center tab a tile opens (null when the tile opens its own screen). */
+    /** The Jeep Center tab a tile opens (null when the tile opens its own screen; only Center and Map are Center tabs now). */
     public static CenterTabs.Tab centerTab(String id) {
         switch (id) {
             case CENTER: return CenterTabs.Tab.LIVE;
-            case CODES: return CenterTabs.Tab.CODES;
-            case LAB: return CenterTabs.Tab.LAB;
-            case LOGS: return CenterTabs.Tab.LOGS;
             case MAP: return CenterTabs.Tab.MAP;
             default: return null;
         }

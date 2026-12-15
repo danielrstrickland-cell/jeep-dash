@@ -304,7 +304,7 @@ final class ManualPane {
     }
 
     private void askRemove(ManualStore.Manual m) {
-        new AlertDialog.Builder(act).setTitle("Remove " + m.name + "?")
+        Ui.builder(act).setTitle("Remove " + m.name + "?")
                 .setMessage("Deletes the copy and its search index from this tablet. Your original file is not touched.")
                 .setPositiveButton("Remove", (d, w) -> {
                     if (m.id.equals(shownId)) backToResults();
@@ -330,7 +330,7 @@ final class ManualPane {
         for (ManualStore.Bookmark b : bs) {
             TextView c = Ui.chip(act, b.label, false, Ui.BTN, Ui.T1, v -> openPdf(b.manualId, b.page, new ArrayList<>()));
             c.setOnLongClickListener(v -> {
-                new AlertDialog.Builder(act).setTitle("Remove bookmark " + b.label + "?")
+                Ui.builder(act).setTitle("Remove bookmark " + b.label + "?")
                         .setPositiveButton("Remove", (d, w) -> { store.removeBookmark(b); rebuildBookmarks(); })
                         .setNegativeButton("Cancel", null).show();
                 return true;
@@ -528,7 +528,7 @@ final class ManualPane {
     }
 
     private void askDeleteOffline() {
-        new AlertDialog.Builder(act).setTitle("Delete the offline copy?")
+        Ui.builder(act).setTitle("Delete the offline copy?")
                 .setMessage("Removes the downloaded charm.li pages and images from this tablet. Your PDFs and topic list stay.")
                 .setPositiveButton("Delete", (d, w) -> work.execute(() -> {
                     CharmJobs.reset(act);                // stops the downloads and forgets their counts

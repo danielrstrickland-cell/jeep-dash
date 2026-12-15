@@ -61,6 +61,7 @@ final class HomeNav {
         if (a instanceof DriveReportActivity) return HomeTiles.REPORTS;
         if (a instanceof CodesActivity) return HomeTiles.CODES;
         if (a instanceof LogsActivity) return HomeTiles.LOGS;
+        if (a instanceof LabActivity) return HomeTiles.LAB;
         if (a instanceof MaintenanceActivity) return a.getIntent().getIntExtra("tab", 0) == 3 ? HomeTiles.MANUAL : HomeTiles.MAINT;
         return null;
     }
@@ -88,6 +89,7 @@ final class HomeNav {
             case HomeTiles.REPORTS: i = new Intent(a, DriveReportActivity.class); break;
             case HomeTiles.CODES: i = new Intent(a, CodesActivity.class); break;
             case HomeTiles.LOGS: i = new Intent(a, LogsActivity.class); break;
+            case HomeTiles.LAB: i = new Intent(a, LabActivity.class); break;
             case HomeTiles.MAINT: i = new Intent(a, MaintenanceActivity.class).putExtra("tab", 0); break;
             case HomeTiles.MANUAL: i = new Intent(a, MaintenanceActivity.class).putExtra("tab", 3); break;
             case HomeTiles.SETTINGS: i = new Intent(a, SettingsActivity.class); break;

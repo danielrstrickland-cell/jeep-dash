@@ -399,9 +399,10 @@ public class LabTest {
     // ---------------- tab and the runner ----------------
 
     public static void labTabIsForTheJeepOnly() {
-        T.ok(CenterTabs.forVehicle(Vehicle.JEEP).contains(CenterTabs.Tab.LAB), "Jeep has it");
-        T.ok(!CenterTabs.forVehicle(Vehicle.PORSCHE).contains(CenterTabs.Tab.LAB), "not the Cayenne");
-        T.ok(!CenterTabs.forVehicle(Vehicle.SILVERADO).contains(CenterTabs.Tab.LAB), "not the Silverado");
+        java.util.List<String> j = HomeTiles.ids(HomeTiles.forVehicle(Vehicle.JEEP, false));
+        T.ok(j.contains("lab"), "Jeep has it");
+        T.ok(!HomeTiles.ids(HomeTiles.forVehicle(Vehicle.PORSCHE, false)).contains("lab"), "not the Cayenne");
+        T.ok(!HomeTiles.ids(HomeTiles.forVehicle(Vehicle.SILVERADO, false)).contains("lab"), "not the Silverado");
     }
 
     public static void runnerSendsOnlyLabFramesAndTheRightSpeed() throws Exception {

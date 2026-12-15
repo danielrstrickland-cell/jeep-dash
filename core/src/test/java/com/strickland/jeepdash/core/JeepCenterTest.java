@@ -222,11 +222,9 @@ public class JeepCenterTest {
     }
 
     public static void tabsPerVehicle() {
-        T.eq(10, CenterTabs.forVehicle(Vehicle.JEEP).size(), "Jeep has all");
-        T.ok(CenterTabs.forVehicle(Vehicle.JEEP).contains(CenterTabs.Tab.MAP) && !CenterTabs.forVehicle(Vehicle.SILVERADO).contains(CenterTabs.Tab.MAP)
-                && !CenterTabs.forVehicle(Vehicle.PORSCHE).contains(CenterTabs.Tab.MAP), "the Map tab is Jeep only");
-        T.ok(!CenterTabs.forVehicle(Vehicle.PORSCHE).contains(CenterTabs.Tab.MAINTENANCE), "no maintenance on the Cayenne");
-        T.ok(CenterTabs.forVehicle(Vehicle.SILVERADO).contains(CenterTabs.Tab.LOGS), "logs on every vehicle");
+        T.eq(java.util.Arrays.asList(CenterTabs.Tab.LIVE, CenterTabs.Tab.SYSTEM, CenterTabs.Tab.MAP), CenterTabs.forVehicle(Vehicle.JEEP), "Jeep Center: Live, System, Map (until the map has a screen)");
+        T.eq(java.util.Arrays.asList(CenterTabs.Tab.LIVE, CenterTabs.Tab.SYSTEM), CenterTabs.forVehicle(Vehicle.SILVERADO), "Silverado Center: Live, System");
+        T.eq(java.util.Arrays.asList(CenterTabs.Tab.LIVE, CenterTabs.Tab.SYSTEM), CenterTabs.forVehicle(Vehicle.PORSCHE), "Cayenne Center: Live, System");
     }
 
     public static void genericRowsAreTheVehiclesOwnValues() {
