@@ -123,6 +123,9 @@ public class LinkService extends Service {
     private static final PauseGate GATE = new PauseGate(LinkService::now);
     private static volatile LinkService instance;
 
+    /** The running service, or null when it is not running (the Kindle board reads live values from it). */
+    static LinkService current() { return instance; }
+
     /** True while Jeep Tune has the dongle: nothing here may talk to it. */
     static boolean tunePaused() { return GATE.isPaused(); }
 
@@ -1466,6 +1469,7 @@ public class LinkService extends Service {
         }
         lastUsefulMs = now();
         instance = this;
+        KindleServer.get(this).startIfWanted();       // the Kindle board runs under this foreground service, so it keeps going with the screen off
         // the tablet's heat and battery: watched behind every screen, layout or not
         if (com.strickland.jeepdash.core.TabletWatch.wanted(Catalog.vehicle())) {
             tablet = new TabletHealth(this, values);

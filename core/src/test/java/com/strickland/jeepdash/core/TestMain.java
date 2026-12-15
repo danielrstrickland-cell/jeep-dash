@@ -80,6 +80,7 @@ public final class TestMain {
             CarMotionTest.class,
             GravityTest.class,
             DashMenuTest.class,
+            KindleBoardTest.class,
             DriveReportTest.class,
             LinkReportTest.class,
             VizLooksTest.class,

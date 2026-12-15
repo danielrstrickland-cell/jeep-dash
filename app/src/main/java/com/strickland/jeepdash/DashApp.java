@@ -34,6 +34,7 @@ public class DashApp extends Application {
         keep.start();
         HomeNav.install(this);
         DriveShare.watchNetwork(this);
+        KindleServer.get(this).startIfWanted();
         registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
             @Override public void onActivityStarted(Activity a) { visible++; }
             @Override public void onActivityStopped(Activity a) { visible = Math.max(0, visible - 1); }
