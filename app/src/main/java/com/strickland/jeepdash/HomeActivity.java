@@ -929,7 +929,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
                     haveCentered = true;
                 }
             } else {
-                set(note, GpsFeed.usable(HomeActivity.this) ? "Waiting for GPS" : "Location is off");
+                set(note, GpsFeed.usable(HomeActivity.this) && GpsFeed.locationOn(HomeActivity.this) ? "Waiting for GPS" : "Location is off");
                 note.setVisibility(View.VISIBLE);
             }
         }

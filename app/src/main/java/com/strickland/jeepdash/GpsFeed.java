@@ -24,6 +24,33 @@ final class GpsFeed implements LocationListener {
     private LocationManager locations;
     private LiveValues values;
     private java.util.function.Consumer<Location> sink;
+    private LocationListener rough;
+
+    /**
+     * The latest Wi-Fi/cell position (network provider), only to put the Map's dot somewhere while the GPS has no fix.
+     * Never goes into the live values, the drive logs or the way back line.
+     */
+    private static volatile Location approx;
+
+    /** The latest network position if it is under two minutes old, else null. */
+    static Location approx() {
+        Location l = approx;
+        if (l == null) return null;
+        long age = (android.os.SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1_000_000L;
+        return age >= 0 && age <= 120_000 ? l : null;
+    }
+
+    /** True when the tablet's Location switch is on (quick settings). */
+    static boolean locationOn(Context c) {
+        try {
+            LocationManager lm = c.getSystemService(LocationManager.class);
+            if (lm == null) return false;
+            if (android.os.Build.VERSION.SDK_INT >= 28) return lm.isLocationEnabled();
+            return lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
+        } catch (RuntimeException e) {
+            return true;        // unknown: let the "waiting for a fix" text stand
+        }
+    }
 
     /** True when location is allowed and the tablet has a GPS. */
     static boolean usable(Context c) {
@@ -46,6 +73,7 @@ final class GpsFeed implements LocationListener {
             this.sink = sink;
             locations = c.getSystemService(LocationManager.class);
             locations.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, this, Looper.getMainLooper());
+            startRough();
             return true;
         } catch (RuntimeException e) {
             locations = null;
@@ -53,13 +81,29 @@ final class GpsFeed implements LocationListener {
         }
     }
 
+    /** Wi-Fi/cell position as a stand-in dot for the Map until the GPS locks (indoors it often never does). */
+    private void startRough() {
+        try {
+            if (!locations.getAllProviders().contains(LocationManager.NETWORK_PROVIDER)) return;
+            Location last = locations.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+            if (last != null) approx = last;
+            rough = l -> approx = l;
+            locations.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 0, rough, Looper.getMainLooper());
+        } catch (RuntimeException e) {
+            rough = null;       // no network location on this tablet: the GPS alone
+        }
+    }
+
     void stop() {
         LocationManager lm = locations;
+        LocationListener r = rough;
         locations = null;
+        rough = null;
         sink = null;
         if (lm == null) return;
         try {
             lm.removeUpdates(this);
+            if (r != null) lm.removeUpdates(r);
         } catch (RuntimeException ignored) {
             // nothing was registered
         }

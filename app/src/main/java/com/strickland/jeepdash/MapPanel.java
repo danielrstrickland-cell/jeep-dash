@@ -319,7 +319,17 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             }
             if (now - lastSavedPos > 30000) { lastSavedPos = now; savePosition(); }
         } else {
-            surface.clearMe();
+            // no GPS fix: a Wi-Fi/cell position only places the dot (and centers once); nothing is logged from it
+            android.location.Location ap = GpsFeed.approx();
+            if (ap != null) {
+                surface.setMe(ap.getLatitude(), ap.getLongitude(), Double.isNaN(lastBearing) ? 0 : lastBearing);
+                if (follow && surface.ready() && !haveCentered) {
+                    surface.center(ap.getLatitude(), ap.getLongitude(), Double.NaN, followZoom, false, true);
+                    haveCentered = true;
+                }
+            } else {
+                surface.clearMe();
+            }
         }
 
         // the way back dots
@@ -367,8 +377,15 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             banner.setText("Location is off for Jeep Dash: tap here to allow it (the arrow, heading and way back need the GPS).");
             banner.setVisibility(VISIBLE);
             if (!askedPermission) { askedPermission = true; askLocation(); }
+        } else if (!GpsFeed.locationOn(ctx)) {
+            banner.setText("Location is turned off on the tablet: tap here to turn it on.");
+            banner.setVisibility(VISIBLE);
         } else if (!haveFix) {
-            banner.setText("Waiting for a GPS fix (needs a clear view of the sky). Elevation, grade and way back start with the first fix.");
+            Double acc = v.get("gps_accuracy_m", now);
+            String gps = acc == null ? "The GPS has no satellites yet"
+                    : "The GPS sees you within " + Math.round(acc) + " m (it needs " + Math.round(TrailLog.MAX_ACCURACY_M) + " m)";
+            String dot = GpsFeed.approx() != null ? " The dot is a rough Wi-Fi position for now." : "";
+            banner.setText(gps + ": go outside or near a window." + dot + " Elevation, grade and way back start with the first GPS fix.");
             banner.setVisibility(VISIBLE);
         } else {
             banner.setVisibility(GONE);
@@ -700,7 +717,15 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         bg.setColor(0xe6402a10);
         bg.setCornerRadius(10 * dp);
         banner.setBackground(bg);
-        banner.setOnClickListener(v -> askLocation());
+        banner.setOnClickListener(v -> {
+            if (GpsFeed.usable(ctx) && !GpsFeed.locationOn(ctx)) {
+                try {
+                    host.activity().startActivity(new android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+                } catch (RuntimeException ignored) {
+                    // no settings screen: nothing to open
+                }
+            } else askLocation();
+        });
         banner.setVisibility(GONE);
         FrameLayout.LayoutParams bl = new FrameLayout.LayoutParams(px(560), -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         bl.topMargin = px(12);

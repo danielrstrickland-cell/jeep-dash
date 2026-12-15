@@ -276,7 +276,7 @@ final class MapGauges {
                 }
             } else {
                 surface.clearMe();
-                note.setText(GpsFeed.usable(box.getContext()) ? "Waiting for GPS" : "Location is off");
+                note.setText(GpsFeed.usable(box.getContext()) && GpsFeed.locationOn(box.getContext()) ? "Waiting for GPS" : "Location is off");
                 note.setVisibility(View.VISIBLE);
             }
             TrailLog wb = s.wayBack();
