@@ -62,7 +62,7 @@ import java.util.Set;
  * Light on the tablet's GPU: values update once a second and only where text changed; colours ease twice a second.
  */
 public class HomeActivity extends Activity implements ServiceConnection {
-    private static final String ORDER_PREF = "home_order", LAYOUT_PREF = "home_layout", MODE_PREF = "home_glass_mode", DAY_PREF = "home_day";
+    private static final String ORDER_PREF = "home_order", LAYOUT_PREF = "home_layout", MODE_PREF = "home_glass_mode", DAY_PREF = "home_day", HIDDEN_PREF = "home_hidden";
     static final String DAY_AUTO = "auto", DAY_ON = "day", DAY_OFF = "night";
     private static final long COLOR_MS = 500;
 
@@ -650,33 +650,57 @@ public class HomeActivity extends Activity implements ServiceConnection {
 
     private void buildApps(Card c) {
         codeIcons.clear();
-        List<HomeTiles.Tile> all = HomeTiles.ordered(HomeTiles.forVehicle(Catalog.vehicle(), false), prefs.getString(ORDER_PREF, null));
-        List<HomeTiles.Tile> tiles = new ArrayList<>();
-        for (HomeTiles.Tile t : all) if (!HomeTiles.SETTINGS.equals(t.id)) tiles.add(t);
-        int cols = 4, rows = (tiles.size() + cols - 1) / cols;
-        c.right.setText(editing ? "" : "hold to edit");
+        List<HomeTiles.Tile> all = appOrder();
+        String hidden = prefs.getString(HIDDEN_PREF, "");
+        List<HomeTiles.Tile> tiles = HomeTiles.visible(all, hidden);
+        List<HomeTiles.Tile> off = HomeTiles.hiddenOf(all, hidden);
+        c.right.setText(editing ? "hold and drag to move" : "hold to edit");
+        int cells = tiles.size() + (editing ? 1 : 0);
+        int cols = 4, rows = Math.max(1, (cells + cols - 1) / cols);
         for (int r = 0; r < rows; r++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             c.body.addView(row, new LinearLayout.LayoutParams(-1, 0, 1f));
             for (int k = 0; k < cols; k++) {
-                int i = r * cols + k;
+                final int i = r * cols + k;
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER);
                 row.addView(cell, new LinearLayout.LayoutParams(0, -1, 1f));
+                if (editing) cell.setOnDragListener((v, e) -> appDrag(v, e, Math.min(i, tiles.size() - 1)));
+                if (editing && i == tiles.size()) {
+                    HomeGlassUi.AppIcon plus = new HomeGlassUi.AppIcon(this, "+", ink);
+                    plus.plus = true;
+                    cell.addView(plus, new LinearLayout.LayoutParams(px(58), px(58)));
+                    TextView l = HomeGlassUi.text(this, off.isEmpty() ? "All shown" : "Add app", 13, ink.dim, HomeGlassUi.REG);
+                    l.setGravity(Gravity.CENTER);
+                    l.setPadding(0, px(6), 0, 0);
+                    cell.addView(l);
+                    cell.setOnClickListener(v -> addApps(off));
+                    continue;
+                }
                 if (i >= tiles.size()) continue;
                 HomeTiles.Tile t = tiles.get(i);
                 HomeGlassUi.AppIcon ic = new HomeGlassUi.AppIcon(this, t.id, ink);
+                ic.minus = editing;
                 if (HomeTiles.CODES.equals(t.id)) codeIcons.add(ic);
                 cell.addView(ic, new LinearLayout.LayoutParams(px(58), px(58)));
                 TextView l = HomeGlassUi.text(this, t.title, 13, ink.dim, HomeGlassUi.REG);
                 l.setGravity(Gravity.CENTER);
                 l.setPadding(0, px(6), 0, 0);
                 cell.addView(l);
-                cell.setOnClickListener(v -> { if (!editing) HomeNav.open(this, t.id); });
-                cell.setOnLongClickListener(v -> { setEditing(!editing); return true; });
+                if (editing) {
+                    cell.setOnClickListener(v -> hideApp(t, tiles.size()));
+                    cell.setOnLongClickListener(v -> {
+                        v.startDragAndDrop(android.content.ClipData.newPlainText("app", t.id), new View.DragShadowBuilder(v), i, 0);
+                        v.setAlpha(0.3f);
+                        return true;
+                    });
+                } else {
+                    cell.setOnClickListener(v -> HomeNav.open(this, t.id));
+                    cell.setOnLongClickListener(v -> { setEditing(true); return true; });
+                }
             }
         }
         c.update = () -> {
@@ -686,6 +710,60 @@ public class HomeActivity extends Activity implements ServiceConnection {
                 if (ic.badge != b) { ic.badge = b; ic.invalidate(); }
             }
         };
+    }
+
+    private final Runnable rebuild = this::build;
+
+    private List<HomeTiles.Tile> appOrder() {
+        List<HomeTiles.Tile> out = new ArrayList<>();
+        for (HomeTiles.Tile t : HomeTiles.ordered(HomeTiles.forVehicle(Catalog.vehicle(), false), prefs.getString(ORDER_PREF, null)))
+            if (!HomeTiles.SETTINGS.equals(t.id)) out.add(t);
+        return out;
+    }
+
+    /** A dragged app dropped on cell {@code to}: tint the cell while over it, move and save on drop. */
+    private boolean appDrag(View cell, android.view.DragEvent e, int to) {
+        switch (e.getAction()) {
+            case android.view.DragEvent.ACTION_DRAG_STARTED: return e.getLocalState() instanceof Integer;
+            case android.view.DragEvent.ACTION_DRAG_ENTERED: cell.setBackground(HomeGlassUi.fill(this, ink.chip, 14)); return true;
+            case android.view.DragEvent.ACTION_DRAG_EXITED: cell.setBackground(null); return true;
+            case android.view.DragEvent.ACTION_DROP:
+                int from = (Integer) e.getLocalState();
+                if (from != to && to >= 0) {
+                    prefs.edit().putString(ORDER_PREF, HomeTiles.moveVisible(appOrder(), prefs.getString(HIDDEN_PREF, ""), from, to)).apply();
+                }
+                main.removeCallbacks(rebuild);
+                main.post(rebuild);
+                return true;
+            case android.view.DragEvent.ACTION_DRAG_ENDED:
+                if (!e.getResult()) { main.removeCallbacks(rebuild); main.post(rebuild); }
+                return true;
+            default: return true;
+        }
+    }
+
+    private void hideApp(HomeTiles.Tile t, int shown) {
+        if (shown <= 1) { Toast.makeText(this, "Keep at least one app", Toast.LENGTH_SHORT).show(); return; }
+        prefs.edit().putString(HIDDEN_PREF, HomeTiles.setHidden(prefs.getString(HIDDEN_PREF, ""), t.id, true)).apply();
+        build();
+        Toast.makeText(this, t.title + " removed from Home. Add app puts it back.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void addApps(List<HomeTiles.Tile> off) {
+        if (off.isEmpty()) { Toast.makeText(this, "Every app is already on Home", Toast.LENGTH_SHORT).show(); return; }
+        String[] names = new String[off.size()];
+        boolean[] pick = new boolean[off.size()];
+        for (int i = 0; i < names.length; i++) names[i] = off.get(i).title;
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Add apps")
+                .setMultiChoiceItems(names, pick, (d, w, on) -> pick[w] = on)
+                .setPositiveButton("Add", (d, x) -> {
+                    String h = prefs.getString(HIDDEN_PREF, "");
+                    for (int i = 0; i < pick.length; i++) if (pick[i]) h = HomeTiles.setHidden(h, off.get(i).id, false);
+                    prefs.edit().putString(HIDDEN_PREF, h).apply();
+                    build();
+                })
+                .setNegativeButton("Cancel", null).show();
     }
 
     // ---- Now playing ----

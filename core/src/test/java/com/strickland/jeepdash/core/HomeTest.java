@@ -48,6 +48,23 @@ public class HomeTest {
         T.eq(ids(d), ids(HomeTiles.move(d, 99, 0)), "bad index changes nothing");
     }
 
+    public static void hideAddBackAndDragApps() {
+        List<HomeTiles.Tile> d = HomeTiles.forVehicle(Vehicle.JEEP, false);
+        String h = HomeTiles.setHidden("", "lab", true);
+        h = HomeTiles.setHidden(h, "logs", true);
+        T.eq("lab,logs", h, "two hidden");
+        T.eq(d.size() - 2, HomeTiles.visible(d, h).size(), "hidden apps left out");
+        T.eq(Arrays.asList("lab", "logs"), ids(HomeTiles.hiddenOf(d, h)), "hidden list in order");
+        T.eq("logs", HomeTiles.setHidden(h, "lab", false), "added back");
+        T.eq(2, HomeTiles.parseOrder(HomeTiles.setHidden(h, "lab", true)).size(), "hiding twice keeps one");
+        String order = HomeTiles.moveVisible(d, h, 0, 2);
+        List<HomeTiles.Tile> o = HomeTiles.ordered(d, order);
+        List<HomeTiles.Tile> v = HomeTiles.visible(o, h);
+        T.eq("dash", v.get(2).id, "dragged among visible apps");
+        T.eq(d.size(), o.size(), "nothing lost");
+        T.eq("logs", o.get(o.size() - 1).id, "hidden go last, so an app added back lands at the end");
+    }
+
     public static void tabsOpenedByTiles() {
         T.eq(CenterTabs.Tab.CODES, HomeTiles.centerTab("codes"), "codes tab");
         T.eq(CenterTabs.Tab.LOGS, HomeTiles.centerTab("logs"), "logs tab");
