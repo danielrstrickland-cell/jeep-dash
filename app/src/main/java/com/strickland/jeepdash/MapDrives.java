@@ -8,6 +8,7 @@ import android.os.Looper;
 import com.strickland.jeepdash.core.CenterLogs;
 import com.strickland.jeepdash.core.DrivePositions;
 import com.strickland.jeepdash.core.SegmentColors;
+import com.strickland.jeepdash.core.TripSummary;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -72,22 +73,33 @@ final class MapDrives {
         final Context app = c.getApplicationContext();
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(() -> {
-            List<String> want = new ArrayList<>();
-            for (SegmentColors.Metric m : SegmentColors.Metric.values()) if (m.column != null && !want.contains(m.column)) want.add(m.column);
-            DrivePositions.Parser p = new DrivePositions.Parser(want);
+            DrivePositions.Track t;
             String error = null;
-            try (InputStream in = app.getContentResolver().openInputStream(Uri.parse(where))) {
-                if (in == null) throw new IOException("cannot open");
-                BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-                String line;
-                while ((line = r.readLine()) != null) p.line(line);
+            try {
+                t = readSync(app, where);
             } catch (IOException | RuntimeException e) {
                 error = "Could not read the log: " + e.getMessage();
+                t = new DrivePositions.Parser(new ArrayList<String>()).track();
             }
-            final DrivePositions.Track t = p.track();
-            final String err = error != null ? error : t.size() < 2 ? "This log has fewer than two GPS fixes." : null;
-            main.post(() -> done.onLoaded(t, err));
+            final DrivePositions.Track tr = t;
+            final String err = error != null ? error : tr.size() < 2 ? "This log has fewer than two GPS fixes." : null;
+            main.post(() -> done.onLoaded(tr, err));
         }, "map-drive-load").start();
+    }
+
+    /** The same read on the calling (worker) thread; the trip columns (fuel used, speed) come along. */
+    static DrivePositions.Track readSync(Context c, String where) throws IOException {
+        List<String> want = new ArrayList<>();
+        for (SegmentColors.Metric m : SegmentColors.Metric.values()) if (m.column != null && !want.contains(m.column)) want.add(m.column);
+        for (String col : TripSummary.columns()) if (!want.contains(col)) want.add(col);
+        DrivePositions.Parser p = new DrivePositions.Parser(want);
+        try (InputStream in = c.getContentResolver().openInputStream(Uri.parse(where))) {
+            if (in == null) throw new IOException("cannot open");
+            BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+            String line;
+            while ((line = r.readLine()) != null) p.line(line);
+        }
+        return p.track();
     }
 
     /** The per-point values to color by: the recorded column, or the grade worked out from the recorded altitude. */

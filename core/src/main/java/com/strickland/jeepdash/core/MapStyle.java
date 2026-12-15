@@ -22,7 +22,7 @@ public final class MapStyle {
     public static final String SRC_VECTOR = "ofm", SRC_DEM = "dem", SRC_DRIVE = "drive", SRC_BACK = "wayback", SRC_ME = "me", SRC_AREA = "area",
             SRC_SAT = "sat", SRC_PUBLIC = "public", SRC_SPOTS = "spots", SRC_PIN = "pin", SRC_ROUTE = "route", SRC_WMA = "wma", SRC_CONTOURS = "contours",
             SRC_COUNTY = "county", SRC_TRAIL = "trail", SRC_WET = "wet", SRC_NHD = "nhd", SRC_CORBETT = "corbett",
-            SRC_COMMUTE_ALT = "commute-alt", SRC_COMMUTE_LAB = "commute-lab";
+            SRC_COMMUTE_ALT = "commute-alt", SRC_COMMUTE_LAB = "commute-lab", SRC_OFFROAD = "offroad";
     /** Layer id prefixes the Overlays chips switch: FWC wildlife area data and contour lines. */
     public static final String WMA_PREFIX = "wma-", CONTOUR_PREFIX = "ct-";
     /** Layer id prefixes the Corbett extras chips switch: Florida National Scenic Trail, National Wetlands Inventory, National Hydrography water lines. */
@@ -472,6 +472,14 @@ public final class MapStyle {
                 "\"text-field\":[\"get\",\"n\"],\"text-font\":" + BOLD + ",\"text-size\":13,\"text-anchor\":\"top\",\"text-offset\":[0,1.1],\"text-max-width\":10",
                 "\"text-color\":\"#ffffff\",\"text-halo-color\":\"#0a0d12\",\"text-halo-width\":1.8", 0, 0);
 
+        // off-road marks in one source: trail notes, alert pins, the truck pin, fuel stops and the trip replay marker (each feature carries its colour "c" and label "n")
+        b.add("offroad-circle", "circle", SRC_OFFROAD, null, null, null, "\"circle-radius\":" + zoomSize(8, 6, 14, 8, 20, 11)
+                + ",\"circle-color\":[\"get\",\"c\"],\"circle-stroke-color\":\"#ffffff\",\"circle-stroke-width\":2", 0, 0);
+        b.add("offroad-name", "symbol", SRC_OFFROAD, null, null,
+                "\"text-field\":[\"get\",\"n\"],\"text-font\":" + BOLD + ",\"text-size\":" + zoomSize(8, 10, 16, 12, 20, 14)
+                        + ",\"text-anchor\":\"top\",\"text-offset\":[0,1],\"text-max-width\":9,\"text-optional\":true",
+                "\"text-color\":\"#ffffff\",\"text-halo-color\":\"#0a0d12\",\"text-halo-width\":1.8", 0, 0);
+
         // the Jeep arrow on top of everything (the app adds the "jeep-arrow" image)
         b.add("me-halo", "circle", SRC_ME, null, null, null, "\"circle-radius\":" + zoomSize(8, 12, 16, 17, 20, 22)
                 + ",\"circle-color\":\"rgba(70,140,255,0.28)\",\"circle-stroke-color\":\"rgba(120,180,255,0.7)\",\"circle-stroke-width\":1.5", 0, 0);
@@ -487,7 +495,7 @@ public final class MapStyle {
         if (p.sat) sb.append(',').append(satSource());
         if (theme == Theme.COUNTY) sb.append(',').append(countySource(countyMaxZoom));
         if (!p.sat && dem) sb.append(',').append(demSource());
-        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN, SRC_ROUTE, SRC_WMA, SRC_CONTOURS, SRC_TRAIL, SRC_WET, SRC_NHD, SRC_CORBETT, SRC_COMMUTE_ALT, SRC_COMMUTE_LAB})
+        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN, SRC_ROUTE, SRC_WMA, SRC_CONTOURS, SRC_TRAIL, SRC_WET, SRC_NHD, SRC_CORBETT, SRC_COMMUTE_ALT, SRC_COMMUTE_LAB, SRC_OFFROAD})
             sb.append(',').append(q(g)).append(":{\"type\":\"geojson\",\"data\":").append(MapGeoJson.EMPTY).append('}');
         sb.append("},\"layers\":[").append(b.layers).append("]}");
         return sb.toString();

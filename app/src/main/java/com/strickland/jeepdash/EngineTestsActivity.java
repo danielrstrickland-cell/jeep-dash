@@ -200,7 +200,7 @@ public class EngineTestsActivity extends GlassActivity {
         LinearLayout.LayoutParams resLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1);
         resLp.topMargin = dp(12);
         right.addView(res, resLp);
-        res.addView(header("RPM DROP PER CYLINDER (bigger drop = cylinder doing more work)"));
+        res.addView(header("RPM drop per cylinder (bigger drop = cylinder doing more work)"));
         for (int c = 1; c <= 8; c++) {
             LinearLayout r = row();
             r.setGravity(Gravity.CENTER_VERTICAL);
@@ -248,7 +248,7 @@ public class EngineTestsActivity extends GlassActivity {
         check.setOnClickListener(v -> { if (service != null) FlashCheckDialog.show(this, service); else message("The dash is not connected yet."); });
         box.addView(check, matchWrap());
 
-        box.addView(header("SET IDLE · RUNNING, WARM, PARK"));
+        box.addView(header("Set idle · running, warm, park"));
         LinearLayout step = row();
         step.setGravity(Gravity.CENTER_VERTICAL);
         TextView minus = button("−50", "rpm");
@@ -277,7 +277,7 @@ public class EngineTestsActivity extends GlassActivity {
         addTool(reset, "reset_iac", "Reset idle air", "saves the values first");
         box.addView(reset, matchWrap());
 
-        box.addView(header("RELAYS AND COILS · KEY ON, ENGINE OFF"));
+        box.addView(header("Relays and coils · key on, engine off"));
         GridLayout relay = grid(3);
         addTool(relay, "relay_asd", "ASD relay", "8 s");
         for (int i = 1; i <= 5; i++) addTool(relay, "coil_" + i, "Coil " + i, "6 s");

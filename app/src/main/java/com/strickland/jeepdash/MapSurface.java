@@ -57,7 +57,7 @@ final class MapSurface extends FrameLayout {
     private String corbettJson = MapGeoJson.EMPTY, wmaJson = MapGeoJson.EMPTY, contourJson = MapGeoJson.EMPTY, trailJson = MapGeoJson.EMPTY, wetJson = MapGeoJson.EMPTY, waterJson = MapGeoJson.EMPTY;
     private boolean highlight = true, publicLand = true, started, destroyed, interactive = true;
     private String driveJson = MapGeoJson.EMPTY, backJson = MapGeoJson.EMPTY, meJson = MapGeoJson.EMPTY, areaJson = MapGeoJson.EMPTY,
-            publicJson = MapGeoJson.EMPTY, spotsJson = MapGeoJson.EMPTY, pinJson = MapGeoJson.EMPTY, routeJson = MapGeoJson.EMPTY, commuteAltJson = MapGeoJson.EMPTY, commuteLabJson = MapGeoJson.EMPTY;
+            publicJson = MapGeoJson.EMPTY, spotsJson = MapGeoJson.EMPTY, pinJson = MapGeoJson.EMPTY, routeJson = MapGeoJson.EMPTY, commuteAltJson = MapGeoJson.EMPTY, commuteLabJson = MapGeoJson.EMPTY, offroadJson = MapGeoJson.EMPTY;
     /** What each source holds on the map now, so the same text is never sent twice. */
     private final java.util.Map<String, String> sent = new java.util.HashMap<>();
     private double meLat = Double.NaN, meLon = Double.NaN, meBrg = Double.NaN;
@@ -330,6 +330,7 @@ final class MapSurface extends FrameLayout {
             push(MapStyle.SRC_WET, wetJson);
             push(MapStyle.SRC_NHD, waterJson);
             push(MapStyle.SRC_SPOTS, spotsJson);
+            push(MapStyle.SRC_OFFROAD, offroadJson);
             push(MapStyle.SRC_PIN, pinJson);
             push(MapStyle.SRC_DRIVE, driveJson);
             push(MapStyle.SRC_ROUTE, routeJson);
@@ -363,6 +364,9 @@ final class MapSurface extends FrameLayout {
     void setCommuteAlt(String geojson) { commuteAltJson = geojson; push(MapStyle.SRC_COMMUTE_ALT, geojson); }
 
     void setCommuteLabels(String geojson) { commuteLabJson = geojson; push(MapStyle.SRC_COMMUTE_LAB, geojson); }
+
+    /** Trail notes, alert pins, the truck pin, fuel stops and the replay marker as one source (core OffRoadMarks). */
+    void setOffroad(String geojson) { offroadJson = geojson; push(MapStyle.SRC_OFFROAD, geojson); }
 
     void setDrive(String geojson) { driveJson = geojson; push(MapStyle.SRC_DRIVE, geojson); }
 

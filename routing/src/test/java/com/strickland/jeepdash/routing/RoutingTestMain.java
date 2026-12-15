@@ -168,12 +168,12 @@ public class RoutingTestMain {
         sw.put("avoid_toll", "0");
         sw.put("avoid_drawbridges", "1");
         File p = new File(profiles(), "scenic.brf");
-        BRouterEngine.Result dirt = BRouterEngine.route(segments(), p, NavRoute.Kind.CAR, 49.9955, 8.7100, 50.0040, 8.7300, Double.NaN, "Test", 60000, 64, sw);
+        BRouterEngine.Result dirt = BRouterEngine.route(segments(), p, NavRoute.Kind.CAR, 49.9955, 8.7100, 50.0040, 8.7300, Double.NaN, "Test", 60000, 64, sw, null);
         check(dirt.route != null, "route with switches: " + dirt.error + " / " + dirt.raw);
         BRouterEngine.Result def = go("scenic.brf", NavRoute.Kind.CAR, 49.9955, 8.7100, 50.0040, 8.7300, Double.NaN);
         check(def.stats.unpavedM <= dirt.stats.unpavedM + 1 || def.stats.unpavedM == 0, "dirt off never has more dirt than dirt on");
         BRouterEngine.Result via = BRouterEngine.routeVia(segments(), p, NavRoute.Kind.CAR, 49.9955, 8.7100, new double[][]{{50.0000, 8.7200}}, 50.0040, 8.7300,
-                Double.NaN, "Test", 60000, 64, null);
+                Double.NaN, "Test", 60000, 64, null, null);
         check(via.route != null, "via route: " + via.error + " / " + via.raw);
         check(Math.abs(via.stats.totalM - via.route.totalM()) < via.route.totalM() * 0.02 + 5, "via stats length " + via.stats.totalM + " vs " + via.route.totalM());
         check(via.stats.totalM >= def.stats.totalM - 5, "going through a waypoint is not shorter than the direct way");
@@ -186,6 +186,35 @@ public class RoutingTestMain {
             BRouterEngine.Result r = go("scenic.brf", NavRoute.Kind.CAR, q[0], q[1], q[2], q[3], Double.NaN);
             if (r.route != null) check(r.stats.unpavedM == 0, "dirt on a scenic route with dirt off: " + r.stats.unpavedM + " m");
         }
+    }
+
+    /** The way tags' maxspeed comes back per node, as the router's own buckets (Germany's data: km/h). */
+    public static void speedLimitsComeFromTheWayTags() {
+        BRouterEngine.Result r = go("car.brf", NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN);
+        check(r.route != null && r.limits != null, "limits present");
+        check(r.limits.lo.length == r.route.size() && r.limits.hi.length == r.route.size(), "one entry per route node");
+        int known = 0;
+        for (int i = 0; i < r.limits.hi.length; i++) if (!Double.isNaN(r.limits.hi[i])) { known++; check(r.limits.lo[i] <= r.limits.hi[i] && r.limits.hi[i] <= 80, "sane limit " + r.limits.hi[i]); }
+        System.out.println("  limits: " + known + " of " + r.limits.hi.length + " nodes have a tagged limit");
+    }
+
+    /** A road-closed pin on the route (hard no-go) makes the router go another way or say it cannot; it never routes through. */
+    public static void avoidSpotKeepsTheRouteOutOfIt() {
+        BRouterEngine.Result r = go("car.brf", NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN);
+        check(r.route != null, "base route");
+        int mid = r.route.size() / 2;
+        java.util.List<double[]> avoid = new java.util.ArrayList<>();
+        avoid.add(new double[]{r.route.lat[mid], r.route.lon[mid], 60, Double.NaN});
+        BRouterEngine.Result a = BRouterEngine.route(segments(), new File(profiles(), "car.brf"), NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN, "Test", 60000, 64, null, avoid);
+        if (a.route != null) {
+            for (int i = 0; i < a.route.size(); i++)
+                check(com.strickland.jeepdash.core.TrailLog.metres(a.route.lat[i], a.route.lon[i], r.route.lat[mid], r.route.lon[mid]) >= 50, "route passes through the no-go at node " + i);
+            System.out.println("  avoid: detour " + Math.round(a.route.totalM() - r.route.totalM()) + " m longer");
+        } else System.out.println("  avoid: no way round: " + a.error);
+        // a cost-only spot still finds a route
+        avoid.set(0, new double[]{r.route.lat[mid], r.route.lon[mid], 60, 300});
+        BRouterEngine.Result c = BRouterEngine.route(segments(), new File(profiles(), "car.brf"), NavRoute.Kind.CAR, 50.002515, 8.720897, 49.997510, 8.723658, Double.NaN, "Test", 60000, 64, null, avoid);
+        check(c.route != null, "a cost-only spot never blocks the route: " + c.error);
     }
 
     public static void main(String[] args) {

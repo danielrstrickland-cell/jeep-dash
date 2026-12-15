@@ -13,6 +13,8 @@ import com.strickland.jeepdash.core.NavTracker;
 import com.strickland.jeepdash.core.ButlerPhrases;
 import com.strickland.jeepdash.core.ButlerVoice;
 import com.strickland.jeepdash.core.NavVoice;
+import com.strickland.jeepdash.core.AlertPins;
+import com.strickland.jeepdash.core.SpeedLimit;
 import com.strickland.jeepdash.core.RouteSegments;
 import com.strickland.jeepdash.core.ScenicScore;
 import com.strickland.jeepdash.core.TrailLog;
@@ -32,7 +34,7 @@ import java.util.Map;
  * routing itself.
  */
 final class Nav {
-    private static final String P_MUTE = "nav_mute";
+    private static final String P_MUTE = "nav_mute", P_AVOID = "nav_avoid_alerts";
     private static final long TICK_MS = 500, REROUTE_MIN_GAP_MS = 8000, ROUTE_MAX_MS = 60000;
     /** BRouter's memory class (MB for its road tables): half of what Android allows this app's heap, between 32 and 128. */
     private final int memoryMb;
@@ -66,6 +68,8 @@ final class Nav {
     private ScenicRun scenic;                          // set while a scenic drive (Drives panel) is the route: its profile switches and what to ask afterwards
     private ScenicRun feedbackDue;
     private boolean feedbackAsked;
+    private SpeedLimit.Track limits;                 // posted limits along the active route (null: none known)
+    private boolean avoidAlerts;
     private int version, job;
     private long lastRerouteMs, arrivedAtMs;
 
@@ -73,6 +77,7 @@ final class Nav {
         ctx = c;
         prefs = c.getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE);
         muted = prefs.getBoolean(P_MUTE, false);
+        avoidAlerts = prefs.getBoolean(P_AVOID, false);
         speaker = new NavSpeaker(c);
         int cls = 64;
         try {
@@ -110,6 +115,19 @@ final class Nav {
     /** "Car · 4.2 mi · 11 min · 0.6 mi unpaved": said about the route when it was found. */
     String routeInfo() { return routeInfo; }
     boolean muted() { return muted; }
+    boolean avoidAlerts() { return avoidAlerts; }
+    void setAvoidAlerts(boolean on) { avoidAlerts = on; prefs.edit().putBoolean(P_AVOID, on).apply(); }
+
+    /** The posted limit {lowMph, highMph} on the road the Jeep is on, from the route's way tags; null with no route, no match or no tagged limit. */
+    double[] limitNow() {
+        SpeedLimit.Track l = limits;
+        NavTracker t = tracker;
+        if (l == null || t == null || !t.matched() || t.offRoute()) return null;
+        return l.at(t.segment());
+    }
+
+    /** Says a sentence aloud in whichever voice is picked (unless muted): the alert pins and the over-limit warning. */
+    void speak(String text) { if (!muted) speaker.say(text); }
     /** BRouter's memory class, for the Commute panel's own router calls. */
     int memoryMb() { return memoryMb; }
     String voiceNote() { return speaker.note(); }
@@ -264,8 +282,9 @@ final class Nav {
                     res = null;
                 } else {
                     File profile = RouteData.prepare(ctx, sc != null ? RouteData.SCENIC : k == NavRoute.Kind.JEEP ? RouteData.JEEP : RouteData.CAR);
+                    java.util.List<double[]> avoid = avoidAlerts ? AlertPins.nogos(new OffRoadStore(ctx).alerts(), System.currentTimeMillis(), java.util.TimeZone.getDefault()) : null;
                     res = BRouterEngine.routeVia(RouteData.segmentDir(ctx), profile, k, fromLat, fromLon, via, tLat, tLon, bearing, name, ROUTE_MAX_MS, memoryMb,
-                            sc == null ? null : sc.switches);
+                            sc == null ? null : sc.switches, avoid);
                     if (res.route != null) named = TileNames.fill(ctx, res.route);
                 }
             } catch (java.io.IOException | RuntimeException e) {
@@ -293,6 +312,7 @@ final class Nav {
                     if (sc != null) info = "Scenic · " + info.substring(k.label.length() + 3);
                     routeInfo = info;
                     if (sc != null && !again) notedRoads(r.route);
+                    limits = r.limits;
                     adopt(r.route, !again);
                     status = "";
                 }
@@ -322,6 +342,7 @@ final class Nav {
         scenic = null;
         job++;
         busy = false;
+        limits = null;
         kind = NavRoute.Kind.BACK;
         destLat = r.destLat;
         destLon = r.destLon;
@@ -354,6 +375,7 @@ final class Nav {
         busy = false;
         route = null;
         tracker = null;
+        limits = null;
         status = "";
         routeInfo = "";
         speaker.hush();

@@ -133,7 +133,7 @@ final class DrivesEngine {
             long leg = Math.max(4000, Math.min(LEG_MAX_MS, BUDGET_MS - spent));
             long c0 = System.currentTimeMillis();
             BRouterEngine.Result res = BRouterEngine.routeVia(RouteData.segmentDir(c), profile, NavRoute.Kind.CAR, rq.lat, rq.lon, cand.via, rq.lat, rq.lon,
-                    Double.NaN, "Back where you started", leg, mem, sw);
+                    Double.NaN, "Back where you started", leg, mem, sw, null);
             long took = System.currentTimeMillis() - c0;
             if (res.route == null) {
                 lastError = res.error == null ? "" : res.error;

@@ -223,7 +223,7 @@ public class DownloadsActivity extends Activity {
             t.setPadding(px(8), px(16), px(8), px(8));
             list.addView(t);
         }
-        list.addView(mono("ADDRESS PACKS (street address search, offline)", 12, HEAD, true), pad(px(6), px(14), px(6), px(2)));
+        list.addView(mono("Address packs (street address search, offline)", 12, HEAD, true), pad(px(6), px(14), px(6), px(2)));
         for (final com.strickland.jeepdash.core.AddressSources.County cty : com.strickland.jeepdash.core.AddressSources.COUNTIES) {
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
