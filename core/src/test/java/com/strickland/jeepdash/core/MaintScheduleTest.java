@@ -190,7 +190,7 @@ public final class MaintScheduleTest {
                 + "<a href=\"/Jeep/1998/Grand%20Cherokee%204WD%20V8-5.9L%20VIN%20Z/Repair%20and%20Diagnosis/Transmission%20and%20Drivetrain/Automatic%20Transmission/Torque%20Converter/\">Torque Converter</a>\n"
                 + "<a class=\"x\" href='/Jeep/1998/Grand%20Cherokee%204WD%20V8-5.9L%20VIN%20Z/Repair%20and%20Diagnosis/Maintenance/'>Maint &amp; Service</a>"
                 + "<a href=\"https://example.com/Jeep/x/\">Other site</a><a href=\"#top\">Top</a>"
-                + "<a href=\"/Jeep%20Truck/1998/Grand%20Cherokee%204WD%20V8-5.9L%20VIN%20Z/Repair%20and%20Diagnosis/\">Itself</a>"
+                + "<a href=\"/Jeep%20Truck/1997/Grand%20Cherokee%204WD%20V8-5.2L%20VIN%20Y/Repair%20and%20Diagnosis/\">Itself</a>"
                 + "<a href=\"/Jeep/1998/Grand%20Cherokee%204WD%20V8-5.9L%20VIN%20Z/Repair%20and%20Diagnosis/Maintenance/\">dupe</a></body></html>";
         List<CharmTopics.Topic> t = CharmTopics.parse(html, CharmTopics.LIST_URL);
         T.eq(2, t.size(), "two topic links: " + t.size());
@@ -204,5 +204,29 @@ public final class MaintScheduleTest {
         T.eq(1, CharmTopics.search("converter automatic", t, 10).size(), "path words match");
         T.eq(0, CharmTopics.search("zebra", t, 10).size(), "no match");
         T.ok(CharmTopics.isCharm("https://charm.li/x") && !CharmTopics.isCharm("https://example.com/"), "host");
+        savedPages();
+    }
+
+    /** A page saved by Chrome as .mhtml (made-up, same shape as a real save), quoted-printable and binary. */
+    static void savedPages() {
+        String b = "----MultipartBoundary--abc----";
+        String loc = "https://charm.li/Jeep/1997/Grand%20Cherokee%204WD%20V8-5.2L%20VIN%20Y/Repair%20and%20Diagnosis/";
+        String qp = "From: <Saved by Blink>\r\nSnapshot-Content-Location: " + loc + "\r\nMIME-Version: 1.0\r\n"
+                + "Content-Type: multipart/related;\r\n\ttype=\"text/html\";\r\n\tboundary=\"" + b + "\"\r\n\r\n\r\n--" + b + "\r\n"
+                + "Content-Type: text/html\r\nContent-Transfer-Encoding: quoted-printable\r\nContent-Location: " + loc + "\r\n\r\n"
+                + "<html><body><a href=3D\"" + loc + "Maintenance/Service%20Intervals/Routine%20Service/\">Routine Se=\r\nrvice</a>"
+                + "<p>Caf=C3=A9</p></body></html>\r\n--" + b + "\r\nContent-Type: image/svg+xml\r\n\r\n<svg/>\r\n--" + b + "--\r\n";
+        CharmTopics.SavedPage p = CharmTopics.readSaved(qp);
+        T.ok(p != null, "mhtml read");
+        T.eq(loc, p.location, "saved-from address");
+        List<CharmTopics.Topic> t = CharmTopics.parse(p.html, p.location);
+        T.eq(1, t.size(), "one topic from the saved page");
+        T.eq("Routine Service", t.get(0).title, "soft line break joined");
+        T.ok(CharmTopics.pageText(p.html).contains("Caf\u00e9"), "utf-8 bytes decoded");
+        String bin = qp.replace("quoted-printable", "binary").replace("=3D", "=").replace("=\r\n", "").replace("Caf=C3=A9", "Caf\u00e9");
+        T.eq(1, CharmTopics.parse(CharmTopics.readSaved(bin).html, loc).size(), "binary part");
+        T.ok(CharmTopics.readSaved("hello") == null, "not a page");
+        T.eq(loc, CharmTopics.canonical(loc.replace("/Jeep/", "/Jeep%20Truck/")), "one spelling of the address");
+        T.eq(2, CharmTopics.merge(t, CharmTopics.parse(p.html, loc)).size() + 1, "merge keeps each address once");
     }
 }

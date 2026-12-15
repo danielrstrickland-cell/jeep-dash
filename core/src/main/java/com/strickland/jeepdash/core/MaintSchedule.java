@@ -9,7 +9,7 @@ import java.util.Locale;
 
 /**
  * The Jeep's maintenance tracker: an odometer the owner sets once (the dash cannot read the cluster) plus miles
- * counted from road speed, the factory 1998 Grand Cherokee 4WD 5.9 SEVERE schedule, service records, snoozes
+ * counted from road speed, the factory 1997 Grand Cherokee 4WD 5.2 SEVERE schedule (the original body; the 1998 5.9 schedule is the same), service records, snoozes
  * and open issues. Nothing is mandatory: an item never logged shows "not logged yet". Kept as text lines
  * (tab separated, escaped) so one preference string holds it all.
  */
@@ -18,8 +18,11 @@ public final class MaintSchedule {
     static final double YELLOW_FRACTION = 0.15;
     static final int YELLOW_DAYS = 14;
     public static final String OIL = "oil";
-    static final String CHARM = "https://charm.li/Jeep/1998/Grand%20Cherokee%204WD%20V8-5.9L%20VIN%20Z/Repair%20and%20Diagnosis/"
+    static final String CHARM = "https://charm.li/Jeep/1997/Grand%20Cherokee%204WD%20V8-5.2L%20VIN%20Y/Repair%20and%20Diagnosis/"
             + "Maintenance/Service%20Intervals/Severe%20Service/";
+
+    static final String TCASE_FLUID = "https://charm.li/Jeep/1997/Grand%20Cherokee%204WD%20V8-5.2L%20VIN%20Y/Repair%20and%20Diagnosis/"
+            + "Transmission%20and%20Drivetrain/Transfer%20Case/Fluid%20-%20Transfer%20Case/Specifications/Capacity%20Specifications/";
 
     public enum Status { NOT_LOGGED, GREEN, YELLOW, RED }
 
@@ -80,7 +83,8 @@ public final class MaintSchedule {
         d.add(new Item("brakes", "Brake linings", 12000, 0, "inspect", m12));
         d.add(new Item("airfilter", "Air filter", 15000, 0, "inspect at 15,000, replace at 30,000", m15));
         d.add(new Item("plugs", "Spark plugs, PCV, belt check", 30000, 0, "", m30));
-        d.add(new Item("tcase", "Transfer case fluid", 30000, 0, "check the tag; NV242/NV247/NV249 take different fluids", m30));
+        d.add(new Item("tcase", "Transfer case fluid", 30000, 0,
+                "NV249: 2.5 pt (1.2 L), fill to the bottom of the fill hole; factory info lists ATF+ type 9602", TCASE_FLUID));
         d.add(new Item("coolant", "Coolant flush", 30000, 24, "", m30));
         d.add(new Item("wires", "Plug wires", 60000, 0, "", m60));
         return d;

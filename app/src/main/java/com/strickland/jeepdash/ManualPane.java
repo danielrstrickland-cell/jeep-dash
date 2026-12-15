@@ -209,10 +209,10 @@ final class ManualPane {
             c.setOnLongClickListener(v -> { askRemove(m); return true; });
             chips.addView(c, Ui.lp(-2, -2, 0, 0, 8, 0, act));
         }
-        TextView ch = Ui.chip(act, "charm.li: 98 ZJ 4WD 5.9", false, Ui.BTN, Ui.GREEN, v -> pick("charm"));
+        TextView ch = Ui.chip(act, "charm.li: 97 ZJ 4WD 5.2", false, Ui.BTN, Ui.GREEN, v -> pick("charm"));
         if ("charm".equals(only)) ch.setBackground(Ui.shape(act, Ui.PANEL, 18, Ui.GREEN));
         chips.addView(ch, Ui.lp(-2, -2, 0, 0, 8, 0, act));
-        chips.addView(Ui.chip(act, "+ Import PDF", false, Ui.BTN, Ui.T1, v -> importPdf()));
+        chips.addView(Ui.chip(act, "+ Import PDF or saved page", false, Ui.BTN, Ui.T1, v -> importPdf()));
         rebuildCharmBox();
         changed.run();
     }
@@ -280,7 +280,9 @@ final class ManualPane {
     private void importPdf() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
-        i.setType("application/pdf");
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "multipart/related", "message/rfc822",
+                "application/x-mimearchive", "text/html", "application/octet-stream"});
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         act.startActivityForResult(i, REQ_IMPORT);
     }
@@ -295,6 +297,10 @@ final class ManualPane {
         work.execute(() -> {
             List<String> notes = new ArrayList<>();
             for (android.net.Uri u : uris) {
+                if (!store.isPdf(u)) {
+                    notes.add(store.importWebPage(u));
+                    continue;
+                }
                 String err = store.importPdf(u, (name, done, total) -> main.post(() -> status.setText(total == 0
                         ? "Copying " + name
                         : String.format(Locale.US, "Indexing %s: page %,d of %,d", name, done, total))));

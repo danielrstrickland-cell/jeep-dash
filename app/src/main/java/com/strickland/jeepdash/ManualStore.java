@@ -118,6 +118,52 @@ final class ManualStore {
         return "Manual";
     }
 
+    /** True when the file starts like a PDF ("%PDF"). */
+    boolean isPdf(Uri uri) {
+        try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
+            byte[] b = new byte[4];
+            return in != null && in.read(b) == 4 && b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F';
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * A page saved from a browser (.mhtml or .html), such as charm.li's topic list for the Jeep: its charm.li links join
+     * the topic list and its text joins search. Kept in app storage only. Blocking; returns one line for the owner.
+     */
+    String importWebPage(Uri uri) {
+        String name = displayName(ctx, uri);
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
+            if (in == null) return "Could not open " + name;
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                bytes.write(buf, 0, n);
+                if (bytes.size() > 40_000_000) return name + ": too big for a saved page";
+            }
+        } catch (IOException | RuntimeException e) {
+            return "Could not read " + name + ": " + e.getMessage();
+        }
+        CharmTopics.SavedPage page = CharmTopics.readSaved(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+        if (page == null) return name + ": not a PDF or a saved web page";
+        String loc = page.location != null ? page.location : "https://" + CharmTopics.HOST + "/";
+        int added = 0;
+        if (CharmTopics.isCharm(loc)) {
+            List<CharmTopics.Topic> old = topics();
+            List<CharmTopics.Topic> found = CharmTopics.parse(page.html, loc);
+            List<CharmTopics.Topic> all = CharmTopics.merge(old, found);
+            added = all.size() - old.size();
+            saveTopics(all);
+            // a topic list's text is only its link titles (already searchable); a single procedure page's text is kept
+            if (found.size() < 60) addCharmPage(loc, name, CharmTopics.pageText(page.html));
+        } else {
+            return name + ": only charm.li pages can be imported as saved pages for now";
+        }
+        return String.format(Locale.US, "%s: %,d charm.li topics added", name, added);
+    }
+
     /** Copies the PDF in and indexes its text, page by page. Blocking: call from a background thread. Returns an error line or null. */
     String importPdf(Uri uri, Progress progress) {
         String name = displayName(ctx, uri);
@@ -297,15 +343,15 @@ final class ManualStore {
             c.setConnectTimeout(15000);
             c.setReadTimeout(30000);
             if (c.getResponseCode() != 200) return "charm.li answered " + c.getResponseCode();
-            StringBuilder b = new StringBuilder();
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
             try (InputStream in = c.getInputStream()) {
                 byte[] buf = new byte[16384];
                 int n;
-                while ((n = in.read(buf)) > 0 && b.length() < 8_000_000) b.append(new String(buf, 0, n, StandardCharsets.UTF_8));
+                while ((n = in.read(buf)) > 0 && b.size() < 8_000_000) b.write(buf, 0, n);
             }
-            List<CharmTopics.Topic> ts = CharmTopics.parse(b.toString(), CharmTopics.LIST_URL);
+            List<CharmTopics.Topic> ts = CharmTopics.parse(new String(b.toByteArray(), StandardCharsets.UTF_8), CharmTopics.LIST_URL);
             if (ts.isEmpty()) return "No topic links found on the page";
-            saveTopics(ts);
+            saveTopics(CharmTopics.merge(topics(), ts));
             return null;
         } catch (IOException | RuntimeException e) {
             return "Could not fetch the topic list: " + e.getMessage();

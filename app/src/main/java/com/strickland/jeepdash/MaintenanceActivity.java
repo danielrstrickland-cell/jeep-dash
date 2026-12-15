@@ -204,7 +204,7 @@ public class MaintenanceActivity extends Activity {
         orow.addView(Ui.button(this, m.odometerSet() ? "Correct it" : "Set odometer", !m.odometerSet(), v -> setOdometer()));
         odo.addView(orow);
         left.addView(odo, new LinearLayout.LayoutParams(-1, -2));
-        left.addView(Ui.text(this, "1998 ZJ 5.9 severe schedule (factory). Tap a row. Nothing here is required.", 13, Ui.T2),
+        left.addView(Ui.text(this, "Factory severe schedule (ZJ 4WD V8). Tap a row. Nothing here is required.", 13, Ui.T2),
                 Ui.lp(-2, -2, 0, 16, 0, 8, this));
         LocalDate today = LocalDate.now();
         boolean any = false;
