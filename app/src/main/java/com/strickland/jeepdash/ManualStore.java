@@ -156,6 +156,7 @@ final class ManualStore {
             List<CharmTopics.Topic> all = CharmTopics.merge(old, found);
             added = all.size() - old.size();
             saveTopics(all);
+            if (found.size() >= 60) noteTopicList(loc);
             // a topic list's text is only its link titles (already searchable); a single procedure page's text is kept
             if (found.size() < 60) addCharmPage(loc, name, CharmTopics.pageText(page.html));
         } else {
@@ -236,6 +237,8 @@ final class ManualStore {
             List<String> texts = new ArrayList<>(), refs = new ArrayList<>();
             for (String[] p : charmPages()) { refs.add(p[0]); texts.add(p[1] + "\n" + p[2]); }
             if (!texts.isEmpty()) out.add(new ManualSearch.Source("charm", "charm.li", true, texts, refs));
+            ManualSearch.Source off = OfflineStore.get(ctx).source();
+            if (off != null) out.add(off);
         }
         return out;
     }
@@ -334,6 +337,20 @@ final class ManualStore {
 
     synchronized void saveTopics(List<CharmTopics.Topic> ts) { write(new File(charmDir, "topics.txt"), CharmTopics.encode(ts)); }
 
+    /** Topic-list pages already in the store (imported or fetched), so the full download does not fetch them again. */
+    synchronized java.util.Set<String> topicLists() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String l : read(new File(charmDir, "lists.txt")).split("\n")) if (!l.isEmpty()) out.add(l);
+        return out;
+    }
+
+    synchronized void noteTopicList(String url) {
+        String u = com.strickland.jeepdash.core.CharmCrawl.normalize(url);
+        if (topicLists().contains(u)) return;
+        try (FileOutputStream o = new FileOutputStream(new File(charmDir, "lists.txt"), true)) { o.write((u + "\n").getBytes(StandardCharsets.UTF_8)); }
+        catch (IOException | RuntimeException e) { /* fetched again next time */ }
+    }
+
     /** Fetches the ONE topic-list page, on the owner's tap. Blocking; returns an error line or null. */
     String fetchTopics() {
         java.net.HttpURLConnection c = null;
@@ -352,6 +369,7 @@ final class ManualStore {
             List<CharmTopics.Topic> ts = CharmTopics.parse(new String(b.toByteArray(), StandardCharsets.UTF_8), CharmTopics.LIST_URL);
             if (ts.isEmpty()) return "No topic links found on the page";
             saveTopics(CharmTopics.merge(topics(), ts));
+            noteTopicList(CharmTopics.LIST_URL);
             return null;
         } catch (IOException | RuntimeException e) {
             return "Could not fetch the topic list: " + e.getMessage();

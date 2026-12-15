@@ -101,6 +101,7 @@ public final class TestMain {
             ObdCodeNamesTest.class,
             TruckTestTest.class,
             JeepWatchesTest.class,
+            CharmCrawlTest.class,
     };
 
     public static void main(String[] args) {

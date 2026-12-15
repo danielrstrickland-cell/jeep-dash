@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -95,6 +96,11 @@
             android:name=".LinkService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <!-- Offline charm.li manual: Android 15 stops a data-sync service after about 6 hours a day (onTimeout saves the place). -->
+        <service
+            android:name=".CharmDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- Music button: notification access is what lets the app see and control Spotify's playback.
              Switched on only while the music button is on. -->
         <service

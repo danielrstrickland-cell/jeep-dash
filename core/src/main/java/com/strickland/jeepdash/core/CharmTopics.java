@@ -30,7 +30,7 @@ public final class CharmTopics {
         Topic(String title, String path, String url) { this.title = title; this.path = path; this.url = url; }
     }
 
-    static String text(String html) {
+    public static String text(String html) {
         return html.replaceAll("<[^>]*>", "").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
                 .replace("&quot;", "\"").replace("&#39;", "'").replaceAll("\\s+", " ").trim();
     }

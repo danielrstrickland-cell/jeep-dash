@@ -18,14 +18,21 @@ public final class ManualSearch {
         public final boolean charm;
         public final List<String> pages;
         public final List<String> refs;          // charm only: the URL of each entry
+        public final List<String> titles;        // optional: each entry's title (else the first heading-like line)
+        public final boolean lowered;            // pages are already lower case and one line: search skips that work
         public Source(String id, String name, boolean charm, List<String> pages, List<String> refs) {
+            this(id, name, charm, pages, refs, null, false);
+        }
+        public Source(String id, String name, boolean charm, List<String> pages, List<String> refs, List<String> titles, boolean lowered) {
             this.id = id; this.name = name; this.charm = charm; this.pages = pages; this.refs = refs;
+            this.titles = titles; this.lowered = lowered;
         }
     }
 
     public static final class Hit {
         public String sourceId, sourceName, ref, title, snippet;
-        public boolean charm;
+        public boolean charm, topicOnly;
+        public String label;                     // where it is from, e.g. "charm.li 97 5.2 · Transfer Case"
         public int page;                         // 1-based; 0 for charm
         public int[] marks = new int[0];         // start,end pairs in snippet
         public double score;
@@ -65,7 +72,7 @@ public final class ManualSearch {
             for (int p = 0; p < s.pages.size(); p++) {
                 String text = s.pages.get(p);
                 if (text == null || text.isEmpty()) continue;
-                String low = text.toLowerCase(Locale.ROOT);
+                String low = s.lowered ? text : text.toLowerCase(Locale.ROOT);
                 double score = 0;
                 boolean all = true;
                 for (String w : ws) {
@@ -74,9 +81,9 @@ public final class ManualSearch {
                     score += Math.min(c, 20);
                 }
                 if (!all) continue;
-                String flat = low.replaceAll("\\s+", " ");
+                String flat = s.lowered ? low : low.replaceAll("\\s+", " ");
                 if (ws.size() > 1 && flat.contains(phrase)) score += 10;
-                String title = titleLine(text, s.name);
+                String title = s.titles != null && p < s.titles.size() && !s.titles.get(p).isEmpty() ? s.titles.get(p) : titleLine(text, s.name);
                 String tl = title.toLowerCase(Locale.ROOT);
                 for (String w : ws) if (tl.contains(w)) score += 3;
                 Hit h = new Hit();
@@ -91,7 +98,7 @@ public final class ManualSearch {
         return hits.size() > max ? new ArrayList<>(hits.subList(0, max)) : hits;
     }
 
-    static void snippet(Hit h, String text, List<String> ws) {
+    public static void snippet(Hit h, String text, List<String> ws) {
         String flat = text.replaceAll("\\s+", " ").trim();
         String low = flat.toLowerCase(Locale.ROOT);
         int first = Integer.MAX_VALUE;

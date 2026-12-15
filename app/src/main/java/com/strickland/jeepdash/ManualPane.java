@@ -21,6 +21,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -30,7 +31,9 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.strickland.jeepdash.core.CharmCrawl;
 import com.strickland.jeepdash.core.CharmTopics;
+import com.strickland.jeepdash.core.CombinedSearch;
 import com.strickland.jeepdash.core.Json;
 import com.strickland.jeepdash.core.ManualSearch;
 
@@ -52,6 +55,7 @@ final class ManualPane {
 
     private final Activity act;
     private final ManualStore store;
+    private final OfflineStore offline;
     private final Runnable changed;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService render = Executors.newSingleThreadExecutor(), work = Executors.newSingleThreadExecutor();
@@ -79,6 +83,7 @@ final class ManualPane {
     ManualPane(Activity a, Runnable changed) {
         act = a;
         store = ManualStore.get(a);
+        offline = OfflineStore.get(a);
         this.changed = changed;
     }
 
@@ -90,6 +95,8 @@ final class ManualPane {
     }
 
     void close() {
+        main.removeCallbacks(tick);
+        ticking = false;
         closeRenderer();
         store.closeDoc();
         if (web != null) { web.destroy(); web = null; }
@@ -209,7 +216,7 @@ final class ManualPane {
             c.setOnLongClickListener(v -> { askRemove(m); return true; });
             chips.addView(c, Ui.lp(-2, -2, 0, 0, 8, 0, act));
         }
-        TextView ch = Ui.chip(act, "charm.li: 97 ZJ 4WD 5.2", false, Ui.BTN, Ui.GREEN, v -> pick("charm"));
+        TextView ch = Ui.chip(act, "charm.li", false, Ui.BTN, Ui.GREEN, v -> pick("charm"));
         if ("charm".equals(only)) ch.setBackground(Ui.shape(act, Ui.PANEL, 18, Ui.GREEN));
         chips.addView(ch, Ui.lp(-2, -2, 0, 0, 8, 0, act));
         chips.addView(Ui.chip(act, "+ Import PDF or saved page", false, Ui.BTN, Ui.T1, v -> importPdf()));
@@ -321,21 +328,89 @@ final class ManualPane {
 
     // ---------------- charm.li box ----------------
 
+    private TextView progressText;
+    private boolean ticking;
+    private final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (!"charm".equals(only) || root == null || !root.isAttachedToWindow()) { ticking = false; return; }
+            boolean wasActive = shownActive;
+            if (progressText != null) progressText.setText(downloadLine());
+            if (wasActive != CharmDownloadService.active()) rebuildCharmBox();
+            main.postDelayed(this, 1000);
+        }
+    };
+    private boolean shownActive;
+
+    private String downloadLine() {
+        CharmDownloadService.State st = CharmDownloadService.state;
+        if (st == CharmDownloadService.State.IDLE) {
+            int done = offline.done().size(), total = offline.plan().size();
+            if (total == 0) return "";
+            return String.format(Locale.US, "Paused: %,d of %,d pages \u00b7 %s", done, total, CharmDownloadService.size(offline.bytes()));
+        }
+        return CharmDownloadService.statusLine();
+    }
+
     private void rebuildCharmBox() {
         charmBox.removeAllViews();
+        progressText = null;
         if (!"charm".equals(only)) return;
-        int topics = store.topics().size(), saved = store.charmSaved();
+        int topics = store.topics().size(), saved = store.charmSaved() + offline.count();
+        shownActive = CharmDownloadService.active();
         if (topics == 0) {
             charmBox.addView(Ui.text(act, "Get the topic list once (one page from charm.li) to search topic names. "
                     + "Pages you open are saved on this tablet so they open offline and can be searched.", 13, Ui.T2));
-            charmBox.addView(Ui.button(act, "Get topic list", true, v -> fetchTopics()), Ui.lp(-2, -2, 0, 8, 0, 0, act));
+            charmBox.addView(Ui.button(act, "Get topic list", false, v -> fetchTopics()), Ui.lp(-2, -2, 0, 8, 0, 0, act));
         } else {
-            charmBox.addView(Ui.text(act, String.format(Locale.US, "%,d topics · %d pages saved for offline", topics, saved), 13, Ui.T2));
+            charmBox.addView(Ui.text(act, String.format(Locale.US, "%,d topics \u00b7 %,d pages saved for offline", topics, saved), 13, Ui.T2));
             LinearLayout row = new LinearLayout(act);
             row.addView(Ui.button(act, "Update topic list", false, v -> fetchTopics()));
             row.addView(Ui.button(act, "Open charm.li", false, v -> openCharm(CharmTopics.LIST_URL)), Ui.lp(-2, -2, 8, 0, 0, 0, act));
             charmBox.addView(row, Ui.lp(-2, -2, 0, 8, 0, 0, act));
         }
+        // the full offline copy
+        String line = downloadLine();
+        boolean running = CharmDownloadService.active();
+        boolean partial = !line.isEmpty() && CharmDownloadService.state != CharmDownloadService.State.DONE;
+        if (!line.isEmpty()) {
+            progressText = Ui.text(act, line, 13, Ui.T1);
+            charmBox.addView(progressText, Ui.lp(-1, -2, 0, 12, 0, 0, act));
+        }
+        LinearLayout row2 = new LinearLayout(act);
+        if (running) {
+            row2.addView(Ui.button(act, "Pause", false, v -> { CharmDownloadService.pause(act); main.postDelayed(this::rebuildCharmBox, 400); }));
+        } else if (partial) {
+            row2.addView(Ui.button(act, "Resume", true, v -> startDownload()));
+        } else if (CharmDownloadService.state != CharmDownloadService.State.DONE) {
+            TextView b = Ui.button(act, "Download full manual (about 6,200 pages, 0.5 to 1 GB, about 3 hours on Wi-Fi)", true, v -> startDownload());
+            b.setSingleLine(false);
+            row2.addView(b, new LinearLayout.LayoutParams(-2, -2));
+        }
+        if (offline.count() > 0 || !line.isEmpty())
+            row2.addView(Ui.button(act, "Delete offline copy", false, v -> askDeleteOffline()), Ui.lp(-2, -2, row2.getChildCount() > 0 ? 8 : 0, 0, 0, 0, act));
+        charmBox.addView(row2, Ui.lp(-2, -2, 0, 8, 0, 0, act));
+        if (!ticking && (running || progressText != null)) { ticking = true; main.postDelayed(tick, 1000); }
+    }
+
+    private void startDownload() {
+        CharmDownloadService.start(act);
+        status.setText("Downloading on Wi-Fi only, one page a second. You can leave the screen; it keeps going.");
+        main.postDelayed(this::rebuildCharmBox, 600);
+    }
+
+    private void askDeleteOffline() {
+        new AlertDialog.Builder(act).setTitle("Delete the offline copy?")
+                .setMessage("Removes the downloaded charm.li pages and images from this tablet. Your PDFs and topic list stay.")
+                .setPositiveButton("Delete", (d, w) -> work.execute(() -> {
+                    CharmDownloadService.pause(act);
+                    try { Thread.sleep(800); } catch (InterruptedException e) { /* go on */ }
+                    offline.deleteAll();
+                    CharmDownloadService.state = CharmDownloadService.State.IDLE;
+                    CharmDownloadService.doneCount = 0;
+                    CharmDownloadService.totalCount = 0;
+                    main.post(() -> { rebuildCharmBox(); runSearch(); status.setText("Offline copy deleted."); });
+                }))
+                .setNegativeButton("Cancel", null).show();
     }
 
     private void fetchTopics() {
@@ -369,43 +444,45 @@ final class ManualPane {
         final String scope = only;
         work.execute(() -> {
             boolean charmAlso = scope == null || "charm".equals(scope);
-            List<ManualSearch.Hit> hits = ManualSearch.search(q, store.sources("charm".equals(scope) ? "charm" : scope, charmAlso), MAX_HITS);
-            List<CharmTopics.Topic> topics = charmAlso ? CharmTopics.search(q, store.topics(), 20) : new ArrayList<>();
+            List<ManualSearch.Hit> hits = ManualSearch.search(q, store.sources(scope, charmAlso), 200);
+            for (ManualSearch.Hit h : hits) {
+                if (h.charm && h.ref != null) {
+                    h.label = CharmCrawl.fullLabel(h.ref);
+                    String full = offline.originalText(h.ref);
+                    if (full != null) ManualSearch.snippet(h, full, ManualSearch.words(q));
+                } else h.label = h.sourceName + " \u00b7 p. " + h.page;
+            }
+            List<CharmTopics.Topic> topics = charmAlso ? CharmTopics.search(q, store.topics(), 200) : new ArrayList<>();
+            List<ManualSearch.Hit> merged = CombinedSearch.merge(q, hits, topics, null, MAX_HITS);
             main.post(() -> {
                 if (query == null || !query.getText().toString().equals(q)) return;
-                showResults(hits, topics);
+                showResults(merged);
             });
         });
     }
 
-    private void showResults(List<ManualSearch.Hit> hits, List<CharmTopics.Topic> topics) {
+    private void showResults(List<ManualSearch.Hit> hits) {
         results.removeAllViews();
-        int n = hits.size() + topics.size();
+        int n = hits.size();
         boolean noText = false;
         for (ManualStore.Manual m : store.list()) if (m.noText) noText = true;
         status.setText(n == 0 ? "No match. Every word must be on the page."
                 + (noText ? " A scanned PDF has no text to search." : "")
-                : n + (n == 1 ? " match" : " matches") + " · best first");
-        for (CharmTopics.Topic t : topics) {
-            LinearLayout r = row();
-            r.addView(Ui.text(act, t.title, 15, Ui.T1));
-            boolean saved = store.archiveFile(t.url).exists();
-            r.addView(Ui.text(act, "topic on charm.li" + (saved ? " (saved for offline)" : ""), 13, Ui.T2), Ui.lp(-2, -2, 0, 4, 0, 0, act));
-            r.addView(Ui.text(act, "charm.li · " + t.path, 13, Ui.GREEN), Ui.lp(-2, -2, 0, 4, 0, 0, act));
-            r.setOnClickListener(v -> openCharm(t.url));
-            results.addView(r, Ui.lp(-1, -2, 0, 0, 0, 8, act));
-        }
+                : n + (n == 1 ? " match" : " matches") + " \u00b7 best first");
         for (ManualSearch.Hit h : hits) {
             LinearLayout r = row();
             r.addView(Ui.text(act, h.title, 15, Ui.T1));
-            SpannableString sp = new SpannableString(h.snippet);
-            for (int i = 0; i + 1 < h.marks.length; i += 2)
-                sp.setSpan(new BackgroundColorSpan(Color.argb(90, 250, 204, 21)), h.marks[i], h.marks[i + 1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            TextView s = Ui.text(act, sp, 13, Ui.T2);
-            r.addView(s, Ui.lp(-2, -2, 0, 4, 0, 0, act));
+            if (!h.topicOnly) {
+                SpannableString sp = new SpannableString(h.snippet);
+                for (int i = 0; i + 1 < h.marks.length; i += 2)
+                    sp.setSpan(new BackgroundColorSpan(Color.argb(90, 250, 204, 21)), h.marks[i], h.marks[i + 1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                r.addView(Ui.text(act, sp, 13, Ui.T2), Ui.lp(-2, -2, 0, 4, 0, 0, act));
+            } else {
+                boolean saved = offline.has(h.ref) || store.archiveFile(h.ref).exists();
+                r.addView(Ui.text(act, saved ? "Topic title match, saved for offline" : "Topic title match, not downloaded", 13, Ui.T2), Ui.lp(-2, -2, 0, 4, 0, 0, act));
+            }
             boolean charm = h.charm;
-            r.addView(Ui.text(act, charm ? "charm.li · " + CharmTopics.pathOf(java.net.URI.create(h.ref).getRawPath())
-                    : h.sourceName + " · p. " + h.page, 13, charm ? Ui.GREEN : Ui.T3), Ui.lp(-2, -2, 0, 4, 0, 0, act));
+            r.addView(Ui.text(act, h.label, 13, charm ? Ui.GREEN : Ui.T3), Ui.lp(-2, -2, 0, 4, 0, 0, act));
             r.setOnClickListener(v -> { if (charm) openCharm(h.ref); else openPdf(h.sourceId, h.page, words); });
             results.addView(r, Ui.lp(-1, -2, 0, 0, 0, 8, act));
         }
@@ -532,9 +609,24 @@ final class ManualPane {
     }
 
     private void loadCharm(String url) {
+        String u = CharmCrawl.normalize(url);
+        File local = offline.pageFile(u);
         File saved = store.archiveFile(url);
-        if (saved.exists() && !online()) web.loadUrl("file://" + saved.getAbsolutePath());
-        else web.loadUrl(url);
+        if (local.exists()) web.loadUrl("file://" + local.getAbsolutePath());
+        else if (online()) web.loadUrl(url);
+        else if (saved.exists()) web.loadUrl("file://" + saved.getAbsolutePath());
+        else web.loadDataWithBaseURL(null, "<html><body style=\"font-family:sans-serif;color:#555;padding:32px\">"
+                + "<p>Not downloaded yet</p></body></html>", "text/html", "UTF-8", null);
+    }
+
+    /** Only the offline copy and the pages Dan opened by hand may be read from files. */
+    private boolean ownFile(String fileUrl) {
+        try {
+            File f = new File(java.net.URI.create(fileUrl).getPath());
+            return offline.inside(f) || f.getCanonicalPath().startsWith(act.getFilesDir().getCanonicalPath() + File.separator + "charm" + File.separator);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
     }
 
     private void openCharm(String url) {
@@ -556,9 +648,22 @@ final class ManualPane {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                     String u = r.getUrl().toString();
-                    if (u.startsWith("file://")) return false;
-                    if (CharmTopics.isCharm(u)) { loadCharm(u); return true; }
+                    if (u.startsWith("file://")) return !ownFile(u);
+                    if (CharmTopics.isCharm(u)) {
+                        String frag = r.getUrl().getFragment();
+                        if (frag != null && u.equals(v.getUrl())) return false;
+                        loadCharm(u);
+                        return true;
+                    }
                     return true;                              // nothing outside charm.li is opened here
+                }
+
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                    String u = r.getUrl().toString();
+                    if (u.startsWith("file://") && !ownFile(u))
+                        return new WebResourceResponse("text/plain", "UTF-8", new java.io.ByteArrayInputStream(new byte[0]));
+                    return null;
                 }
 
                 @Override

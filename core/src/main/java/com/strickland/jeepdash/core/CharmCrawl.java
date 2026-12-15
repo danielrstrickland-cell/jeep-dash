@@ -1,0 +1,241 @@
+package com.strickland.jeepdash.core;
+
+import java.net.URI;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Which charm.li pages the offline copy holds, and the rules for fetching them politely. Pure logic (no network, no
+ * files): the scope, address safety, page rewriting for local viewing, labels, and the back-off timing.
+ */
+public final class CharmCrawl {
+    private CharmCrawl() { }
+
+    public static final String USER_AGENT = "JeepDash/1.0 (personal offline copy)";
+    public static final long MIN_GAP_MS = 1000;
+    public static final long MIN_FREE_BYTES = 1_000_000_000L;
+
+    static final String VEHICLE_97 = "Grand Cherokee 4WD V8-5.2L VIN Y";
+    static final String VEHICLE_98 = "Grand Cherokee 4WD V8-5.9L VIN Z";
+    public static final String LIST_RD97 = "https://charm.li/Jeep/1997/Grand%20Cherokee%204WD%20V8-5.2L%20VIN%20Y/Repair%20and%20Diagnosis/";
+    public static final String LIST_PL97 = "https://charm.li/Jeep/1997/Grand%20Cherokee%204WD%20V8-5.2L%20VIN%20Y/Parts%20and%20Labor/";
+    public static final String LIST_RD98 = "https://charm.li/Jeep/1998/Grand%20Cherokee%204WD%20V8-5.9L%20VIN%20Z/Repair%20and%20Diagnosis/";
+    public static final List<String> LISTS = Arrays.asList(LIST_RD97, LIST_PL97, LIST_RD98);
+
+    /** The 1998 5.9's folders that matter for the swapped engine and computer. */
+    static final Set<String> KEEP_98 = new HashSet<>(Arrays.asList(
+            "Engine, Cooling and Exhaust", "Powertrain Management", "Sensors and Switches"));
+
+    private static final Pattern IMG = Pattern.compile("<img\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ANCHOR = Pattern.compile("<a\\b[^>]*>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern HREF = Pattern.compile("(\\shref\\s*=\\s*)([\"'])(.*?)\\2", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern SRC = Pattern.compile("(\\ssrc\\s*=\\s*)([\"'])(.*?)\\2", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+
+    // ---------------- addresses ----------------
+
+    private static List<String> segments(String url) {
+        List<String> out = new ArrayList<>();
+        try {
+            String p = URI.create(url).getRawPath();
+            if (p == null) return out;
+            for (String s : p.split("/")) {
+                if (s.isEmpty()) continue;
+                try { out.add(URLDecoder.decode(s.replace("+", "%2B"), StandardCharsets.UTF_8)); } catch (RuntimeException e) { out.add(s); }
+            }
+        } catch (RuntimeException e) { /* none */ }
+        return out;
+    }
+
+    /** True for https://charm.li/... only (no other host, port or login part). */
+    public static boolean isAllowed(String url) {
+        if (url == null) return false;
+        try {
+            URI u = URI.create(url);
+            return "https".equalsIgnoreCase(u.getScheme()) && CharmTopics.HOST.equalsIgnoreCase(u.getHost())
+                    && u.getPort() == -1 && u.getRawUserInfo() == null && u.getRawPath() != null;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** One spelling of an address: https, host and path only (no fragment), /Jeep/ rather than /Jeep Truck/. */
+    public static String normalize(String url) {
+        if (url == null) return null;
+        try {
+            URI u = URI.create(url.trim().replace(" ", "%20"));
+            if (u.getHost() == null || u.getRawPath() == null) return url;
+            String q = u.getRawQuery() == null ? "" : "?" + u.getRawQuery();
+            return CharmTopics.canonical("https://" + u.getHost().toLowerCase(Locale.ROOT) + u.getRawPath() + q);
+        } catch (RuntimeException e) {
+            return url;
+        }
+    }
+
+    /** A short stable name for a stored file: 16 hex digits of the address's SHA-256. */
+    public static String key(String url) {
+        try {
+            byte[] d = MessageDigest.getInstance("SHA-256").digest(normalize(url).getBytes(StandardCharsets.UTF_8));
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 8; i++) b.append(String.format("%02x", d[i] & 0xff));
+            return b.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    // ---------------- scope ----------------
+
+    /** True when the topic address is one the offline copy should hold. */
+    public static boolean inScope(String url) {
+        if (!isAllowed(url)) return false;
+        List<String> s = segments(normalize(url));
+        if (s.size() < 5 || !s.get(0).equals("Jeep")) return false;
+        String year = s.get(1), vehicle = s.get(2), section = s.get(3);
+        if (year.equals("1997") && vehicle.equals(VEHICLE_97)) return section.equals("Repair and Diagnosis") || section.equals("Parts and Labor");
+        if (year.equals("1998") && vehicle.equals(VEHICLE_98)) return section.equals("Repair and Diagnosis") && KEEP_98.contains(s.get(4));
+        return false;
+    }
+
+    /** The pages to download: every in-scope topic once, in the order given (97 first when the lists are loaded in order). */
+    public static List<String> plan(List<CharmTopics.Topic> topics) {
+        Set<String> out = new LinkedHashSet<>();
+        for (CharmTopics.Topic t : topics) {
+            String u = normalize(t.url);
+            if (inScope(u)) out.add(u);
+        }
+        return new ArrayList<>(out);
+    }
+
+    // ---------------- labels ----------------
+
+    /** "charm.li 97 5.2" from the year and engine folders; "charm.li" when the address is not a vehicle page. */
+    public static String sourceLabel(String url) {
+        List<String> s = segments(url);
+        if (s.size() < 3 || !s.get(0).equals("Jeep") || !s.get(1).matches("\\d{4}")) return "charm.li";
+        Matcher m = Pattern.compile("(\\d\\.\\d)L").matcher(s.get(2));
+        String yy = s.get(1).substring(2);
+        return "charm.li " + yy + (m.find() ? " " + m.group(1) : " " + s.get(2));
+    }
+
+    /** "charm.li 97 5.2 · Transmission and Drivetrain › Transfer Case". */
+    public static String fullLabel(String url) {
+        String path;
+        try { path = CharmTopics.pathOf(URI.create(url).getRawPath()); } catch (RuntimeException e) { path = ""; }
+        return path.isEmpty() ? sourceLabel(url) : sourceLabel(url) + " \u00b7 " + path;
+    }
+
+    // ---------------- page rewriting ----------------
+
+    public static final class Page {
+        public final String html;
+        public final List<String> images;       // normalized addresses of the images to fetch, each once
+        Page(String html, List<String> images) { this.html = html; this.images = images; }
+    }
+
+    /** The file extension kept for an image (jpg, png, gif, svg, webp), "img" when unknown. */
+    public static String imageExt(String url) {
+        String p = url.toLowerCase(Locale.ROOT);
+        int q = p.indexOf('?');
+        if (q >= 0) p = p.substring(0, q);
+        int dot = p.lastIndexOf('.');
+        String e = dot >= 0 ? p.substring(dot + 1) : "";
+        return e.matches("jpg|jpeg|png|gif|svg|webp|bmp") ? e : "img";
+    }
+
+    public static String imageFile(String imageUrl) { return key(imageUrl) + "." + imageExt(imageUrl); }
+
+    /**
+     * Makes a fetched page safe and local: scripts, event handlers and base tags removed; every charm.li image's src
+     * pointed at ../img/(hash).(ext); images from anywhere else dropped. Page and image files sit side by side in
+     * sibling folders (pages/ and img/).
+     */
+    public static Page localize(String html, String pageUrl) {
+        String h = html == null ? "" : html;
+        h = h.replaceAll("(?is)<script\\b.*?</script\\s*>", "");
+        h = h.replaceAll("(?is)<base\\b[^>]*>", "");
+        h = h.replaceAll("(?is)\\son[a-z]+\\s*=\\s*(\"[^\"]*\"|'[^']*')", "");
+        URI base;
+        try { base = URI.create(pageUrl); } catch (RuntimeException e) { base = null; }
+        Set<String> imgs = new LinkedHashSet<>();
+        StringBuilder out = new StringBuilder();
+        Matcher m = IMG.matcher(h);
+        int at = 0;
+        while (m.find()) {
+            out.append(h, at, m.start());
+            at = m.end();
+            String tag = m.group().replaceAll("(?is)\\s(srcset|data-src|data-srcset)\\s*=\\s*(\"[^\"]*\"|'[^']*')", "");
+            Matcher s = SRC.matcher(tag);
+            if (s.find()) {
+                String abs = null;
+                try { abs = base == null ? null : normalize(base.resolve(s.group(3).trim().replace(" ", "%20")).toString()); } catch (RuntimeException e) { /* dropped */ }
+                if (abs != null && isAllowed(abs)) {
+                    imgs.add(abs);
+                    tag = tag.substring(0, s.start()) + s.group(1) + "\"../img/" + imageFile(abs) + "\"" + tag.substring(s.end());
+                } else {
+                    tag = tag.substring(0, s.start()) + tag.substring(s.end());
+                }
+            }
+            out.append(tag);
+        }
+        out.append(h.substring(at));
+        // links become absolute addresses so a local copy can find the local page they lead to
+        String body = out.toString();
+        Matcher a = ANCHOR.matcher(body);
+        StringBuilder done = new StringBuilder();
+        int from = 0;
+        while (a.find()) {
+            done.append(body, from, a.start());
+            from = a.end();
+            String tag = a.group();
+            Matcher hr = HREF.matcher(tag);
+            if (hr.find()) {
+                String v = hr.group(3).trim();
+                String repl = null;
+                if (v.startsWith("#")) repl = v;
+                else if (base != null && !v.toLowerCase(Locale.ROOT).startsWith("javascript:") && !v.toLowerCase(Locale.ROOT).startsWith("data:")) {
+                    try {
+                        URI r = base.resolve(v.replace(" ", "%20"));
+                        String frag = r.getRawFragment() == null ? "" : "#" + r.getRawFragment();
+                        repl = (isAllowed(r.toString()) ? normalize(r.toString()) : r.toString()) + frag;
+                    } catch (RuntimeException e) { /* dropped */ }
+                }
+                tag = tag.substring(0, hr.start()) + hr.group(1) + "\"" + (repl == null ? "#" : repl.replace("\"", "%22")) + "\"" + tag.substring(hr.end());
+            }
+            done.append(tag);
+        }
+        done.append(body.substring(from));
+        return new Page(done.toString(), new ArrayList<>(imgs));
+    }
+
+    // ---------------- pacing and back-off ----------------
+
+    /** How long to wait before the next request so starts are at least MIN_GAP_MS apart. */
+    public static long waitMs(long lastStartMs, long nowMs) {
+        if (lastStartMs <= 0) return 0;
+        long gone = nowMs - lastStartMs;
+        return gone < 0 ? MIN_GAP_MS : Math.max(0, MIN_GAP_MS - gone);
+    }
+
+    /** True for answers that mean "slow down and retry": 429 and any 5xx. */
+    public static boolean shouldBackOff(int code) { return code == 429 || (code >= 500 && code <= 599); }
+
+    /** True for answers that mean this page is simply not there (skip it, keep going). */
+    public static boolean isGone(int code) { return code == 404 || code == 410 || code == 403 || code == 400; }
+
+    /** Waits after 429/5xx: 60 s, then doubling up to 10 minutes; a success starts over. */
+    public static final class Backoff {
+        private long next = 60_000;
+        public long next() { long w = next; next = Math.min(600_000, next * 2); return w; }
+        public void reset() { next = 60_000; }
+    }
+}
