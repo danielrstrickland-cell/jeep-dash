@@ -16,13 +16,12 @@ public final class CenterTabs {
 
     /**
      * The tabs the Jeep Center shows. Codes, Reports, Tests, Lab, Logs, Maintenance and Manual have their own screens now, so the
-     * Center keeps Live data and System, and for the Jeep the Map tab until the map has a screen of its own. The enum keeps every
-     * name (old deep links); which tiles a car gets is decided by {@link HomeTiles}, not by this list.
+     * Center keeps Live data and System. The Map is its own screen (MapActivity, the Jeep's); the enum keeps every
+     * name, MAP included (old deep links, which the Center forwards to the map screen); which tiles a car gets is decided by {@link HomeTiles}, not by this list.
      */
     public static List<Tab> forVehicle(Vehicle v) {
         List<Tab> t = new ArrayList<>();
         t.add(Tab.LIVE); t.add(Tab.SYSTEM);
-        if (v == Vehicle.JEEP) t.add(Tab.MAP);
         return t;
     }
 }

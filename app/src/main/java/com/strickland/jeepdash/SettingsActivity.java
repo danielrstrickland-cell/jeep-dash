@@ -31,7 +31,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.strickland.jeepdash.core.Catalog;
-import com.strickland.jeepdash.core.CenterTabs;
 import com.strickland.jeepdash.core.DashMenu;
 import com.strickland.jeepdash.core.HoloFace;
 import com.strickland.jeepdash.core.HomePalette;
@@ -682,7 +681,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
             case DashMenu.LISTEN: startActivity(new Intent(this, ListenActivity.class)); break;
             case DashMenu.PROBE: startActivity(new Intent(this, ProbeActivity.class)); break;
             case DashMenu.DRIVE_REPORT: startActivity(new Intent(this, DriveReportActivity.class)); break;
-            case SettingsModel.MAP_OPEN: case SettingsModel.MAP_AREAS: center(CenterTabs.Tab.MAP); break;
+            case SettingsModel.MAP_OPEN: case SettingsModel.MAP_AREAS: startActivity(new Intent(this, MapActivity.class)); break;
             case SettingsModel.DEBUG_BUNDLE: startActivity(new Intent(this, LogsActivity.class)); break;
             case SettingsModel.GPS: MusicSession.openAppInfo(this); break;
             case SettingsModel.OFFLINE_ALL: case SettingsModel.MILKDROP:
@@ -701,10 +700,6 @@ public class SettingsActivity extends Activity implements ServiceConnection {
 
     private void openDash(String entry) {
         startActivity(new Intent(this, DashActivity.class).putExtra(HomeNav.EXTRA_ENTRY, entry).putExtra(HomeNav.FROM_HOME, true));
-    }
-
-    private void center(CenterTabs.Tab tab) {
-        startActivity(new Intent(this, JeepCenterActivity.class).putExtra(HomeNav.EXTRA_TAB, tab.name()));
     }
 
     private void openBluetooth() {
