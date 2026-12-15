@@ -26,7 +26,7 @@ public class HomeTest {
         T.ok(s.contains("dash") && s.contains("center") && s.contains("codes") && s.contains("logs") && s.contains("settings"), "truck basics");
         for (String id : new String[]{"sound", "tests", "reports", "maint", "manual", "lab"}) T.ok(!s.contains(id), "truck has no " + id);
         List<String> p = ids(HomeTiles.forVehicle(Vehicle.PORSCHE, false));
-        T.ok(p.contains("sound") && p.contains("reports") && !p.contains("tests") && !p.contains("maint"), "cayenne set");
+        T.ok(p.contains("sound") && p.contains("reports") && !p.contains("tests") && p.contains("maint"), "cayenne set");
     }
 
     public static void savedOrderIsKeptAndNewTilesGoLast() {

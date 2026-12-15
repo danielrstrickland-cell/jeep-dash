@@ -587,7 +587,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         codes.setOnClickListener(v -> { if (service != null) CodesDialog.show(this, service); else HomeNav.open(this, HomeTiles.CODES); });
         codeRow.addView(codes);
         alerts.addView(codeRow);
-        TextView[] oil = jeep() ? row(alerts, ink.faint, "Oil change", "mi", 16) : null;
+        TextView[] oil = jeep() || Catalog.porsche() ? row(alerts, ink.faint, "Oil change", "mi", 16) : null;
 
         c.update = () -> {
             set(c.right, service != null && service.status() == LinkService.Status.LIVE ? "live" : "");
@@ -607,13 +607,20 @@ public class HomeActivity extends Activity implements ServiceConnection {
             codes.setTextColor(any ? 0xFF111111 : ink.text);
             codes.setBackground(any ? HomeGlassUi.fill(this, ink.bad, 9) : HomeGlassUi.fill(this, ink.chip, 9));
             if (oil != null) {
-                Double left = MaintStore.get(this).oilLeft();
+                Double left = oilLeftNow();
                 set(oil[0], left == null ? "--" : String.format(Locale.US, "%,d", Math.round(Math.abs(left))));
                 set(oil[1], left != null && left < 0 ? "mi over" : "mi");
                 color(oil[0], left != null && left < 500 ? ink.warn : ink.text);
             }
             graphRun.run();
         };
+    }
+
+    /** Miles to the next oil change: the Maintenance tracker's, or (Cayenne, tracker odometer not set) the dash's own oil countdown. */
+    private Double oilLeftNow() {
+        Double left = MaintStore.get(this).oilLeft();
+        if (left == null && Catalog.porsche() && service != null) left = service.oilCountdown().milesLeft();
+        return left;
     }
 
     private Integer codesCache;
@@ -694,7 +701,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         TextView[] cool = row(p, ink.good, "Coolant", "", 16);
         TextView[] chg = row(p, ink.good, "Charging", "", 16);
         TextView[] fuel = row(p, ink.warn, "Fuel trim", "", 16);
-        TextView[] oil = jeep() ? row(p, ink.faint, "Oil change", "mi", 16) : null;
+        TextView[] oil = jeep() || Catalog.porsche() ? row(p, ink.faint, "Oil change", "mi", 16) : null;
         c.update = () -> {
             Integer n = codeCount();
             set(codes[0], n == null ? "--" : n == 0 ? "none" : n + " stored");
@@ -708,7 +715,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
             set(fuel[0], lt == null ? "--" : lt <= -10 ? "rich" : lt >= 10 ? "lean" : "normal");
             color(fuel[0], lt != null && Math.abs(lt) >= 10 ? ink.warn : ink.text);
             if (oil != null) {
-                Double left = MaintStore.get(this).oilLeft();
+                Double left = oilLeftNow();
                 set(oil[0], left == null ? "--" : String.format(Locale.US, "%,d", Math.round(Math.abs(left))));
                 set(oil[1], left != null && left < 0 ? "mi over" : "mi");
             }

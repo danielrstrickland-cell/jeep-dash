@@ -39,6 +39,9 @@ public class CodesActivity extends GlassActivity {
     private boolean firstRead;
 
     private final boolean jeep = Catalog.vehicle() == Vehicle.JEEP;
+    private final boolean porsche = Catalog.vehicle() == Vehicle.PORSCHE;
+    /** Code history (when each code was first and last seen) is kept for the Jeep and the Cayenne. */
+    private final boolean hist = jeep || porsche;
 
     @Override protected String screenTitle() { return "Codes"; }
 
@@ -98,12 +101,12 @@ public class CodesActivity extends GlassActivity {
 
     private boolean known(int code) {
         if (stored != null && stored.contains(code)) return true;
-        if (jeep) for (CodeHistory.Entry e : CodeHistoryStore.entries(this)) if (e.code == code) return true;
+        if (hist) for (CodeHistory.Entry e : CodeHistoryStore.entries(this)) if (e.code == code) return true;
         return false;
     }
 
     private int firstHistory() {
-        if (!jeep) return -1;
+        if (!hist) return -1;
         List<CodeHistory.Entry> h = CodeHistoryStore.entries(this);
         return h.isEmpty() ? -1 : h.get(0).code;
     }
@@ -196,6 +199,7 @@ public class CodesActivity extends GlassActivity {
         read.setOnClickListener(v -> read());
         TextView clear = pill("Clear", DANGER);
         clear.setOnClickListener(v -> clear());
+        if (porsche) clear.setVisibility(View.GONE);       // reading is on for the Cayenne; clearing its codes stays off until Dan says go
         read.setAlpha(busy ? 0.5f : 1f);
         clear.setAlpha(busy || !any ? 0.5f : 1f);
         btns.addView(read, narrow ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -238,11 +242,11 @@ public class CodesActivity extends GlassActivity {
     }
 
     private LinearLayout historyPanel() {
-        List<CodeHistory.Entry> h = jeep ? CodeHistoryStore.entries(this) : Collections.<CodeHistory.Entry>emptyList();
+        List<CodeHistory.Entry> h = hist ? CodeHistoryStore.entries(this) : Collections.<CodeHistory.Entry>emptyList();
         LinearLayout p = glassPanel(0, 0, 0, 0);
-        p.addView(caps(jeep ? "History · " + h.size() : "History"));
-        if (!jeep || h.isEmpty()) {
-            TextView t = HomeGlassUi.text(this, !jeep ? "The dash keeps code history for the Jeep only." : "No code has been seen on record.", 15, ink.dim, HomeGlassUi.REG);
+        p.addView(caps(hist ? "History · " + h.size() : "History"));
+        if (!hist || h.isEmpty()) {
+            TextView t = HomeGlassUi.text(this, !hist ? "The dash keeps code history for the Jeep and the Cayenne only." : "No code has been seen on record.", 15, ink.dim, HomeGlassUi.REG);
             t.setSingleLine(false);
             t.setPadding(0, px(16), 0, 0);
             p.addView(t);
@@ -272,7 +276,7 @@ public class CodesActivity extends GlassActivity {
     private LinearLayout detailPanel() {
         LinearLayout p = glassPanel(ink.info, 0.75f, 0f, 0.8f);
         CodeHistory.Entry e = null;
-        if (jeep && hasSelection) for (CodeHistory.Entry x : CodeHistoryStore.entries(this)) if (x.code == selected) e = x;
+        if (hist && hasSelection) for (CodeHistory.Entry x : CodeHistoryStore.entries(this)) if (x.code == selected) e = x;
         boolean nowStored = hasSelection && stored != null && stored.contains(selected);
         if (!hasSelection) {
             p.addView(caps("Details"));
@@ -296,7 +300,12 @@ public class CodesActivity extends GlassActivity {
         if (nowStored) figs.addView(fig("Now", "Stored"));
         if (figs.getChildCount() > 0) p.addView(figs);
         if (jeep) addSnapshot(p);
-        else {
+        else if (porsche) {
+            TextView honest = HomeGlassUi.text(this, "The dash keeps when this code was first and last seen; it keeps no engine values from the moment it set.", 13, ink.faint, HomeGlassUi.REG);
+            honest.setSingleLine(false);
+            honest.setPadding(0, px(16), 0, px(16));
+            p.addView(honest);
+        } else {
             TextView honest = HomeGlassUi.text(this, "The dash keeps no history for this car; the code is shown while it is stored.", 13, ink.faint, HomeGlassUi.REG);
             honest.setSingleLine(false);
             honest.setPadding(0, px(16), 0, px(16));

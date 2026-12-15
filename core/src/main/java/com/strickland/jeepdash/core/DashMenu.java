@@ -91,6 +91,7 @@ public final class DashMenu {
         if (s.vehicle == Vehicle.PORSCHE && s.serviceLine != null) car.add(new Entry(SERVICE, s.serviceLine + ": tap when changed, or to set the interval"));
         if (s.vehicle == Vehicle.JEEP) car.add(new Entry(MAINT, "Maintenance" + (s.maintLine == null ? "" : ": " + s.maintLine)
                 + " (due list, service log, issues, manuals)"));
+        if (s.vehicle == Vehicle.PORSCHE) car.add(new Entry(MAINT, "Maintenance (odometer, service items, service log, issues)"));
         car.add(new Entry(BLUETOOTH, "Android Bluetooth settings (to pair the dongle)"));
         if (s.vehicle == Vehicle.PORSCHE) car.add(new Entry(LINK_REPORT, "Link report (photo pages: connection, values, notes)"));
         car.add(new Entry(LINK_LOG, "Share link log (for troubleshooting)"));

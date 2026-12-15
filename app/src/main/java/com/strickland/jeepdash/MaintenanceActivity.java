@@ -31,7 +31,8 @@ import java.util.Locale;
  * search. Nothing here is mandatory. Programmatic views, like EngineTestsActivity.
  */
 public class MaintenanceActivity extends GlassActivity {
-    private static final String[] TABS = {"Due", "Log", "Issues", "Manual"};
+    private String[] TABS = {"Due", "Log", "Issues", "Manual"};
+    private boolean jeep() { return Catalog.vehicle() == Vehicle.JEEP; }
     private static final DateTimeFormatter SHORT = DateTimeFormatter.ofPattern("MMM d", Locale.US);
 
     private MaintStore store;
@@ -47,14 +48,15 @@ public class MaintenanceActivity extends GlassActivity {
 
     @Override protected String screenTitle() { return initialTab == 3 ? "Manual" : "Maintenance"; }
 
-    @Override protected String screenSubtitle() { return initialTab == 3 ? "Service manual" : "Severe schedule, service log and issues"; }
+    @Override protected String screenSubtitle() { return initialTab == 3 ? "Service manual" : jeep() ? "Severe schedule, service log and issues" : "Service items, log and issues"; }
 
     @Override protected boolean scrollBody() { return false; }
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (Catalog.vehicle() != Vehicle.JEEP) { finish(); return; }
+        if (Catalog.vehicle() != Vehicle.JEEP && Catalog.vehicle() != Vehicle.PORSCHE) { finish(); return; }
+        if (!jeep()) TABS = new String[]{"Due", "Log", "Issues"};          // the Cayenne has no service manual in the app yet
         store = MaintStore.get(this);
         m = store.m;
         if (getIntent().getBooleanExtra(DownloadService.EXTRA_RESUME, false)) DownloadService.resume(this);   // "Manual download paused ... Tap to continue"
@@ -136,7 +138,7 @@ public class MaintenanceActivity extends GlassActivity {
                     : String.format(Locale.US, "Oil %,d mi over", Math.round(-left)), 14, Ui.T1));
             chipsRight.addView(c, Ui.lp(-2, -2, 0, 0, 8, 0, this));
         }
-        chipsRight.addView(Ui.chip(this, "Severe schedule", false, Ui.BTN, Ui.T2, null));
+        if (jeep()) chipsRight.addView(Ui.chip(this, "Severe schedule", false, Ui.BTN, Ui.T2, null));
     }
 
     private void render() {
@@ -225,7 +227,7 @@ public class MaintenanceActivity extends GlassActivity {
         orow.addView(Ui.button(this, m.odometerSet() ? "Correct it" : "Set odometer", !m.odometerSet(), v -> setOdometer()));
         odo.addView(orow);
         left.addView(odo, new LinearLayout.LayoutParams(-1, -2));
-        left.addView(Ui.text(this, "Factory severe schedule (ZJ 4WD V8). Tap a row. Nothing here is required.", 13, Ui.T2),
+        left.addView(Ui.text(this, jeep() ? "Factory severe schedule (ZJ 4WD V8). Tap a row. Nothing here is required." : "Your service items. Tap a row, or add your own. Nothing here is required.", 13, Ui.T2),
                 Ui.lp(-2, -2, 0, 16, 0, 8, this));
         LocalDate today = LocalDate.now();
         boolean any = false;
@@ -309,7 +311,7 @@ public class MaintenanceActivity extends GlassActivity {
         LinearLayout p = Ui.panel(this);
         p.addView(Ui.text(this, it.name, 20, Ui.T1));
         String last = d.last == null ? "Not logged yet." : "Last done " + dateShort(d.last.date) + " at " + miles(d.last.miles) + ".";
-        p.addView(Ui.text(this, MaintSchedule.every(it) + " (severe). " + last, 13, Ui.T2), Ui.lp(-2, -2, 0, 4, 0, 0, this));
+        p.addView(Ui.text(this, MaintSchedule.every(it) + (jeep() ? " (severe). " : ". ") + last, 13, Ui.T2), Ui.lp(-2, -2, 0, 4, 0, 0, this));
         LinearLayout nums = hrow();
         nums.addView(stat(d.milesLeft == null ? "–" : (d.milesLeft < 0 ? "-" : "") + miles(Math.abs(d.milesLeft)) + " mi",
                 d.milesLeft != null && d.milesLeft < 0 ? "miles over" : "miles left"), Ui.lp(-2, -2, 0, 0, 24, 0, this));

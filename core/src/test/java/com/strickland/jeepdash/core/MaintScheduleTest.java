@@ -16,6 +16,19 @@ public final class MaintScheduleTest {
         return m;
     }
 
+    public static void cayenneStartsWithOilOnlyAndKeepsItsOwnText() {
+        MaintSchedule m = new MaintSchedule(Vehicle.PORSCHE);
+        T.eq(1, m.visible().size(), "the Cayenne starts with oil only");
+        T.eq(5000, m.item("oil").miles, "the dash's default oil interval");
+        T.ok(m.item("oil").howTo.isEmpty(), "no Jeep manual link on a Cayenne item");
+        m.addItem("Brake fluid", 20000, 24);
+        m.setOdometer(81000, DAY);
+        MaintSchedule back = MaintSchedule.parse(m.format(), Vehicle.PORSCHE);
+        T.eq(2, back.visible().size(), "the added item survives a save");
+        T.ok(back.item("oil").howTo.isEmpty(), "a reload does not bring the Jeep how-to back");
+        T.eq(81000.0, back.odometer(), "odometer kept");
+    }
+
     public static void factoryItems() {
         MaintSchedule m = new MaintSchedule();
         T.eq(12, m.visible().size(), "twelve factory items");

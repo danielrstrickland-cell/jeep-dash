@@ -714,7 +714,7 @@ public class LinkService extends Service {
         Double mph = values.get("speed", now);
         if (mph != null && oilTickAt >= 0 && c.add(mph, (now - oilTickAt) / 1000.0)) saveOilCountdown();
         oilTickAt = now;
-        values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, c.milesLeft(), now);
+        if (MaintStore.get(this).oilLeft() == null) values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, c.milesLeft(), now);   // the Maintenance tracker's oil item wins once the odometer is set
     }
 
     // ---------------- Home's trip and ten-minute graph ----------------
@@ -742,7 +742,7 @@ public class LinkService extends Service {
 
     /** Ticker thread: road speed (already speed-corrected) adds miles to the Maintenance odometer; the Oil due gauge follows. */
     private void watchMaint() {
-        if (!jeep()) return;
+        if (!jeep() && !Catalog.porsche()) return;
         long now = now();
         MaintStore s = MaintStore.get(this);
         Double mph = values.get("speed", now);
@@ -750,7 +750,7 @@ public class LinkService extends Service {
         maintTickAt = now;
         Double left = s.oilLeft();
         if (left != null) values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, left, now);
-        else values.remove(com.strickland.jeepdash.core.ServiceCountdown.GAUGE);
+        else if (jeep()) values.remove(com.strickland.jeepdash.core.ServiceCountdown.GAUGE);      // the Cayenne falls back to its own oil countdown (watchCayenne)
     }
 
     // ---------------- timing pulled (Jeep) ----------------
@@ -1273,7 +1273,9 @@ public class LinkService extends Service {
     public void clearCodes(CodesListener l) { askCodes(new CodesJob(true, l)); }
 
     private void askCodes(CodesJob job) {
-        if (!(runner instanceof PollRunner || runner instanceof com.strickland.jeepdash.core.SilveradoRunner)) {   // no link, or the Cayenne (unchanged)
+        // no link, or the Cayenne asked to clear (its codes can be read; clearing them stays off until the owner says go)
+        boolean kwpRead = runner instanceof KwpRunner && !job.clear;
+        if (!(runner instanceof PollRunner || runner instanceof com.strickland.jeepdash.core.SilveradoRunner || kwpRead)) {
             answerCodes(job, null, job.clear ? SciCodes.Outcome.NOT_ANSWERING : null);
             return;
         }
@@ -1295,9 +1297,9 @@ public class LinkService extends Service {
                 answerCodes(job, c.left, c.outcome);
             } else {
                 List<Integer> codes = r.readCodes();
-                if (jeep()) {
+                if (jeep() || Catalog.porsche()) {
                     List<Integer> fresh = CodeHistoryStore.record(this, codes);
-                    if (!fresh.isEmpty()) {                 // a code newly set: keep the real values at this moment and the minute before
+                    if (jeep() && !fresh.isEmpty()) {                 // a code newly set: keep the real values at this moment and the minute before
                         long wall = System.currentTimeMillis();
                         com.strickland.jeepdash.core.CodeSnapshots.Sample at = com.strickland.jeepdash.core.CodeSnapshots.sample(values, now(), wall);
                         List<com.strickland.jeepdash.core.CodeSnapshots.Sample> before = codeRing.before(wall, com.strickland.jeepdash.core.CodeSnapshots.WINDOW_S * 1000L);
