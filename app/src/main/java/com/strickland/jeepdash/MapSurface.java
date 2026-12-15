@@ -52,9 +52,9 @@ final class MapSurface extends FrameLayout {
     private Style style;
     private Events events;
     private MapStyle.Theme theme = MapStyle.Theme.DARK;
-    private boolean wma = true, contours = true, trail = true, wet = true, water = true;
+    private boolean wma = true, contours = true, trail = true, wet = true, water = true, corbett = true;
     private int countyMaxZoom = com.strickland.jeepdash.core.CountyAerial.VIEW_MAX_ZOOM;
-    private String wmaJson = MapGeoJson.EMPTY, contourJson = MapGeoJson.EMPTY, trailJson = MapGeoJson.EMPTY, wetJson = MapGeoJson.EMPTY, waterJson = MapGeoJson.EMPTY;
+    private String corbettJson = MapGeoJson.EMPTY, wmaJson = MapGeoJson.EMPTY, contourJson = MapGeoJson.EMPTY, trailJson = MapGeoJson.EMPTY, wetJson = MapGeoJson.EMPTY, waterJson = MapGeoJson.EMPTY;
     private boolean highlight = true, publicLand = true, started, destroyed, interactive = true;
     private String driveJson = MapGeoJson.EMPTY, backJson = MapGeoJson.EMPTY, meJson = MapGeoJson.EMPTY, areaJson = MapGeoJson.EMPTY,
             publicJson = MapGeoJson.EMPTY, spotsJson = MapGeoJson.EMPTY, pinJson = MapGeoJson.EMPTY, routeJson = MapGeoJson.EMPTY, commuteAltJson = MapGeoJson.EMPTY, commuteLabJson = MapGeoJson.EMPTY;
@@ -264,6 +264,11 @@ final class MapSurface extends FrameLayout {
 
     void setTrailData(String geojson) { trailJson = geojson; push(MapStyle.SRC_TRAIL, geojson); }
 
+    /** The bundled Corbett (FWC map) overlay (its chip) on or off, and its GeoJSON. */
+    void setCorbett(boolean on) { corbett = on; setPrefixVisible(MapStyle.CORBETT_PREFIX, on); }
+
+    void setCorbettData(String geojson) { corbettJson = geojson; push(MapStyle.SRC_CORBETT, geojson); }
+
     /** National Wetlands Inventory shapes (their chip) on or off. */
     void setWetlands(boolean on) { wet = on; setPrefixVisible(MapStyle.WET_PREFIX, on); }
 
@@ -312,7 +317,7 @@ final class MapSurface extends FrameLayout {
         if (map == null || destroyed) return;
         style = null;
         sent.clear();
-        map.setStyle(new Style.Builder().fromJson(MapStyle.build(theme, highlight, publicLand, wma, contours, true, trail, wet, water, countyMaxZoom)), s -> {
+        map.setStyle(new Style.Builder().fromJson(MapStyle.build(theme, highlight, publicLand, wma, contours, true, trail, wet, water, countyMaxZoom, corbett)), s -> {
             if (destroyed) return;
             style = s;
             s.addImage(MapStyle.ARROW_IMAGE, MapKit.arrow(getResources().getDisplayMetrics().density));
@@ -321,6 +326,7 @@ final class MapSurface extends FrameLayout {
             push(MapStyle.SRC_WMA, wmaJson);
             push(MapStyle.SRC_CONTOURS, contourJson);
             push(MapStyle.SRC_TRAIL, trailJson);
+            push(MapStyle.SRC_CORBETT, corbettJson);
             push(MapStyle.SRC_WET, wetJson);
             push(MapStyle.SRC_NHD, waterJson);
             push(MapStyle.SRC_SPOTS, spotsJson);

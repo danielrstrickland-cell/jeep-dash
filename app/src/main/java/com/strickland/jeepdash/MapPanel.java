@@ -27,6 +27,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.strickland.jeepdash.core.Catalog;
+import com.strickland.jeepdash.core.CorbettMap;
 import com.strickland.jeepdash.core.CountyAerial;
 import com.strickland.jeepdash.core.MapExtras;
 import com.strickland.jeepdash.core.DownloadPolicy;
@@ -82,7 +83,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             DIM = 0xff8d98ad, AMBER = 0xfff5a623, GOOD = 0xff3ddc84, BAD = 0xffff6b5e;
     private static final String P_THEME = "map_topo", P_TRAILS = "map_trails", P_METRIC = "map_metric", P_UP = "map_headingup", P_BACK = "map_wayback",
             P_LAT = "map_last_lat", P_LON = "map_last_lon", P_WIFI = "map_wifi_only", P_VIEW = "map_view", P_PUBLIC = "map_public",
-            P_WMA = "map_wma", P_CONTOURS = "map_contours", P_TRAIL_ON = "map_fnst", P_WET_ON = "map_nwi", P_WATER_ON = "map_nhd";
+            P_WMA = "map_wma", P_CONTOURS = "map_contours", P_TRAIL_ON = "map_fnst", P_WET_ON = "map_nwi", P_WATER_ON = "map_nhd", P_CORBETT_ON = "map_corbett";
     private static final int REQ_CAMERA = 4471, REQ_GALLERY = 4472;
     private enum ViewMode { THEME, TOPO, SATELLITE, COUNTY }
     private static final double DEFAULT_FOLLOW_ZOOM = 16;
@@ -118,7 +119,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
     private Uri cameraUri;
     private boolean withSat, withRouting = true, withWma, withContours, wmaOn = true, contoursOn = true, hasWma, hasContours, wasActive;
     private Boolean addrChoice;          // null = ticked by default when the area is in Palm Beach or St. Lucie County
-    private boolean withCounty, withTrail, withWet, withWater, withInfo, trailOn = true, wetOn = true, waterOn = true, hasTrail, hasWet, hasWater;
+    private boolean withCounty, withTrail, withWet, withWater, withInfo, trailOn = true, wetOn = true, waterOn = true, corbettOn = true, hasTrail, hasWet, hasWater;
     private CountyAerial.Offer ctyOffer;
     private long satTiles;
     private final Runnable dlListener = this::onDownloadsChanged;
@@ -168,6 +169,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         trailOn = prefs.getBoolean(P_TRAIL_ON, true);
         wetOn = prefs.getBoolean(P_WET_ON, true);
         waterOn = prefs.getBoolean(P_WATER_ON, true);
+        corbettOn = prefs.getBoolean(P_CORBETT_ON, true);
         spots = new SpotStore(ctx);
         searchDb = new SearchDb(ctx);
         addressDb = new AddressDb(ctx);
@@ -577,6 +579,15 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
             rebuildView();
         }), g3);
         viewCard.addView(r2c, gap(6));
+        LinearLayout r2d = row();
+        r2d.addView(chip(CorbettMap.TITLE, corbettOn, () -> {
+            corbettOn = !corbettOn;
+            prefs.edit().putBoolean(P_CORBETT_ON, corbettOn).apply();
+            surface.setCorbett(corbettOn);
+            updateAttribution();
+            rebuildView();
+        }));
+        viewCard.addView(r2d, gap(6));
         viewCard.addView(label("COLOR DRIVE BY"));
         LinearLayout r3 = row(), r4 = row();
         SegmentColors.Metric[] all = SegmentColors.Metric.values();
@@ -738,6 +749,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         surface.setTrail(trailOn);
         surface.setWetlands(wetOn);
         surface.setWater(waterOn);
+        surface.setCorbett(corbettOn);
         updateAttribution();
     }
 
@@ -760,6 +772,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         if (trailOn && hasTrail) t += " · Florida Trail: US Forest Service";
         if (wetOn && hasWet) t += " · Wetlands: USFWS NWI";
         if (waterOn && hasWater) t += " · Water: USGS NHD";
+        if (corbettOn) t += " · " + CorbettMap.ATTRIBUTION;
         if (nav.active() && nav.route().kind != NavRoute.Kind.BACK) t += " · Routing: BRouter";
         attribution.setText(t);
     }
@@ -1640,10 +1653,23 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
 
     // ---------------- overlays loaded from the tablet ----------------
 
+    /** The bundled Corbett (FWC map) GeoJSON from the app's assets (about 20 KB), or an empty collection if it cannot be read. */
+    private String corbettAsset() {
+        try (java.io.InputStream in = ctx.getAssets().open(CorbettMap.ASSET)) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            for (int n; (n = in.read(buf)) > 0; ) o.write(buf, 0, n);
+            return o.toString("UTF-8");
+        } catch (java.io.IOException | RuntimeException e) {
+            return MapGeoJson.EMPTY;
+        }
+    }
+
     /** Loads the stored overlays (public land, FWC wildlife area data, contour lines) off the main thread and hands them to the map. */
     private void reloadPublic() {
         new Thread(() -> {
             final String g = PublicLand.merged(ctx), w = FwcStore.merged(ctx), c = ContourStore.merged(ctx);
+            final String cb = corbettAsset();
             final String tr = ExtraStore.merged(ctx, MapExtras.TRAIL), we = ExtraStore.merged(ctx, MapExtras.WETLANDS), wa = ExtraStore.merged(ctx, MapExtras.WATER);
             main.post(() -> {
                 hasWma = !w.equals(MapGeoJson.EMPTY);
@@ -1652,6 +1678,7 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
                 hasWet = !we.equals(MapGeoJson.EMPTY);
                 hasWater = !wa.equals(MapGeoJson.EMPTY);
                 surface.setTrailData(tr);
+                surface.setCorbettData(cb);
                 surface.setWetlandData(we);
                 surface.setWaterData(wa);
                 surface.setCountyMaxZoom(countyViewZoom());
@@ -1769,6 +1796,14 @@ final class MapPanel extends FrameLayout implements MapSurface.Events {
         if (sp != null && sp.get("id") != null) {
             Spot s = spots.find(sp.get("id"));
             if (s != null) { spotMenu(s); return; }
+        }
+        if (corbettOn) {
+            java.util.Map<String, String> cb = surface.featureAt(screen, px(16), CorbettMap.TAP_KEYS, CorbettMap.TAP_LAYERS);
+            if (cb == null) cb = surface.featureAt(screen, 1, CorbettMap.TAP_KEYS, "cb-zone-fill");
+            if (cb != null) {
+                new AlertDialog.Builder(ctx).setTitle(CorbettMap.TITLE).setMessage(CorbettMap.describe(cb::get)).setPositiveButton("Close", null).show();
+                return;
+            }
         }
         if (trailOn && hasTrail) {
             java.util.Map<String, String> t = surface.featureAt(screen, px(18), caseKeys("name", "description", "Status", "Type", "Surface", "Manager", "Owner", "Miles", "Length"), "fnst-line");
