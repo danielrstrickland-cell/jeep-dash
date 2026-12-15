@@ -18,13 +18,14 @@ import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AbsListView;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.strickland.jeepdash.core.ManualContents;
@@ -42,14 +43,17 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The Contents side of the Manual tab: source chips, a filter box and the chapter list on the left; the chosen
- * chapter's topics (or every matching topic, grouped by chapter) as two-column tiles on the right. A green left
- * edge on a charm.li tile means the page is saved offline.
+ * The Contents side of the Manual tab: source chips, a search box and the chapter list on the left; on the right a
+ * breadcrumb row and the children of the chosen folder, one level at a time (a folder row has a count and a chevron and
+ * goes one level deeper; a page row opens it). With words in the search box the right side lists every matching folder
+ * or page at any depth, with its full path, grouped by chapter. A green left edge on a charm.li row means the page is
+ * saved offline.
  */
 final class ManualContentsView {
     interface Opener { void charm(String url); void pdf(String manualId, int page); }
 
-    private static final int MAX_TILES = 400, CHAPTER_ROW_DP = 40, TILE_DP = 64;
+    private static final int MAX_ROWS = 400, ROW_DP = 40, HIT_DP = 56, THUMB_ROW_DP = 56;
+    private static final String ARROW = "\u203a";
 
     private final Activity act;
     private final ManualStore store;
@@ -60,7 +64,8 @@ final class ManualContentsView {
     private final LruCache<String, Bitmap> thumbCache = new LruCache<>(120);
     private final Set<String> thumbAsked = new HashSet<>();
 
-    private LinearLayout root, chapterBox;
+    private LinearLayout root, chapterBox, crumbRow;
+    private HorizontalScrollView crumbScroll;
     private FlowLayout chips;
     private EditText filter;
     private ListView list;
@@ -69,11 +74,15 @@ final class ManualContentsView {
 
     private List<ManualContents.Source> sources = new ArrayList<>();
     private String sourceId;                         // null = all
-    private String chapterKey;                       // source id + name of the selected chapter
-    private List<ManualContents.Chapter> shown = new ArrayList<>();
+    private ManualContents.Entry cur;                // the folder shown (a chapter or deeper); null when nothing is chosen
+    private ManualContents.Entry selChapter;         // highlighted on the left
+    private String curSource;                        // to find cur again after the sources were rebuilt
+    private List<String> curNames = new ArrayList<>();
+    private List<ManualContents.Hits> hits = new ArrayList<>();
+    private List<ManualContents.Entry> chapterRows = new ArrayList<>();
     private List<Item> items = new ArrayList<>();
     private List<String> words = new ArrayList<>();
-    private boolean loading, loaded;
+    private boolean loading, loaded, inited;
     private int generation;
 
     private PdfRenderer renderer;                    // only touched on the thumbs thread
@@ -116,14 +125,24 @@ final class ManualContentsView {
         root.addView(edge, new LinearLayout.LayoutParams(1, -1));
 
         FrameLayout right = new FrameLayout(act);
-        right.setPadding(Ui.dp(act, 16), Ui.dp(act, 16), Ui.dp(act, 16), 0);
+        LinearLayout col = new LinearLayout(act);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(Ui.dp(act, 16), Ui.dp(act, 12), Ui.dp(act, 16), 0);
+        crumbScroll = new HorizontalScrollView(act);
+        crumbScroll.setHorizontalScrollBarEnabled(false);
+        crumbRow = new LinearLayout(act);
+        crumbRow.setOrientation(LinearLayout.HORIZONTAL);
+        crumbRow.setGravity(Gravity.CENTER_VERTICAL);
+        crumbScroll.addView(crumbRow, new FrameLayout.LayoutParams(-2, -1));
+        col.addView(crumbScroll, new LinearLayout.LayoutParams(-1, Ui.dp(act, ROW_DP)));
         list = new ListView(act);
         list.setDivider(null);
         list.setDividerHeight(0);
         list.setSelector(android.R.color.transparent);
         list.setVerticalScrollBarEnabled(false);
         list.setAdapter(adapter);
-        right.addView(list, new FrameLayout.LayoutParams(-1, -1));
+        col.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        right.addView(col, new FrameLayout.LayoutParams(-1, -1));
         empty = Ui.text(act, "", 15, Ui.T3);
         empty.setGravity(Gravity.CENTER);
         right.addView(empty, new FrameLayout.LayoutParams(-1, -1));
@@ -131,37 +150,69 @@ final class ManualContentsView {
         return root;
     }
 
-    /** Called when Contents is shown or the manuals changed: rebuilds the sources in the background. */
+    /** Called when Contents is shown or the manuals changed: gets the (cached) trees in the background. */
     void refresh() {
         if (root == null || loading) return;
         loading = true;
         final int gen = ++generation;
         load.execute(() -> {
             List<ManualContents.Source> ss;
-            try { ss = store.contents(); } catch (RuntimeException | OutOfMemoryError e) { ss = new ArrayList<>(); }
+            try {
+                ss = store.contents(offline.found());
+                for (ManualContents.Source x : ss) x.nodeCount();      // builds each search index off the main thread
+            } catch (RuntimeException | OutOfMemoryError e) { ss = new ArrayList<>(); }
             final List<ManualContents.Source> fs = ss;
             main.post(() -> {
                 loading = false;
                 if (gen != generation) return;
+                boolean same = fs == sources;
                 sources = fs;
                 loaded = true;
                 boolean known = false;
                 for (ManualContents.Source x : sources) if (x.id.equals(sourceId)) known = true;
                 if (!inited || (sourceId != null && !known)) sourceId = firstSourceId();
                 inited = true;
+                if (!same) restoreCur();
                 rebuildChips();
                 refilter();
             });
         });
     }
 
-    private boolean inited;
-
     private String firstSourceId() { return sources.isEmpty() ? null : sources.get(0).id; }
 
     void close() {
         generation++;
         thumbs.execute(this::closeRenderer);
+    }
+
+    /** Android Back: up one folder. False at a chapter (or while nothing is chosen), so the screen can leave Contents. */
+    boolean up() {
+        if (root == null || !words.isEmpty() || cur == null || cur.depth() <= 1) return false;
+        go(cur.parent);
+        return true;
+    }
+
+    // ---------------- selection ----------------
+
+    private void restoreCur() {
+        ManualContents.Entry found = null;
+        if (curSource != null) for (ManualContents.Source s : sources) if (s.id.equals(curSource)) found = s.find(curNames);
+        cur = found;
+    }
+
+    private void remember() {
+        curNames = new ArrayList<>();
+        curSource = cur == null ? null : cur.sourceId;
+        if (cur != null) for (ManualContents.Entry e : cur.path()) curNames.add(e.name);
+    }
+
+    private void go(ManualContents.Entry e) {
+        cur = e;
+        selChapter = e == null ? null : e.chapter;
+        remember();
+        rebuildChapters();
+        rebuildItems();
     }
 
     // ---------------- left side ----------------
@@ -175,7 +226,7 @@ final class ManualContentsView {
     private TextView chip(String label, boolean on, String id) {
         TextView c = Ui.chip(act, label, false, Ui.BTN, on ? Ui.T1 : Ui.T2, v -> {
             sourceId = id;
-            chapterKey = null;
+            cur = null;
             rebuildChips();
             refilter();
         });
@@ -183,25 +234,36 @@ final class ManualContentsView {
         return c;
     }
 
-    private static String key(ManualContents.Chapter c) { return c.sourceId + "\u0000" + c.name; }
-
     private void refilter() {
         if (root == null) return;
         String q = filter.getText().toString();
         words = ManualSearch.words(q);
-        shown = ManualContents.filter(sources, sourceId, q);
-        boolean has = false;
-        for (ManualContents.Chapter c : shown) if (key(c).equals(chapterKey)) has = true;
-        if (!has) chapterKey = shown.isEmpty() ? null : key(shown.get(0));
+        hits = ManualContents.search(sources, sourceId, q);
+        chapterRows = new ArrayList<>();
+        if (words.isEmpty()) {
+            for (ManualContents.Source s : sources) if (sourceId == null || sourceId.equals(s.id)) chapterRows.addAll(s.chapters);
+            boolean ok = cur != null && chapterRows.contains(cur.chapter);
+            if (!ok) cur = chapterRows.isEmpty() ? null : chapterRows.get(0);
+            selChapter = cur == null ? null : cur.chapter;
+            remember();
+        } else {
+            for (ManualContents.Hits h : hits) chapterRows.add(h.chapter);
+            if (selChapter == null || !chapterRows.contains(selChapter)) selChapter = chapterRows.isEmpty() ? null : chapterRows.get(0);
+        }
         rebuildChapters();
-        rebuildItems(false);
+        rebuildItems();
+    }
+
+    private int hitCount(ManualContents.Entry chapter) {
+        for (ManualContents.Hits h : hits) if (h.chapter == chapter) return h.hits.size();
+        return 0;
     }
 
     private void rebuildChapters() {
         chapterBox.removeAllViews();
-        boolean all = sourceId == null;
-        for (ManualContents.Chapter c : shown) {
-            boolean sel = key(c).equals(chapterKey);
+        boolean all = sourceId == null && sources.size() > 1, query = !words.isEmpty();
+        for (ManualContents.Entry c : chapterRows) {
+            boolean sel = c == selChapter;
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -209,83 +271,104 @@ final class ManualContentsView {
             View bar = new View(act);
             bar.setBackgroundColor(sel ? Ui.ACCENT : Color.TRANSPARENT);
             row.addView(bar, new LinearLayout.LayoutParams(Ui.dp(act, 2), -1));
-            SpannableString name = highlight(c.name);
-            TextView t = Ui.text(act, name, 15, Ui.T1);
+            TextView t = Ui.text(act, highlight(c.name), 15, Ui.T1);
             t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
             row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
             ((LinearLayout.LayoutParams) t.getLayoutParams()).setMargins(Ui.dp(act, 12), 0, Ui.dp(act, 8), 0);
             if (all) {
-                TextView src = Ui.text(act, c.sourceName.replace("charm.li ", ""), 12, Ui.T3);
+                TextView src = Ui.text(act, sourceName(c).replace("charm.li ", ""), 12, Ui.T3);
                 src.setSingleLine(true);
                 row.addView(src, Ui.lp(-2, -2, 0, 0, 12, 0, act));
             }
-            TextView n = Ui.text(act, String.format(Locale.US, "%,d", c.count()), 13, Ui.T3);
+            TextView n = Ui.text(act, String.format(Locale.US, "%,d", query ? hitCount(c) : c.count()), 13, Ui.T3);
             n.setGravity(Gravity.END);
             n.setMinWidth(Ui.dp(act, 36));
             row.addView(n, Ui.lp(-2, -2, 0, 0, 12, 0, act));
             row.setOnClickListener(v -> {
-                chapterKey = key(c);
-                rebuildChapters();
-                if (words.isEmpty()) rebuildItems(false);
-                else scrollTo(c);
+                if (query) { selChapter = c; rebuildChapters(); scrollTo(c); }
+                else go(c);
             });
-            chapterBox.addView(row, new LinearLayout.LayoutParams(-1, Ui.dp(act, CHAPTER_ROW_DP)));
+            chapterBox.addView(row, new LinearLayout.LayoutParams(-1, Ui.dp(act, ROW_DP)));
         }
+    }
+
+    private String sourceName(ManualContents.Entry e) {
+        for (ManualContents.Source s : sources) if (s.id.equals(e.sourceId)) return s.name;
+        return "";
     }
 
     // ---------------- right side ----------------
 
     private static final class Item {
-        static final int CHAPTER = 0, GROUP = 1, TILES = 2, NOTE = 3;
+        static final int NOTE = 0, HEADER = 1, ROW = 2, OPEN = 3;
         final int type;
-        final String text, sub;
-        final ManualContents.Topic a, b;
-        final String chapterKey;
-        Item(int type, String text, String sub, ManualContents.Topic a, ManualContents.Topic b, String chapterKey) {
-            this.type = type; this.text = text; this.sub = sub; this.a = a; this.b = b; this.chapterKey = chapterKey;
-        }
+        final String text;
+        final ManualContents.Entry e;
+        final boolean hit;
+        Item(int type, String text, ManualContents.Entry e, boolean hit) { this.type = type; this.text = text; this.e = e; this.hit = hit; }
     }
 
-    private void rebuildItems(boolean keepScroll) {
+    private void rebuildItems() {
         items = new ArrayList<>();
-        int total = 0, built = 0;
         boolean query = !words.isEmpty();
-        List<ManualContents.Chapter> use = new ArrayList<>();
-        if (query) use.addAll(shown);
-        else for (ManualContents.Chapter c : shown) if (key(c).equals(chapterKey)) use.add(c);
-        for (ManualContents.Chapter c : use) total += c.count();
-        if (query && !use.isEmpty())
-            items.add(new Item(Item.NOTE, String.format(Locale.US, "%,d topics in %,d %s", total, use.size(), use.size() == 1 ? "chapter" : "chapters"), null, null, null, null));
-        for (ManualContents.Chapter c : use) {
-            if (built >= MAX_TILES) break;
-            boolean saveHint = !c.groups.isEmpty() && !c.groups.get(0).topics.isEmpty() && c.groups.get(0).topics.get(0).url != null;
-            String sub = String.format(Locale.US, "%,d %s", c.count(), c.count() == 1 ? "topic" : "topics")
-                    + (query && sources.size() > 1 ? " · " + c.sourceName : "")
-                    + (!query && saveHint ? " · green edge means saved on the tablet" : "");
-            items.add(new Item(Item.CHAPTER, c.name, sub, null, null, key(c)));
-            for (ManualContents.Group g : c.groups) {
-                if (built >= MAX_TILES) break;
-                if (!g.name.isEmpty()) items.add(new Item(Item.GROUP, g.name, null, null, null, null));
-                for (int i = 0; i < g.topics.size() && built < MAX_TILES; i += 2) {
-                    ManualContents.Topic a = g.topics.get(i), b = i + 1 < g.topics.size() ? g.topics.get(i + 1) : null;
-                    items.add(new Item(Item.TILES, null, null, a, b, null));
-                    built += b == null ? 1 : 2;
+        crumbScroll.setVisibility(query ? View.GONE : View.VISIBLE);
+        if (query) {
+            int total = 0;
+            for (ManualContents.Hits h : hits) total += h.hits.size();
+            if (total > 0)
+                items.add(new Item(Item.NOTE, String.format(Locale.US, "%,d %s in %,d %s", total, total == 1 ? "match" : "matches",
+                        hits.size(), hits.size() == 1 ? "chapter" : "chapters"), null, false));
+            int built = 0;
+            for (ManualContents.Hits h : hits) {
+                if (built >= MAX_ROWS) break;
+                items.add(new Item(Item.HEADER, h.chapter.name, h.chapter, false));
+                for (ManualContents.Entry e : h.hits) {
+                    if (built >= MAX_ROWS) break;
+                    items.add(new Item(Item.ROW, null, e, true));
+                    built++;
                 }
             }
+            if (built >= MAX_ROWS && total > built)
+                items.add(new Item(Item.NOTE, String.format(Locale.US, "Showing the first %,d of %,d. Add a word to narrow it.", built, total), null, false));
+        } else if (cur != null) {
+            rebuildCrumbs();
+            if (cur.openable()) items.add(new Item(Item.OPEN, "Open page", cur, false));
+            int built = 0;
+            for (ManualContents.Entry k : cur.kids) {
+                if (built >= MAX_ROWS) break;
+                items.add(new Item(Item.ROW, null, k, false));
+                built++;
+            }
+            if (cur.kids.size() > built)
+                items.add(new Item(Item.NOTE, String.format(Locale.US, "Showing the first %,d of %,d. Search to find the rest.", built, cur.kids.size()), null, false));
         }
-        if (built >= MAX_TILES && total > built)
-            items.add(new Item(Item.NOTE, String.format(Locale.US, "Showing the first %,d of %,d. Add a word to narrow it.", built, total), null, null, null, null));
         empty.setText(loaded ? (sources.isEmpty() ? "No manuals yet. Import a PDF, or open Search, pick charm.li and get the topic list."
-                : query && shown.isEmpty() ? "No match. Every word must be in a chapter, sub-chapter or topic title." : "") : "Loading contents");
+                : query && hits.isEmpty() ? "No match. Every word must be in the path, and one in the name." : "") : "Loading contents");
         empty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
         adapter.notifyDataSetChanged();
-        if (!keepScroll) list.setSelection(0);
+        list.setSelection(0);
     }
 
-    private void scrollTo(ManualContents.Chapter c) {
+    private void rebuildCrumbs() {
+        crumbRow.removeAllViews();
+        List<ManualContents.Entry> path = cur.path();
+        for (int i = 0; i < path.size(); i++) {
+            final ManualContents.Entry e = path.get(i);
+            boolean last = i == path.size() - 1;
+            if (i > 0) crumbRow.addView(Ui.text(act, ARROW, 15, Ui.T3), Ui.lp(-2, -2, 8, 0, 8, 0, act));
+            TextView t = Ui.text(act, e.name, 15, last ? Ui.T1 : Ui.T2);
+            t.setSingleLine(true);
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            if (!last) t.setOnClickListener(v -> go(e));
+            crumbRow.addView(t, new LinearLayout.LayoutParams(-2, -1));
+        }
+        crumbScroll.post(() -> crumbScroll.fullScroll(View.FOCUS_RIGHT));
+    }
+
+    private void scrollTo(ManualContents.Entry chapter) {
         for (int i = 0; i < items.size(); i++)
-            if (items.get(i).type == Item.CHAPTER && key(c).equals(items.get(i).chapterKey)) { list.setSelection(i); return; }
+            if (items.get(i).type == Item.HEADER && items.get(i).e == chapter) { list.setSelection(i); return; }
     }
 
     private SpannableString highlight(String text) {
@@ -296,9 +379,21 @@ final class ManualContentsView {
         return sp;
     }
 
-    private void open(ManualContents.Topic t) {
-        if (t.url != null) opener.charm(t.url);
-        else opener.pdf(t.sourceId, Math.max(1, t.page));
+    private void open(ManualContents.Entry e) {
+        if (e.url != null) opener.charm(e.url);
+        else opener.pdf(e.sourceId, Math.max(1, e.page));
+    }
+
+    /** A folder opens one level deeper; with a search showing, the box is cleared so the folder's own contents appear. */
+    private void tap(ManualContents.Entry e) {
+        if (e.folder()) {
+            boolean query = !words.isEmpty();
+            cur = e;
+            selChapter = e.chapter;
+            remember();
+            if (query) filter.setText("");              // refilters, and keeps cur because its chapter is listed
+            else { rebuildChapters(); rebuildItems(); }
+        } else open(e);
     }
 
     private final class Adapter extends BaseAdapter {
@@ -312,20 +407,17 @@ final class ManualContentsView {
         public View getView(int pos, View convert, ViewGroup parent) {
             Item it = items.get(pos);
             switch (it.type) {
-                case Item.CHAPTER: {
+                case Item.HEADER: {
                     LinearLayout v = convert instanceof LinearLayout ? (LinearLayout) convert : new LinearLayout(act);
                     v.removeAllViews();
-                    v.setOrientation(LinearLayout.VERTICAL);
-                    v.setPadding(0, Ui.dp(act, pos == 0 ? 0 : 16), 0, Ui.dp(act, 8));
-                    v.addView(Ui.text(act, highlight(it.text), 22, Ui.T1));
-                    v.addView(Ui.text(act, it.sub, 13, Ui.T2), Ui.lp(-2, -2, 0, 4, 0, 0, act));
+                    v.setOrientation(LinearLayout.HORIZONTAL);
+                    v.setGravity(Gravity.CENTER_VERTICAL);
+                    v.setPadding(0, Ui.dp(act, pos <= 1 ? 0 : 16), 0, 0);
+                    v.setMinimumHeight(Ui.dp(act, ROW_DP));
+                    String label = sources.size() > 1 ? it.text + "  " + sourceName(it.e) : it.text;
+                    v.addView(Ui.text(act, label, 15, Ui.T2), new LinearLayout.LayoutParams(0, -2, 1f));
+                    v.addView(Ui.text(act, String.format(Locale.US, "%,d", hitCount(it.e)), 13, Ui.T3));
                     return v;
-                }
-                case Item.GROUP: {
-                    TextView t = convert instanceof TextView ? (TextView) convert : Ui.text(act, "", 15, Ui.T2);
-                    t.setText(highlight(it.text));
-                    t.setPadding(0, Ui.dp(act, 16), 0, Ui.dp(act, 8));
-                    return t;
                 }
                 case Item.NOTE: {
                     TextView t = convert instanceof TextView ? (TextView) convert : Ui.text(act, "", 13, Ui.T2);
@@ -333,70 +425,80 @@ final class ManualContentsView {
                     t.setPadding(0, Ui.dp(act, 8), 0, Ui.dp(act, 8));
                     return t;
                 }
-                default: {
-                    LinearLayout row = convert instanceof LinearLayout ? (LinearLayout) convert : new LinearLayout(act);
-                    row.removeAllViews();
-                    row.setOrientation(LinearLayout.HORIZONTAL);
-                    row.setPadding(0, 0, 0, Ui.dp(act, 8));
-                    row.addView(tile(it.a), new LinearLayout.LayoutParams(0, Ui.dp(act, TILE_DP), 1f));
-                    View second = it.b == null ? new View(act) : tile(it.b);
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(act, TILE_DP), 1f);
-                    lp.setMargins(Ui.dp(act, 8), 0, 0, 0);
-                    row.addView(second, lp);
-                    return row;
+                case Item.OPEN: {
+                    TextView t = Ui.text(act, it.text, 15, Ui.ACCENT);
+                    t.setGravity(Gravity.CENTER_VERTICAL);
+                    t.setOnClickListener(v -> open(it.e));
+                    t.setLayoutParams(new AbsListView.LayoutParams(-1, Ui.dp(act, ROW_DP)));
+                    return t;
                 }
+                default:
+                    return row(it);
             }
         }
     }
 
-    private View tile(ManualContents.Topic t) {
-        boolean saved = t.url != null && (offline.has(t.url) || store.archiveFile(t.url).exists());
-        boolean pic = isThumbSource(t);
-        LinearLayout tile = new LinearLayout(act);
-        tile.setOrientation(LinearLayout.HORIZONTAL);
-        tile.setGravity(Gravity.CENTER_VERTICAL);
-        tile.setBackground(Ui.shape(act, Ui.PANEL, 8, 0));
+    private View row(Item it) {
+        ManualContents.Entry e = it.e;
+        boolean pic = !e.folder() && e.url == null && isThumbSource(e);
+        boolean saved = e.url != null && (offline.has(e.url) || store.archiveFile(e.url).exists());
+        int h = it.hit ? HIT_DP : pic ? THUMB_ROW_DP : ROW_DP;
+        LinearLayout r = new LinearLayout(act);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
         View edge = new View(act);
-        edge.setBackground(Ui.shape(act, saved ? Ui.GREEN : Color.TRANSPARENT, 2, 0));
-        tile.addView(edge, Ui.lp(Ui.dp(act, 2), -1, 0, 0, 0, 0, act));
-        ((LinearLayout.LayoutParams) edge.getLayoutParams()).setMargins(0, Ui.dp(act, 4), 0, Ui.dp(act, 4));
+        edge.setBackground(Ui.shape(act, saved ? Ui.GREEN : Color.TRANSPARENT, 1, 0));
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(Ui.dp(act, 2), Ui.dp(act, 24));
+        r.addView(edge, elp);
         if (pic) {
             ImageView iv = new ImageView(act);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             iv.setBackgroundColor(Ui.BTN);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(act, 40), Ui.dp(act, 52));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(act, 28), Ui.dp(act, 40));
             lp.setMargins(Ui.dp(act, 8), 0, 0, 0);
-            tile.addView(iv, lp);
-            setThumb(iv, t);
+            r.addView(iv, lp);
+            setThumb(iv, e);
         }
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = Ui.text(act, highlight(t.title), 15, Ui.T1);
+        TextView title = Ui.text(act, it.hit ? highlight(e.name) : e.name, 15, Ui.T1);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(title);
-        if (!t.sub.isEmpty()) {
-            TextView sub = Ui.text(act, highlight(t.sub), 13, Ui.T2);
+        if (it.hit) {
+            TextView sub = Ui.text(act, highlight(e.pathText(true)), 13, Ui.T3);
             sub.setSingleLine(true);
-            sub.setEllipsize(TextUtils.TruncateAt.END);
-            col.addView(sub, Ui.lp(-2, -2, 0, 4, 0, 0, act));
+            sub.setEllipsize(TextUtils.TruncateAt.START);
+            col.addView(sub, Ui.lp(-2, -2, 0, 2, 0, 0, act));
         }
-        tile.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        r.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
         ((LinearLayout.LayoutParams) col.getLayoutParams()).setMargins(Ui.dp(act, 12), 0, Ui.dp(act, 8), 0);
-        tile.setOnClickListener(v -> open(t));
-        return tile;
+        if (e.folder()) {
+            TextView n = Ui.text(act, String.format(Locale.US, "%,d", e.count()), 13, Ui.T3);
+            n.setGravity(Gravity.END);
+            r.addView(n, Ui.lp(-2, -2, 0, 0, 8, 0, act));
+            r.addView(Ui.text(act, ARROW, 18, Ui.T3), Ui.lp(-2, -2, 0, 0, 8, 0, act));
+        }
+        View line = new View(act);
+        line.setBackgroundColor(Ui.EDGE);
+        LinearLayout wrap = new LinearLayout(act);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.addView(r, new LinearLayout.LayoutParams(-1, Ui.dp(act, h) - 1));
+        wrap.addView(line, new LinearLayout.LayoutParams(-1, 1));
+        wrap.setOnClickListener(v -> tap(e));
+        wrap.setLayoutParams(new AbsListView.LayoutParams(-1, Ui.dp(act, h)));
+        return wrap;
     }
 
-    private boolean isThumbSource(ManualContents.Topic t) {
-        if (t.url != null) return false;
-        for (ManualContents.Source s : sources) if (s.id.equals(t.sourceId)) return s.thumbs;
+    private boolean isThumbSource(ManualContents.Entry e) {
+        for (ManualContents.Source s : sources) if (s.id.equals(e.sourceId)) return s.thumbs;
         return false;
     }
 
     // ---------------- page thumbnails ----------------
 
-    private void setThumb(ImageView iv, ManualContents.Topic t) {
+    private void setThumb(ImageView iv, ManualContents.Entry t) {
         final String k = t.sourceId + "_" + t.page;
         Bitmap b = thumbCache.get(k);
         if (b == null) {

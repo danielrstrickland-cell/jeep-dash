@@ -3,58 +3,115 @@ package com.strickland.jeepdash.core;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * The Contents view of the Manual tab: every manual as chapters, sub-chapters and topics. charm.li comes from the
- * stored topic addresses (one source per vehicle), a PDF from its outline (bookmarks) or, with none, from runs of
- * 25 pages. Also the filter box: every word must be in the chapter, sub-chapter or topic title.
+ * The Contents view of the Manual tab: every manual as a tree of any depth. charm.li comes from the stored topic
+ * addresses (one source per vehicle; every folder of an address is a level), a PDF from its outline (bookmarks, any
+ * depth) or, with none, from runs of 25 pages. Also the search box: every word must be in the path of an entry and at
+ * least one in its own name, so a folder hit does not drag all its children along.
  */
 public final class ManualContents {
     private ManualContents() { }
 
     public static final int PAGES_PER_CHAPTER = 25;
-    private static final String RD = "Repair and Diagnosis", PL = "Parts and Labor", SEP = " · ";
+    private static final String RD = "Repair and Diagnosis", PL = "Parts and Labor", ARROW = " \u203a ";
 
-    public static final class Topic {
-        public final String title, sub, url, sourceId;   // sub: the small line; url for charm.li, page (1-based) for a PDF
-        public final int page;
-        String low;
-        public Topic(String title, String sub, String url, String sourceId, int page) {
-            this.title = title; this.sub = sub; this.url = url; this.sourceId = sourceId; this.page = page;
+    /**
+     * One row of the tree. A folder has kids; a page has a url (charm.li) or a page number (PDF, 1-based). A folder
+     * may be a page too (its address is a topic): the view then shows an "Open page" row first.
+     */
+    public static final class Entry {
+        public final String sourceId;
+        public final Entry parent;                       // null only for a source's hidden root
+        public final Entry chapter;                      // the level-1 ancestor (itself for a chapter)
+        public final List<Entry> kids = new ArrayList<>();
+        public String name;
+        public String url;
+        public int page;
+        int leaves;
+        String low, pathLow;
+
+        Entry(String sourceId, Entry parent, String name) {
+            this.sourceId = sourceId; this.parent = parent; this.name = name;
+            this.chapter = parent == null ? this : parent.parent == null ? this : parent.chapter;
         }
-    }
 
-    /** A sub-chapter heading and its topics (name is empty when the chapter has no sub-chapters). */
-    public static final class Group {
-        public final String name;
-        public final List<Topic> topics;
-        public Group(String name, List<Topic> topics) { this.name = name; this.topics = topics; }
-    }
+        public boolean folder() { return !kids.isEmpty(); }
+        public boolean openable() { return url != null || page > 0; }
+        /** Pages below (1 for a page with nothing under it). */
+        public int count() { return leaves; }
+        public int depth() { int d = 0; for (Entry e = this; e.parent != null; e = e.parent) d++; return d; }
 
-    public static final class Chapter {
-        public final String name, sourceId, sourceName;
-        public final List<Group> groups;
-        public Chapter(String name, String sourceId, String sourceName, List<Group> groups) {
-            this.name = name; this.sourceId = sourceId; this.sourceName = sourceName; this.groups = groups;
+        /** The chain from the chapter down to this entry. */
+        public List<Entry> path() {
+            List<Entry> out = new ArrayList<>();
+            for (Entry e = this; e != null && e.parent != null; e = e.parent) out.add(0, e);
+            return out;
         }
-        public int count() { int n = 0; for (Group g : groups) n += g.topics.size(); return n; }
+
+        /** "Transmission and Drivetrain \u203a Transfer Case", the entry's own name last unless excludeSelf. */
+        public String pathText(boolean excludeSelf) {
+            List<Entry> p = path();
+            if (excludeSelf && !p.isEmpty()) p.remove(p.size() - 1);
+            StringBuilder b = new StringBuilder();
+            for (Entry e : p) { if (b.length() > 0) b.append(ARROW); b.append(e.name); }
+            return b.toString();
+        }
+
+        String low() { if (low == null) low = name.toLowerCase(Locale.ROOT); return low; }
+
+        String pathLow() {
+            if (pathLow == null) pathLow = parent == null || parent.parent == null ? low() : parent.pathLow() + " " + low();
+            return pathLow;
+        }
     }
 
     public static final class Source {
         public final String id, name;
-        public final boolean pdf, thumbs;                // thumbs: a PDF with no outline, so tiles are page pictures
-        public final List<Chapter> chapters;
-        public Source(String id, String name, boolean pdf, boolean thumbs, List<Chapter> chapters) {
-            this.id = id; this.name = name; this.pdf = pdf; this.thumbs = thumbs; this.chapters = chapters;
+        public final boolean pdf, thumbs;                // thumbs: a PDF with no outline, so rows carry page pictures
+        public final Entry root;                         // hidden; its kids are the chapters
+        public final List<Entry> chapters;
+        private List<Entry> flat;
+        Source(String id, String name, boolean pdf, boolean thumbs, Entry root) {
+            this.id = id; this.name = name; this.pdf = pdf; this.thumbs = thumbs; this.root = root; this.chapters = root.kids;
+            finish(root);
         }
-        public int count() { int n = 0; for (Chapter c : chapters) n += c.count(); return n; }
+        public int count() { int n = 0; for (Entry c : chapters) n += c.count(); return n; }
+        /** Every entry below the root, in reading order (built once). */
+        synchronized List<Entry> flat() {
+            if (flat == null) { List<Entry> l = new ArrayList<>(); walk(root, l); flat = l; }
+            return flat;
+        }
+        /** The entry with these names from the chapter down, or null. */
+        public Entry find(List<String> names) {
+            Entry cur = root;
+            for (String n : names) {
+                Entry next = null;
+                for (Entry k : cur.kids) if (k.name.equals(n)) { next = k; break; }
+                if (next == null) return null;
+                cur = next;
+            }
+            return cur == root ? null : cur;
+        }
+        public int maxDepth() { int m = 0; for (Entry e : flat()) m = Math.max(m, e.depth()); return m; }
+        public int nodeCount() { return flat().size(); }
+    }
+
+    private static void walk(Entry e, List<Entry> out) {
+        for (Entry k : e.kids) { out.add(k); walk(k, out); }
+    }
+
+    private static int finish(Entry e) {
+        if (e.kids.isEmpty()) { e.leaves = 1; return 1; }
+        int n = 0;
+        for (Entry k : e.kids) n += finish(k);
+        e.leaves = n;
+        return n;
     }
 
     /** One bookmark of a PDF: a title, the 1-based page it points to (0 when it points nowhere) and its children. */
@@ -83,12 +140,16 @@ public final class ManualContents {
 
     private static final class Builder {
         final String id, name;
-        final Map<String, Map<String, List<Topic>>> chapters = new LinkedHashMap<>();
-        final Set<String> seen = new HashSet<>();
-        Builder(String id, String name) { this.id = id; this.name = name; }
+        final Entry root;
+        final Map<String, Entry> by = new HashMap<>();
+        Builder(String id, String name) { this.id = id; this.name = name; root = new Entry(id, null, ""); }
     }
 
-    /** One source per vehicle (year and model folders), oldest first. Addresses that are not topic pages are skipped. */
+    /**
+     * One source per vehicle (year and model folders), oldest first, each a tree of every folder level. Repair and
+     * Diagnosis folders are the chapters; Parts and Labor is one chapter holding its folders. Addresses that are not
+     * under a vehicle's two sections are skipped. A folder whose own address is a topic keeps that address.
+     */
     public static List<Source> charm(List<CharmTopics.Topic> topics) {
         Map<String, Builder> by = new TreeMap<>();
         for (CharmTopics.Topic t : topics) {
@@ -96,48 +157,41 @@ public final class ManualContents {
             if (s.size() < 5 || !s.get(0).equals("Jeep") || !s.get(1).matches("\\d{4}")) continue;
             boolean parts = s.get(3).equals(PL);
             if (!parts && !s.get(3).equals(RD)) continue;
-            List<String> f = s.subList(4, s.size());
-            String chapter, group, rest;
-            if (parts) {                                   // Parts and Labor is one chapter, its first folder is the sub-chapter
-                chapter = PL;
-                group = f.get(0);
-                rest = restOf(f, 1, t.title);
-            } else {
-                if (f.size() < 2) continue;                // a chapter's own folder page, not a topic
-                chapter = f.get(0);
-                group = f.size() >= 3 ? f.get(1) : "";
-                rest = restOf(f, 2, t.title);
-            }
+            List<String> names = new ArrayList<>();
+            if (parts) names.add(PL);
+            names.addAll(s.subList(4, s.size()));
             String key = s.get(1) + "/" + s.get(2);
             Builder b = by.get(key);
             if (b == null) { b = new Builder("charm:" + key, CharmCrawl.sourceLabel(t.url)); by.put(key, b); }
-            if (!b.seen.add(chapter + "\u0000" + group + "\u0000" + t.title + "\u0000" + rest)) continue;   // same title and path
-            b.chapters.computeIfAbsent(chapter, k -> new LinkedHashMap<>()).computeIfAbsent(group, k -> new ArrayList<>())
-                    .add(new Topic(t.title, rest, t.url, b.id, 0));
+            Entry cur = b.root;
+            StringBuilder k = new StringBuilder(parts ? "P" : "R");
+            for (String n : names) {
+                k.append('\u0000').append(n);
+                String kk = k.toString();
+                Entry e = b.by.get(kk);
+                if (e == null) { e = new Entry(b.id, cur, n); cur.kids.add(e); b.by.put(kk, e); }
+                cur = e;
+            }
+            if (cur.url == null) {
+                cur.url = t.url;
+                if (!t.title.trim().isEmpty()) cur.name = t.title.trim();
+            }
         }
         List<Source> out = new ArrayList<>();
         for (Builder b : by.values()) {
-            List<Chapter> cs = new ArrayList<>();
-            for (Map.Entry<String, Map<String, List<Topic>>> c : b.chapters.entrySet()) {
-                List<Group> gs = new ArrayList<>();
-                for (Map.Entry<String, List<Topic>> g : c.getValue().entrySet()) gs.add(new Group(g.getKey(), g.getValue()));
-                gs.sort((x, y) -> x.name.compareToIgnoreCase(y.name));
-                cs.add(new Chapter(c.getKey(), b.id, b.name, gs));
-            }
-            cs.sort((x, y) -> {
-                int d = Integer.compare(rank(x.name), rank(y.name));
-                return d != 0 ? d : x.name.compareToIgnoreCase(y.name);
-            });
-            out.add(new Source(b.id, b.name, false, false, cs));
+            sortKids(b.root, true);
+            out.add(new Source(b.id, b.name, false, false, b.root));
         }
         return out;
     }
 
-    /** The folders from index "from" up to the page's own folder (the last one, when it is the title), joined with a dot. */
-    private static String restOf(List<String> f, int from, String title) {
-        int end = f.size();
-        if (end > from && f.get(end - 1).equalsIgnoreCase(title)) end--;
-        return from < end ? String.join(SEP, f.subList(from, end)) : "";
+    private static void sortKids(Entry e, boolean chapters) {
+        if (chapters) e.kids.sort((x, y) -> {
+            int d = Integer.compare(rank(x.name), rank(y.name));
+            return d != 0 ? d : x.name.compareToIgnoreCase(y.name);
+        });
+        else e.kids.sort((x, y) -> x.name.compareToIgnoreCase(y.name));
+        for (Entry k : e.kids) if (!k.kids.isEmpty()) sortKids(k, false);
     }
 
     private static final String[] ORDER = {"maintenance", "engine cooling and exhaust", "transmission and drivetrain",
@@ -154,83 +208,73 @@ public final class ManualContents {
 
     // ---------------- PDFs ----------------
 
-    /** A PDF with an outline: top-level bookmarks are chapters, their children sub-chapters, deeper ones tiles under them. */
+    /** A PDF with an outline: top-level bookmarks are chapters; their children, to any depth, are the levels below. */
     public static Source pdfOutline(String id, String name, List<Node> outline) {
-        List<Chapter> cs = new ArrayList<>();
-        for (Node top : outline) {
-            List<Group> gs = new ArrayList<>();
-            if (top.children.isEmpty()) {
-                List<Topic> one = new ArrayList<>();
-                one.add(new Topic(top.title, "", null, id, top.page));
-                gs.add(new Group("", one));
-            } else {
-                List<Topic> loose = new ArrayList<>();
-                for (Node sub : top.children) {
-                    if (sub.children.isEmpty()) { loose.add(new Topic(sub.title, "", null, id, sub.page)); continue; }
-                    List<Topic> ts = new ArrayList<>();
-                    ts.add(new Topic(sub.title, "", null, id, sub.page));
-                    flatten(sub.children, "", id, ts);
-                    gs.add(new Group(sub.title, ts));
-                }
-                if (!loose.isEmpty()) gs.add(0, new Group("", loose));
-            }
-            cs.add(new Chapter(top.title, id, name, gs));
-        }
-        return new Source(id, name, true, false, cs);
+        Entry root = new Entry(id, null, "");
+        addNodes(root, outline, id);
+        return new Source(id, name, true, false, root);
     }
 
-    private static void flatten(List<Node> nodes, String path, String id, List<Topic> out) {
+    private static void addNodes(Entry parent, List<Node> nodes, String id) {
         for (Node n : nodes) {
-            out.add(new Topic(n.title, path, null, id, n.page));
-            if (!n.children.isEmpty()) flatten(n.children, path.isEmpty() ? n.title : path + SEP + n.title, id, out);
+            Entry e = new Entry(id, parent, n.title);
+            e.page = n.page;
+            parent.kids.add(e);
+            if (!n.children.isEmpty()) addNodes(e, n.children, id);
         }
     }
 
-    /** A PDF with no outline: "Pages 1-25", "Pages 26-50" ...; each tile is a page, titled by its first text line. */
+    /** A PDF with no outline: "Pages 1-25", "Pages 26-50" ...; each row is a page, titled by its first text line. */
     public static Source pdfPages(String id, String name, List<String> pageTexts) {
-        List<Chapter> cs = new ArrayList<>();
+        Entry root = new Entry(id, null, "");
         int n = pageTexts.size();
         for (int from = 1; from <= n; from += PAGES_PER_CHAPTER) {
             int to = Math.min(n, from + PAGES_PER_CHAPTER - 1);
-            List<Topic> ts = new ArrayList<>();
-            for (int p = from; p <= to; p++)
-                ts.add(new Topic(ManualSearch.titleLine(pageTexts.get(p - 1), "Page " + p), "Page " + p, null, id, p));
-            List<Group> gs = new ArrayList<>();
-            gs.add(new Group("", ts));
-            cs.add(new Chapter("Pages " + from + "-" + to, id, name, gs));
+            Entry c = new Entry(id, root, "Pages " + from + "-" + to);
+            root.kids.add(c);
+            for (int p = from; p <= to; p++) {
+                Entry e = new Entry(id, c, ManualSearch.titleLine(pageTexts.get(p - 1), "Page " + p));
+                e.page = p;
+                c.kids.add(e);
+            }
         }
-        return new Source(id, name, true, true, cs);
+        return new Source(id, name, true, true, root);
     }
 
-    // ---------------- filter ----------------
+    // ---------------- search ----------------
+
+    /** The matches inside one chapter, in reading order. */
+    public static final class Hits {
+        public final Entry chapter;
+        public final List<Entry> hits = new ArrayList<>();
+        Hits(Entry chapter) { this.chapter = chapter; }
+    }
 
     /**
-     * The chapters of the chosen source (null = all sources) that have a topic matching every word of the query, each
-     * holding only its matching topics. An empty query returns every chapter whole.
+     * Entries of the chosen source (null = all) whose path holds every word of the query and whose own name holds at
+     * least one, grouped by chapter. An empty query returns an empty list (the view then browses the tree).
      */
-    public static List<Chapter> filter(List<Source> sources, String sourceId, String query) {
+    public static List<Hits> search(List<Source> sources, String sourceId, String query) {
         List<String> ws = ManualSearch.words(query);
-        List<Chapter> out = new ArrayList<>();
+        List<Hits> out = new ArrayList<>();
+        if (ws.isEmpty()) return out;
         for (Source s : sources) {
             if (sourceId != null && !sourceId.equals(s.id)) continue;
-            for (Chapter c : s.chapters) {
-                if (ws.isEmpty()) { out.add(c); continue; }
-                String cl = c.name.toLowerCase(Locale.ROOT);
-                List<Group> gs = new ArrayList<>();
-                for (Group g : c.groups) {
-                    String gl = cl + " " + g.name.toLowerCase(Locale.ROOT);
-                    List<Topic> ts = null;
-                    for (Topic t : g.topics) {
-                        if (t.low == null) t.low = t.title.toLowerCase(Locale.ROOT);
-                        boolean all = true;
-                        for (String w : ws) if (!gl.contains(w) && !t.low.contains(w)) { all = false; break; }
-                        if (!all) continue;
-                        if (ts == null) ts = new ArrayList<>();
-                        ts.add(t);
-                    }
-                    if (ts != null) gs.add(new Group(g.name, ts));
+            Hits cur = null;
+            for (Entry e : s.flat()) {
+                String own = e.low(), path = e.pathLow();
+                boolean all = true, any = false;
+                for (String w : ws) {
+                    if (!path.contains(w)) { all = false; break; }
+                    if (own.contains(w)) any = true;
                 }
-                if (!gs.isEmpty()) out.add(new Chapter(c.name, c.sourceId, c.sourceName, gs));
+                if (!all || !any) continue;
+                if (cur == null || cur.chapter != e.chapter) {
+                    cur = null;
+                    for (int i = out.size() - 1; i >= 0 && cur == null; i--) if (out.get(i).chapter == e.chapter) cur = out.get(i);
+                    if (cur == null) { cur = new Hits(e.chapter); out.add(cur); }
+                }
+                cur.hits.add(e);
             }
         }
         return out;

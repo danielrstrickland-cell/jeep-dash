@@ -310,9 +310,9 @@ final class ManualStore {
     }
 
     private static void readOutline(PDDocument d, PDOutlineNode parent, List<ManualContents.Node> out, int depth, int[] count) {
-        if (depth > 6) return;
+        if (depth > 24) return;
         for (PDOutlineItem it : parent.children()) {
-            if (++count[0] > 5000) return;
+            if (++count[0] > 30000) return;
             int page = 0;
             try {
                 PDPage pg = it.findDestinationPage(d);
@@ -356,13 +356,27 @@ final class ManualStore {
         return roots;
     }
 
-    /** What Contents shows: one source per charm.li vehicle, then one per PDF (outline, else runs of 25 pages). */
-    List<ManualContents.Source> contents() {
-        List<ManualContents.Source> out = new ArrayList<>(ManualContents.charm(topics()));
-        for (Manual m : list()) {
+    private List<ManualContents.Source> contentsCache;
+    private String contentsKey = "";
+
+    /**
+     * What Contents shows: one source per charm.li vehicle (topic list plus the sub-pages the download found), then one
+     * per PDF (outline, else runs of 25 pages). Built once and kept until the topics, the found pages or the PDFs change.
+     */
+    synchronized List<ManualContents.Source> contents(List<CharmTopics.Topic> extra) {
+        File tf = new File(charmDir, "topics.txt");
+        StringBuilder k = new StringBuilder().append(tf.lastModified()).append(':').append(tf.length()).append(':').append(extra.size());
+        List<Manual> ms = list();
+        for (Manual m : ms) k.append(':').append(m.id);
+        if (contentsCache != null && k.toString().equals(contentsKey)) return contentsCache;
+        List<CharmTopics.Topic> all = CharmTopics.merge(topics(), extra);
+        List<ManualContents.Source> out = new ArrayList<>(ManualContents.charm(all));
+        for (Manual m : ms) {
             List<ManualContents.Node> o = outline(m.id);
             out.add(o.isEmpty() ? ManualContents.pdfPages(m.id, m.name, pages(m.id)) : ManualContents.pdfOutline(m.id, m.name, o));
         }
+        contentsCache = out;
+        contentsKey = k.toString();
         return out;
     }
 

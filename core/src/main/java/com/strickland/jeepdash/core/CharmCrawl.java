@@ -116,6 +116,36 @@ public final class CharmCrawl {
         return new ArrayList<>(out);
     }
 
+    // ---------------- sub-pages ----------------
+
+    /** True when the address's folders start with all of the parent's folders and add at least one more. */
+    public static boolean isBelow(String parentUrl, String url) {
+        List<String> p = segments(normalize(parentUrl)), c = segments(normalize(url));
+        if (c.size() <= p.size()) return false;
+        for (int i = 0; i < p.size(); i++) if (!p.get(i).equals(c.get(i))) return false;
+        return true;
+    }
+
+    /**
+     * The links of a downloaded page that lead to sub-pages worth fetching: on charm.li, in scope (same vehicle, and for
+     * 1998 only the wanted chapters), and strictly below the page's own address. Parents, siblings, other vehicles,
+     * other sites and files are left out. Addresses are normalized (/Jeep Truck/ becomes /Jeep/), each once.
+     */
+    public static List<CharmTopics.Topic> subPages(String html, String pageUrl) {
+        List<CharmTopics.Topic> out = new ArrayList<>();
+        if (html == null || pageUrl == null) return out;
+        String page = normalize(pageUrl);
+        Set<String> seen = new HashSet<>();
+        for (CharmTopics.Topic t : CharmTopics.parse(html, page)) {
+            String u = normalize(t.url);
+            if (!inScope(u) || !isBelow(page, u) || !seen.add(u)) continue;
+            List<String> s = segments(u);
+            if (s.get(s.size() - 1).toLowerCase(Locale.ROOT).matches(".*\\.(jpe?g|png|gif|svg|webp|bmp|pdf|zip|css|js)")) continue;
+            out.add(CharmTopics.Topic.of(t.title, u));
+        }
+        return out;
+    }
+
     // ---------------- labels ----------------
 
     /** "charm.li 97 5.2" from the year and engine folders; "charm.li" when the address is not a vehicle page. */

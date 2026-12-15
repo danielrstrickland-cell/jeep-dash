@@ -198,7 +198,17 @@ final class ManualPane {
         return root;
     }
 
+    private boolean viewerOn;
+
+    /** Android Back: closes the open page, else goes up a folder in Contents. False when there is nothing to undo. */
+    boolean onBack() {
+        if (root == null) return false;
+        if (viewerOn) { backToResults(); return true; }
+        return contentsOn && contents != null && contents.up();
+    }
+
     private void showViewer(boolean on) {
+        viewerOn = on;
         pageView.setVisibility(on && !webMode ? View.VISIBLE : View.GONE);
         if (webWrap != null) webWrap.setVisibility(on && webMode ? View.VISIBLE : View.GONE);
         placeholder.setVisibility(on ? View.GONE : View.VISIBLE);
@@ -403,7 +413,7 @@ final class ManualPane {
         if (st == CharmDownloadService.State.IDLE) {
             int done = offline.done().size(), total = offline.plan().size();
             if (total == 0) return "";
-            return String.format(Locale.US, "Paused: %,d of %,d pages \u00b7 %s", done, total, CharmDownloadService.size(offline.bytes()));
+            return String.format(Locale.US, "Paused: %,d of %,d found so far \u00b7 %s", done, total, CharmDownloadService.size(offline.bytes()));
         }
         return CharmDownloadService.statusLine();
     }
@@ -439,7 +449,7 @@ final class ManualPane {
         } else if (partial) {
             row2.addView(Ui.button(act, "Resume", true, v -> startDownload()));
         } else if (CharmDownloadService.state != CharmDownloadService.State.DONE) {
-            TextView b = Ui.button(act, "Download full manual (about 6,200 pages, 0.5 to 1 GB, about 3 hours on Wi-Fi)", true, v -> startDownload());
+            TextView b = Ui.button(act, "Download full manual (many thousands of pages, about 1 to 2 GB, several hours over one or two nights on Wi-Fi)", true, v -> startDownload());
             b.setSingleLine(false);
             row2.addView(b, new LinearLayout.LayoutParams(-2, -2));
         }

@@ -143,4 +143,51 @@ public final class CharmCrawlTest {
         T.eq("Transfer Case", h.get(0).title, "given title");
         T.eq(V97 + "A/B/", h.get(0).ref, "ref");
     }
+
+    static String links(String... hrefs) {
+        StringBuilder b = new StringBuilder("<html><body>");
+        for (String h : hrefs) b.append("<a href=\"").append(h).append("\">Link ").append(h.hashCode() & 255).append("</a>");
+        return b.append("</body></html>").toString();
+    }
+
+    public static void subPagesOnlyDescendants() {
+        String page = V97 + "Repair%20and%20Diagnosis/Maintenance/Fluids/Engine%20Oil/";
+        String html = links(
+                page + "Service%20and%20Repair/",                                   // child: kept
+                "Specifications/Capacity%20Specifications/",                       // relative child: kept
+                page + "Service%20and%20Repair/Drain/Plug/",                       // grandchild: kept
+                V97 + "Repair%20and%20Diagnosis/Maintenance/Fluids/",              // parent: dropped
+                V97 + "Repair%20and%20Diagnosis/Maintenance/",                     // grandparent: dropped
+                V97 + "Repair%20and%20Diagnosis/Maintenance/Fluids/Coolant/",      // sibling: dropped
+                V97 + "Repair%20and%20Diagnosis/Maintenance/Fluids/Engine%20Oil%20Extra/",   // look-alike sibling: dropped
+                page,                                                              // itself: dropped
+                V98 + "Repair%20and%20Diagnosis/Powertrain%20Management/Engine%20Oil/X/",   // other vehicle: dropped
+                "https://example.com/Jeep/1997/Grand%20Cherokee%204WD%20V8-5.2L%20VIN%20Y/Repair%20and%20Diagnosis/Maintenance/Fluids/Engine%20Oil/Hack/",   // other site
+                "http://other.test/x/",
+                "#top", "javascript:void(0)",
+                page + "diagram.png",                                              // a file
+                page + "Service%20and%20Repair/");                                 // twice
+        List<CharmTopics.Topic> r = CharmCrawl.subPages(html, page);
+        List<String> urls = new ArrayList<>();
+        for (CharmTopics.Topic t : r) urls.add(t.url);
+        T.eq(Arrays.asList(page + "Service%20and%20Repair/", page + "Specifications/Capacity%20Specifications/",
+                page + "Service%20and%20Repair/Drain/Plug/"), urls, "children and grandchildren only, each once");
+    }
+
+    public static void subPagesJeepTruckAndScope() {
+        String page = V97 + "Repair%20and%20Diagnosis/Maintenance/Fluids/Engine%20Oil/";
+        String truck = "https://charm.li/Jeep%20Truck/1997/Grand%20Cherokee%204WD%20V8-5.2L%20VIN%20Y/Repair%20and%20Diagnosis/Maintenance/Fluids/Engine%20Oil/Service%20and%20Repair/";
+        List<CharmTopics.Topic> r = CharmCrawl.subPages(links(truck), page);
+        T.eq(1, r.size(), "Jeep Truck link kept");
+        T.eq(page + "Service%20and%20Repair/", r.get(0).url, "canonicalized to /Jeep/");
+        T.eq(1, CharmCrawl.subPages(links(page + "A/"), page.replace("/Jeep/", "/Jeep%20Truck/")).size(), "a Jeep Truck page address too");
+        String p98 = V98 + "Repair%20and%20Diagnosis/Powertrain%20Management/Sensors/";
+        T.eq(1, CharmCrawl.subPages(links(p98 + "Map/"), p98).size(), "98 allowed chapter");
+        String b98 = V98 + "Repair%20and%20Diagnosis/Brakes%20and%20Traction%20Control/Pads/";
+        T.eq(0, CharmCrawl.subPages(links(b98 + "Fit/"), b98).size(), "98 chapter not wanted");
+        T.eq(0, CharmCrawl.subPages(null, page).size(), "no html");
+        T.ok(CharmCrawl.isBelow(page, page + "x/"), "below");
+        T.ok(!CharmCrawl.isBelow(page, page), "not itself");
+        T.ok(!CharmCrawl.isBelow(page, V97), "not above");
+    }
 }

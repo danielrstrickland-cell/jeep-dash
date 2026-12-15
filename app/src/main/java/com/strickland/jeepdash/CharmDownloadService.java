@@ -26,7 +26,9 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -168,14 +170,14 @@ public final class CharmDownloadService extends Service {
     }
 
     static String statusLine() {
-        String n = String.format(Locale.US, "%,d of %,d pages · %s", doneCount, totalCount, size(savedBytes));
+        String of = String.format(Locale.US, "%,d of %,d", doneCount, totalCount), mb = size(savedBytes);
         switch (state) {
-            case WAITING_WIFI: return "Waiting for Wi-Fi · " + n;
-            case BACKOFF: return "Site is busy, waiting to retry · " + n;
-            case DONE: return "Downloaded " + n;
+            case WAITING_WIFI: return "Waiting for Wi-Fi \u00b7 " + of + " found so far \u00b7 " + mb;
+            case BACKOFF: return "Site is busy, waiting to retry \u00b7 " + of + " found so far \u00b7 " + mb;
+            case DONE: return "Downloaded " + of + " pages \u00b7 " + mb;
             case LOW_STORAGE: case TIMED_OUT: case ERROR: return message;
-            case PAUSED: return "Paused · " + n;
-            default: return "Downloading: " + n;
+            case PAUSED: return "Paused \u00b7 " + of + " found so far \u00b7 " + mb;
+            default: return "Downloading: " + of + " found so far \u00b7 " + mb;
         }
     }
 
@@ -323,23 +325,40 @@ public final class CharmDownloadService extends Service {
     private void run() {
         try {
             ensureLists();
+            // the queue: every planned topic, then the sub-pages found earlier (kept in found.txt), then sub-pages
+            // hiding in pages saved before the download looked for them
             List<String> plan = CharmCrawl.plan(manuals.topics());
-            store.savePlan(plan);
+            Set<String> known = new HashSet<>(plan);
+            ArrayDeque<String> queue = new ArrayDeque<>(plan);
+            for (CharmTopics.Topic t : store.found()) {
+                String u = CharmCrawl.normalize(t.url);
+                if (CharmCrawl.inScope(u) && known.add(u)) queue.add(u);
+            }
             Set<String> done = store.done();
-            totalCount = plan.size();
+            rescanSaved(done, known, queue);
+            store.savePlan(new ArrayList<>(known));
+            totalCount = known.size();
             int d = 0;
-            for (String u : plan) if (done.contains(u)) d++;
+            for (String u : known) if (done.contains(u)) d++;
             doneCount = d;
             savedBytes = store.bytes();
             notifyProgress(true);
-            for (String url : plan) {
+            int sinceSave = 0;
+            while (!queue.isEmpty()) {
                 if (stop) throw new Stop();
+                String url = queue.poll();
                 if (done.contains(url)) continue;
-                fetchPage(url);
+                List<CharmTopics.Topic> sub = fetchPage(url);
                 done.add(url);
                 doneCount++;
+                for (CharmTopics.Topic t : sub) {
+                    String u = CharmCrawl.normalize(t.url);
+                    if (known.add(u)) { queue.add(u); totalCount++; sinceSave++; }
+                }
+                if (sinceSave >= 50) { store.savePlan(new ArrayList<>(known)); sinceSave = 0; }
                 notifyProgress(false);
             }
+            store.savePlan(new ArrayList<>(known));
             state = State.DONE;
             message = "Done";
             endForeground(false);
@@ -355,6 +374,23 @@ public final class CharmDownloadService extends Service {
             notifyProgress(true);
         }
         stopSelf();
+    }
+
+    /** Looks for sub-page links in pages saved by an earlier version, once each, from the local copy (no requests). */
+    private void rescanSaved(Set<String> done, Set<String> known, ArrayDeque<String> queue) throws Stop, IOException {
+        Set<String> scanned = store.scanned();
+        for (String u : store.savedUrls()) {
+            if (stop) throw new Stop();
+            if (scanned.contains(u) || !CharmCrawl.inScope(u)) continue;
+            String html = store.savedHtml(u);
+            if (html != null) {
+                for (CharmTopics.Topic t : store.addFound(CharmCrawl.subPages(html, u))) {
+                    String n = CharmCrawl.normalize(t.url);
+                    if (known.add(n)) queue.add(n);
+                }
+            }
+            store.markScanned(u);
+        }
     }
 
     /** The three topic lists, unless the store already holds them (imported saved pages or an earlier run). */
@@ -376,11 +412,14 @@ public final class CharmDownloadService extends Service {
 
     private static final Pattern TITLE = Pattern.compile("(?is)<title[^>]*>(.*?)</title>");
 
-    private void fetchPage(String url) throws Stop, IOException {
+    /** Downloads one page and its images; returns the sub-pages it links to that are in scope (already kept in found.txt). */
+    private List<CharmTopics.Topic> fetchPage(String url) throws Stop, IOException {
         byte[] b = get(url, 6_000_000);
-        if (b == null) { store.markDone(url); return; }
+        if (b == null) { store.markDone(url); return new ArrayList<>(); }
         String html = new String(b, StandardCharsets.UTF_8);
-        if (!html.toLowerCase(Locale.ROOT).contains("<html") && !html.toLowerCase(Locale.ROOT).contains("<body")) { store.markDone(url); return; }
+        if (!html.toLowerCase(Locale.ROOT).contains("<html") && !html.toLowerCase(Locale.ROOT).contains("<body")) { store.markDone(url); return new ArrayList<>(); }
+        List<CharmTopics.Topic> sub = CharmCrawl.subPages(html, url);
+        store.addFound(sub);
         CharmCrawl.Page page = CharmCrawl.localize(html, url);
         for (String img : page.images) {
             File f = store.imageFile(img);
@@ -397,5 +436,7 @@ public final class CharmDownloadService extends Service {
         if (title.isEmpty()) title = CharmTopics.pathOf(java.net.URI.create(url).getRawPath());
         store.savePage(url, title, page.html, CharmTopics.pageText(html));
         savedBytes += page.html.length();
+        store.markScanned(url);
+        return sub;
     }
 }

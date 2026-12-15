@@ -28,6 +28,8 @@ public final class CharmTopics {
     public static final class Topic {
         public final String title, path, url;
         Topic(String title, String path, String url) { this.title = title; this.path = path; this.url = url; }
+        /** A topic from a title and an address (for pages found by the offline download). */
+        public static Topic of(String title, String url) { return new Topic(title, pathOf(URI.create(url).getRawPath()), url); }
     }
 
     public static String text(String html) {
@@ -167,7 +169,7 @@ public final class CharmTopics {
     }
 
     /** charm.li serves the same pages under /Jeep%20Truck/ and /Jeep/; keep one spelling. */
-    static String canonical(String url) {
+    public static String canonical(String url) {
         return url == null ? null : url.replace("://charm.li/Jeep%20Truck/", "://charm.li/Jeep/");
     }
 

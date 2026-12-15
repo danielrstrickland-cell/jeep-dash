@@ -71,8 +71,15 @@ public class MaintenanceActivity extends Activity {
         root.addView(Ui.divider(this));
         content = new FrameLayout(this);
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1f));
+        Ui.fitSystemBars(root);
         setContentView(root);
         render();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (tab == 3 && manual != null && manual.onBack()) return;
+        super.onBackPressed();
     }
 
     @Override
