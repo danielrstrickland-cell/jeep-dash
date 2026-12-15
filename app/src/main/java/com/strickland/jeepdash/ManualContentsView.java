@@ -74,6 +74,7 @@ final class ManualContentsView {
 
     private List<ManualContents.Source> sources = new ArrayList<>();
     private String sourceId;                         // null = all
+    private String wanted;                           // a manual chosen before the trees were loaded
     private ManualContents.Entry cur;                // the folder shown (a chapter or deeper); null when nothing is chosen
     private ManualContents.Entry selChapter;         // highlighted on the left
     private String curSource;                        // to find cur again after the sources were rebuilt
@@ -172,11 +173,34 @@ final class ManualContentsView {
                 for (ManualContents.Source x : sources) if (x.id.equals(sourceId)) known = true;
                 if (!inited || (sourceId != null && !known)) sourceId = firstSourceId();
                 inited = true;
+                if (wanted != null) { applyWanted(); cur = null; }
                 if (!same) restoreCur();
                 rebuildChips();
                 refilter();
             });
         });
+    }
+
+    /**
+     * Shows one manual's index straight away (a tap on its chip). "charm" picks the first charm.li manual; a PDF
+     * is its manual id. Before the trees are loaded the choice waits for refresh().
+     */
+    void showSource(String id) {
+        wanted = id;
+        if (!loaded) return;
+        applyWanted();
+        cur = null;
+        if (filter != null) filter.setText("");
+        rebuildChips();
+        refilter();
+    }
+
+    private void applyWanted() {
+        if (wanted == null) return;
+        for (ManualContents.Source x : sources)
+            if (x.id.equals(wanted) || ("charm".equals(wanted) && x.id.startsWith("charm:"))) { sourceId = x.id; break; }
+        wanted = null;
+        inited = true;
     }
 
     private String firstSourceId() { return sources.isEmpty() ? null : sources.get(0).id; }

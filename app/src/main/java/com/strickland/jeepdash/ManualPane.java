@@ -34,6 +34,7 @@ import android.widget.TextView;
 import com.strickland.jeepdash.core.CharmCrawl;
 import com.strickland.jeepdash.core.CharmTopics;
 import com.strickland.jeepdash.core.CombinedSearch;
+import com.strickland.jeepdash.core.DownloadPolicy;
 import com.strickland.jeepdash.core.Json;
 import com.strickland.jeepdash.core.ManualSearch;
 
@@ -63,7 +64,7 @@ final class ManualPane {
     private FrameLayout root;
     private LinearLayout searchRoot, results, chips, charmBox, bookmarkBox;
     private ManualContentsView contents;
-    private boolean contentsOn, fromContents;
+    private boolean contentsOn = true, fromContents;   // the Manual tab opens on Contents
     private TextView backBtn;
     private EditText query;
     private TextView status;
@@ -99,7 +100,7 @@ final class ManualPane {
     }
 
     void close() {
-        main.removeCallbacks(tick);
+        DownloadService.removeListener(tick);          // the screen goes; the download service does not
         ticking = false;
         closeRenderer();
         if (contents != null) contents.close();
@@ -291,10 +292,15 @@ final class ManualPane {
         changed.run();
     }
 
+    /** A tap on a manual opens its index (Contents) straight away; "All manuals" goes back to searching all. */
     private void pick(String id) {
         only = id;
         rebuildChips();
         runSearch();
+        if (id == null) return;
+        fromContents = false;
+        setContents(true);
+        if (contents != null) contents.showSource(id);
     }
 
     private void askRemove(ManualStore.Manual m) {
@@ -397,13 +403,13 @@ final class ManualPane {
 
     private TextView progressText;
     private boolean ticking;
+    // runs on the main thread whenever the download service reports progress (DownloadService listener), so the box is live without polling
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            if (!"charm".equals(only) || root == null || !root.isAttachedToWindow()) { ticking = false; return; }
+            if (!"charm".equals(only) || root == null || !root.isAttachedToWindow()) { ticking = false; DownloadService.removeListener(this); return; }
             boolean wasActive = shownActive;
             if (progressText != null) progressText.setText(downloadLine());
-            if (wasActive != CharmDownloadService.active()) rebuildCharmBox();
-            main.postDelayed(this, 1000);
+            if (wasActive != CharmJobs.active()) rebuildCharmBox();
         }
     };
     private boolean shownActive;
@@ -411,34 +417,35 @@ final class ManualPane {
     private String idleLine;                // saved-state line, computed once per rebuild (it reads files)
 
     private boolean pagesComplete() {
-        CharmDownloadService.State st = CharmDownloadService.state;
-        if (CharmDownloadService.mode == CharmDownloadService.Mode.PAGES && st == CharmDownloadService.State.DONE) return true;
-        if (CharmDownloadService.mode == CharmDownloadService.Mode.PAGES && CharmDownloadService.active()) return false;
+        DownloadService.State st = CharmJobs.state();
+        if (CharmJobs.mode() == CharmJobs.Mode.PAGES && st == DownloadService.State.DONE) return true;
+        if (CharmJobs.mode() == CharmJobs.Mode.PAGES && CharmJobs.active()) return false;
         int total = offline.plan().size();
         return total > 0 && offline.done().size() >= total;
     }
 
     private String downloadLine() {
-        CharmDownloadService.State st = CharmDownloadService.state;
-        if (st == CharmDownloadService.State.IDLE) {
+        DownloadService.State st = CharmJobs.state();
+        boolean noCounts = CharmJobs.doneCount == 0 && CharmJobs.totalCount == 0 && CharmJobs.imgTotal == 0;
+        if (st == DownloadService.State.IDLE || (noCounts && (st == DownloadService.State.PAUSED || st == DownloadService.State.QUEUED))) {   // nothing counted yet this run (the app was restarted): read the saved state
             if (idleLine == null) {
                 int done = offline.done().size(), total = offline.plan().size();
                 StringBuilder b = new StringBuilder();
-                if (total > 0 && done >= total) b.append(String.format(Locale.US, "Downloaded %,d pages \u00b7 %s", done, CharmDownloadService.size(offline.bytes())));
-                else if (total > 0) b.append(String.format(Locale.US, "Paused: %,d of %,d found so far \u00b7 %s", done, total, CharmDownloadService.size(offline.bytes())));
+                if (total > 0 && done >= total) b.append(String.format(Locale.US, "Downloaded %,d pages \u00b7 %s", done, CharmJobs.size(offline.bytes())));
+                else if (total > 0) b.append(String.format(Locale.US, "Paused: %,d of %,d found so far \u00b7 %s", done, total, CharmJobs.size(offline.bytes())));
                 int imgs = offline.imageCount();
                 if (imgs > 0) {
                     int have = imgs - offline.missingImages().size();
                     if (b.length() > 0) b.append('\n');
-                    b.append(String.format(Locale.US, "Diagrams: %,d of %,d \u00b7 %s", have, imgs, CharmDownloadService.size(offline.imageBytes())));
+                    b.append(String.format(Locale.US, "Diagrams: %,d of %,d \u00b7 %s", have, imgs, CharmJobs.size(offline.imageBytes())));
                 }
                 idleLine = b.toString();
             }
             return idleLine;
         }
-        if (st == CharmDownloadService.State.DONE && CharmDownloadService.mode == CharmDownloadService.Mode.IMAGES)
-            return String.format(Locale.US, "Diagrams: all %,d downloaded \u00b7 %s", CharmDownloadService.imgTotal, CharmDownloadService.size(CharmDownloadService.imgBytes));
-        return CharmDownloadService.statusLine();
+        if (st == DownloadService.State.DONE && CharmJobs.mode() == CharmJobs.Mode.IMAGES)
+            return String.format(Locale.US, "Diagrams: all %,d downloaded \u00b7 %s", CharmJobs.imgTotal, CharmJobs.size(CharmJobs.imgBytes));
+        return CharmJobs.statusLine();
     }
 
     private void rebuildCharmBox() {
@@ -447,7 +454,7 @@ final class ManualPane {
         idleLine = null;
         if (!"charm".equals(only)) return;
         int topics = store.topics().size(), saved = store.charmSaved() + offline.count();
-        shownActive = CharmDownloadService.active();
+        shownActive = CharmJobs.active();
         if (topics == 0) {
             charmBox.addView(Ui.text(act, "Get the topic list once (one page from charm.li) to search topic names. "
                     + "Pages you open are saved on this tablet so they open offline and can be searched.", 13, Ui.T2));
@@ -461,17 +468,17 @@ final class ManualPane {
         }
         // the full offline copy
         String line = downloadLine();
-        boolean running = CharmDownloadService.active();
-        boolean partial = !line.isEmpty() && CharmDownloadService.state != CharmDownloadService.State.DONE;
+        boolean running = CharmJobs.active();
+        boolean partial = !line.isEmpty() && CharmJobs.state() != DownloadService.State.DONE;
         if (!line.isEmpty()) {
             progressText = Ui.text(act, line, 13, Ui.T1);
             charmBox.addView(progressText, Ui.lp(-1, -2, 0, 12, 0, 0, act));
         }
         LinearLayout row2 = new LinearLayout(act);
         boolean pagesDone = pagesComplete();
-        boolean imagesMode = CharmDownloadService.mode == CharmDownloadService.Mode.IMAGES && CharmDownloadService.state != CharmDownloadService.State.IDLE;
+        boolean imagesMode = CharmJobs.mode() == CharmJobs.Mode.IMAGES && CharmJobs.state() != DownloadService.State.IDLE;
         if (running) {
-            row2.addView(Ui.button(act, "Pause", false, v -> { CharmDownloadService.pause(act); main.postDelayed(this::rebuildCharmBox, 400); }));
+            row2.addView(Ui.button(act, "Pause", false, v -> { CharmJobs.pause(act); main.postDelayed(this::rebuildCharmBox, 400); }));
         } else {
             if (!pagesDone && !imagesMode && partial) {
                 row2.addView(Ui.button(act, "Resume", true, v -> startDownload()));
@@ -484,7 +491,7 @@ final class ManualPane {
             }
             int imgs = offline.imageCount();
             if (imgs > 0 && !offline.missingImages().isEmpty()) {
-                boolean resumeImages = imagesMode && CharmDownloadService.state != CharmDownloadService.State.DONE;
+                boolean resumeImages = imagesMode && CharmJobs.state() != DownloadService.State.DONE;
                 row2.addView(Ui.button(act, resumeImages ? "Resume diagrams" : "Get all diagrams", false, v -> startImages()),
                         Ui.lp(-2, -2, row2.getChildCount() > 0 ? 8 : 0, 0, 0, 0, act));
             }
@@ -495,18 +502,28 @@ final class ManualPane {
         if (!running && !pagesDone && line.isEmpty())
             charmBox.addView(Ui.text(act, "Pages come first, engine and computer chapters before the rest. Diagrams load when you open a page online, "
                     + "or all at once with Get all diagrams (roughly 1 to 2 GB more, Wi-Fi only).", 13, Ui.T2), Ui.lp(-1, -2, 0, 8, 0, 0, act));
-        if (!ticking && (running || progressText != null)) { ticking = true; main.postDelayed(tick, 1000); }
+        if (DownloadService.batteryTipDue(act)) {
+            LinearLayout tip = new LinearLayout(act);
+            tip.setOrientation(LinearLayout.VERTICAL);
+            tip.addView(Ui.text(act, DownloadPolicy.BATTERY_TIP, 13, Ui.T2));
+            LinearLayout tipRow = new LinearLayout(act);
+            tipRow.addView(Ui.button(act, "Allow", false, v -> { DownloadService.askBatteryExemption(act); rebuildCharmBox(); }));
+            tipRow.addView(Ui.button(act, "Not now", false, v -> { DownloadService.dismissBatteryTip(act); rebuildCharmBox(); }), Ui.lp(-2, -2, 8, 0, 0, 0, act));
+            tip.addView(tipRow, Ui.lp(-2, -2, 0, 6, 0, 0, act));
+            charmBox.addView(tip, Ui.lp(-1, -2, 0, 12, 0, 0, act));
+        }
+        if (!ticking && (running || progressText != null)) { ticking = true; DownloadService.addListener(tick); }
     }
 
     private void startImages() {
-        CharmDownloadService.start(act, CharmDownloadService.Mode.IMAGES);
-        status.setText("Getting diagrams on Wi-Fi only, up to two at a time. You can leave the screen; it keeps going.");
+        CharmJobs.start(act, CharmJobs.Mode.IMAGES);
+        status.setText("Getting diagrams on Wi-Fi only, up to two at a time. You can leave the app; it keeps going and shows progress in a notification.");
         main.postDelayed(this::rebuildCharmBox, 600);
     }
 
     private void startDownload() {
-        CharmDownloadService.start(act);
-        status.setText("Downloading text on Wi-Fi only, up to two pages at a time. You can leave the screen; it keeps going.");
+        CharmJobs.start(act);
+        status.setText("Downloading text on Wi-Fi only, up to two pages at a time. You can leave the app; it keeps going and shows progress in a notification.");
         main.postDelayed(this::rebuildCharmBox, 600);
     }
 
@@ -514,15 +531,9 @@ final class ManualPane {
         new AlertDialog.Builder(act).setTitle("Delete the offline copy?")
                 .setMessage("Removes the downloaded charm.li pages and images from this tablet. Your PDFs and topic list stay.")
                 .setPositiveButton("Delete", (d, w) -> work.execute(() -> {
-                    CharmDownloadService.pause(act);
+                    CharmJobs.reset(act);                // stops the downloads and forgets their counts
                     try { Thread.sleep(800); } catch (InterruptedException e) { /* go on */ }
                     offline.deleteAll();
-                    CharmDownloadService.state = CharmDownloadService.State.IDLE;
-                    CharmDownloadService.doneCount = 0;
-                    CharmDownloadService.totalCount = 0;
-                    CharmDownloadService.imgDone = 0;
-                    CharmDownloadService.imgTotal = 0;
-                    CharmDownloadService.mode = CharmDownloadService.Mode.PAGES;
                     main.post(() -> { rebuildCharmBox(); runSearch(); status.setText("Offline copy deleted."); });
                 }))
                 .setNegativeButton("Cancel", null).show();
