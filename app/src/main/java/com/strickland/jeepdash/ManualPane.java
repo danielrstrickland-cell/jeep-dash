@@ -64,7 +64,7 @@ final class ManualPane {
     private FrameLayout root;
     private LinearLayout searchRoot, results, chips, charmBox, bookmarkBox;
     private ManualContentsView contents;
-    private boolean contentsOn, fromContents;
+    private boolean contentsOn = true, fromContents;   // the Manual tab opens on Contents
     private TextView backBtn;
     private EditText query;
     private TextView status;
@@ -292,10 +292,15 @@ final class ManualPane {
         changed.run();
     }
 
+    /** A tap on a manual opens its index (Contents) straight away; "All manuals" goes back to searching all. */
     private void pick(String id) {
         only = id;
         rebuildChips();
         runSearch();
+        if (id == null) return;
+        fromContents = false;
+        setContents(true);
+        if (contents != null) contents.showSource(id);
     }
 
     private void askRemove(ManualStore.Manual m) {
