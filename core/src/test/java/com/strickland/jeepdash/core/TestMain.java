@@ -110,6 +110,7 @@ public final class TestMain {
             CharmCrawlTest.class,
             ManualContentsTest.class,
             MapTest.class,
+            MapR2Test.class,
     };
 
     public static void main(String[] args) {

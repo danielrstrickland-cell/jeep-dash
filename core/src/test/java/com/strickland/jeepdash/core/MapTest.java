@@ -67,7 +67,7 @@ public class MapTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> parse(String json) {
+    static Map<String, Object> parse(String json) {
         J j = new J(json);
         Object o = j.value();
         j.ws();
@@ -81,7 +81,8 @@ public class MapTest {
             Map<String, Object> st = parse(MapStyle.build(t, true));
             Map<String, Object> sources = (Map<String, Object>) st.get("sources");
             List<Object> layers = (List<Object>) st.get("layers");
-            T.ok(layers.size() > 100, t + " has the detail layers: " + layers.size());
+            boolean sat = t == MapStyle.Theme.SATELLITE;
+            T.ok(layers.size() > (sat ? 60 : 100), t + " has the detail layers: " + layers.size());
             Set<String> ids = new HashSet<>();
             Set<String> allowed = new HashSet<>(Arrays.asList(MapStyle.SOURCE_LAYERS));
             Set<String> used = new HashSet<>();
@@ -94,13 +95,24 @@ public class MapTest {
                 if (sl != null) { T.ok(allowed.contains(sl), id + " reads a schema layer: " + sl); used.add(sl); }
                 else T.ok(!"vector".equals(((Map<String, Object>) sources.get((String) l.get("source"))).get("type")) || "background".equals(l.get("type")), id + " needs a source-layer");
             }
-            for (String need : new String[]{"transportation", "transportation_name", "building", "housenumber", "poi", "place", "water", "waterway",
-                    "landuse", "landcover", "park", "boundary", "aeroway", "water_name", "mountain_peak"})
+            for (String need : new String[]{"transportation", "transportation_name", "building", "housenumber", "poi", "place", "waterway",
+                    "boundary", "aeroway", "water_name", "mountain_peak"})
                 T.ok(used.contains(need), t + " draws " + need);
-            T.ok(ids.contains("hillshade") && ids.contains("drive") && ids.contains("wayback") && ids.contains("me-arrow"), "the moving layers and terrain exist");
-            Map<String, Object> dem = (Map<String, Object>) sources.get("dem");
-            T.eq("terrarium", dem.get("encoding"), "terrain encoding");
-            T.eq((double) MapLimits.DEM_MAX_ZOOM, dem.get("maxzoom"), "terrain top zoom");
+            if (!sat) for (String need : new String[]{"water", "landuse", "landcover", "park"}) T.ok(used.contains(need), t + " draws " + need);
+            T.ok(ids.contains("drive") && ids.contains("wayback") && ids.contains("me-arrow") && ids.contains("spot-circle") && ids.contains("pub-fill"), "the moving layers exist");
+            if (!sat) {
+                T.ok(ids.contains("hillshade"), "terrain exists");
+                Map<String, Object> dem = (Map<String, Object>) sources.get("dem");
+                T.eq("terrarium", dem.get("encoding"), "terrain encoding");
+                T.eq((double) MapLimits.DEM_MAX_ZOOM, dem.get("maxzoom"), "terrain top zoom");
+            } else {
+                T.ok(ids.contains("imagery") && !ids.contains("hillshade") && !ids.contains("water") && !ids.contains("lc-wood"), "satellite: imagery, no fills");
+                Map<String, Object> sat1 = (Map<String, Object>) sources.get("sat");
+                T.eq("raster", sat1.get("type"), "satellite source type");
+                T.eq(MapLimits.SAT_URL, ((List<Object>) sat1.get("tiles")).get(0), "satellite tiles url (z/y/x)");
+                T.ok(MapLimits.SAT_URL.endsWith("/tile/{z}/{y}/{x}"), "USGS tiles are z/y/x");
+                T.eq("Imagery: USGS The National Map", sat1.get("attribution"), "satellite credit");
+            }
             T.eq("https://tiles.openfreemap.org/planet", ((Map<String, Object>) sources.get("ofm")).get("url"), "tilejson");
             T.ok(!MapStyle.build(t, true).toLowerCase().contains("google"), "never Google");
         }

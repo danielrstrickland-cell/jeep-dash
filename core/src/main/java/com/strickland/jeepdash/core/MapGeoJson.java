@@ -89,4 +89,38 @@ public final class MapGeoJson {
 
     /** Miles from metres, one decimal, for "Way back: 2.2 mi". */
     public static String miles(double metres) { return String.format(Locale.US, "%.1f mi", metres / 1609.344); }
+
+    private static String jstr(String v) {
+        StringBuilder sb = new StringBuilder("\"");
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (c == '"' || c == '\\') sb.append('\\').append(c);
+            else if (c == '\n') sb.append("\\n");
+            else if (c < 0x20) sb.append(' ');
+            else sb.append(c);
+        }
+        return sb.append('"').toString();
+    }
+
+    /** The saved spots as points: "n" is the name, "c" the category color, "id" the spot id. */
+    public static String spots(java.util.List<Spot> spots) {
+        StringBuilder sb = new StringBuilder("{\"type\":\"FeatureCollection\",\"features\":[");
+        for (int i = 0; i < spots.size(); i++) {
+            Spot s = spots.get(i);
+            if (i > 0) sb.append(',');
+            sb.append("{\"type\":\"Feature\",\"properties\":{\"n\":").append(jstr(s.title())).append(",\"c\":").append(jstr(s.category.color))
+                    .append(",\"id\":").append(jstr(s.id)).append("},\"geometry\":{\"type\":\"Point\",\"coordinates\":");
+            pt(sb, s.lat, s.lon);
+            sb.append("}}");
+        }
+        return sb.append("]}").toString();
+    }
+
+    /** One pin (the search result or a long-pressed spot) with a label. */
+    public static String pin(double lat, double lon, String label) {
+        StringBuilder sb = new StringBuilder("{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{\"n\":")
+                .append(jstr(label == null ? "" : label)).append("},\"geometry\":{\"type\":\"Point\",\"coordinates\":");
+        pt(sb, lat, lon);
+        return sb.append("}}]}").toString();
+    }
 }

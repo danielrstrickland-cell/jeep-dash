@@ -17,9 +17,11 @@ import java.util.Locale;
 public final class MapStyle {
     private MapStyle() { }
 
-    public enum Theme { DARK, HOLO, XP, RETRO, TOPO }
+    public enum Theme { DARK, HOLO, XP, RETRO, TOPO, SATELLITE }
 
-    public static final String SRC_VECTOR = "ofm", SRC_DEM = "dem", SRC_DRIVE = "drive", SRC_BACK = "wayback", SRC_ME = "me", SRC_AREA = "area";
+    public static final String SRC_VECTOR = "ofm", SRC_DEM = "dem", SRC_DRIVE = "drive", SRC_BACK = "wayback", SRC_ME = "me", SRC_AREA = "area",
+            SRC_SAT = "sat", SRC_PUBLIC = "public", SRC_SPOTS = "spots", SRC_PIN = "pin";
+    public static final String HATCH_IMAGE = "hatch-green", PUBLIC_PREFIX = "pub-";
     public static final String ARROW_IMAGE = "jeep-arrow";
     public static final String HIGHLIGHT_PREFIX = "hi-";
     /** Source-layer names this style reads (also what the tests hold it to). */
@@ -46,7 +48,7 @@ public final class MapStyle {
                 bldgFill, bldgLine, boundary, motorway, trunk, primary, secondary, tertiary, minor, service, casing, trackBase, trail,
                 rail, label, halo, labelWater, labelPark, poi, shade, shadeHi, shadeAccent, backCasing, hnum;
         double shadeExag, landAlpha = 1;
-        boolean topo;
+        boolean topo, sat;
     }
 
     private static P palette(Theme t) {
@@ -79,6 +81,14 @@ public final class MapStyle {
                 p.minor = "#8a5cff"; p.service = "#5a3fb0"; p.casing = "#0b0017"; p.trackBase = "#b36b00"; p.trail = "#ffe600"; p.rail = "#4a2f8a";
                 p.label = "#fff3a8"; p.halo = "#0b0017"; p.labelWater = "#7bd8ff"; p.labelPark = "#00f0b0"; p.poi = "#00f0ff"; p.hnum = "#c9a0ff";
                 p.shade = "#12002a"; p.shadeHi = "#5a2cff"; p.shadeAccent = "#12002a"; p.shadeExag = 0.35;
+                break;
+            case SATELLITE:   // roads, names and trails drawn over the imagery (a hybrid): bright lines with dark casing, white labels
+                p.sat = true;
+                p.bg = "#101418"; p.water = "#14304f"; p.waterLine = "#7fc3ff"; p.bldgFill = "#000000"; p.bldgLine = "#ffffff"; p.boundary = "#ffffff";
+                p.motorway = "#ffb347"; p.trunk = "#ffd27a"; p.primary = "#ffe29a"; p.secondary = "#ffffff"; p.tertiary = "#f2f4f8"; p.minor = "#e4e8f0";
+                p.service = "#cfd5e0"; p.casing = "#101418"; p.trackBase = "#f0c27a"; p.trail = "#ff8a1e"; p.rail = "#d0d0d0";
+                p.label = "#ffffff"; p.halo = "#0a0d12"; p.labelWater = "#a8d8ff"; p.labelPark = "#9be8b8"; p.poi = "#ffd27a"; p.hnum = "#e6ebf5";
+                p.parkLine = "#7be0a0"; p.shade = "#000000"; p.shadeHi = "#ffffff"; p.shadeAccent = "#000000"; p.shadeExag = 0;
                 break;
             case TOPO:
                 p.topo = true;
@@ -157,12 +167,18 @@ public final class MapStyle {
     // ---------------- build ----------------
 
     /** The whole style as JSON text. highlightTrails sets whether the orange trail and dirt layers start visible. */
-    public static String build(Theme theme, boolean highlightTrails) {
+    public static String build(Theme theme, boolean highlightTrails) { return build(theme, highlightTrails, true); }
+
+    /** The same with the public land overlay (PAD-US) switched on or off to start with. */
+    public static String build(Theme theme, boolean highlightTrails, boolean publicLand) {
         P p = palette(theme);
         B b = new B();
         String V = SRC_VECTOR;
+        boolean land = !p.sat;      // the satellite look shows the imagery instead of land, water and terrain fills
 
         b.add("background", "background", V, null, null, null, "\"background-color\":" + q(p.bg), 0, 0);
+        if (p.sat) b.add("imagery", "raster", SRC_SAT, null, null, null, "\"raster-opacity\":1", 0, 0);
+        if (land) {
 
         // land cover and land use
         b.add("lc-wood", "fill", V, "landcover", eq("class", "wood"), null, fillPaint(p.wood, 1), 0, 0);
@@ -190,19 +206,28 @@ public final class MapStyle {
                     "\"hillshade-exaggeration\":0.55,\"hillshade-shadow-color\":" + q(p.shadeAccent) + ",\"hillshade-highlight-color\":\"#ffffff\""
                             + ",\"hillshade-accent-color\":" + q(p.shade) + ",\"hillshade-illumination-direction\":135", 8, 0);
         }
+        }
 
         // water
-        b.add("aero-area", "fill", V, "aeroway", all("[\"==\",\"$type\",\"Polygon\"]", in("class", "runway", "taxiway", "apron", "aerodrome")), null, fillPaint(p.indus, 1), 8, 0);
-        b.add("water", "fill", V, "water", null, null, fillPaint(p.water, 1), 0, 0);
+        if (land) {
+            b.add("aero-area", "fill", V, "aeroway", all("[\"==\",\"$type\",\"Polygon\"]", in("class", "runway", "taxiway", "apron", "aerodrome")), null, fillPaint(p.indus, 1), 8, 0);
+            b.add("water", "fill", V, "water", null, null, fillPaint(p.water, 1), 0, 0);
+        }
         b.add("waterway-line", "line", V, "waterway", "[\"!=\",\"brunnel\",\"tunnel\"]", "\"line-cap\":\"round\"",
                 "\"line-color\":" + q(p.waterLine) + ",\"line-width\":" + width(1.6), 8, 0);
         b.add("aero-line", "line", V, "aeroway", all("[\"==\",\"$type\",\"LineString\"]", in("class", "runway", "taxiway")), null,
                 "\"line-color\":" + q(p.minor) + ",\"line-width\":" + width(3), 10, 0);
 
         // buildings: footprint fill from z13, outline from z14
-        b.add("building", "fill", V, "building", null, null, fillPaint(p.bldgFill, 0.9), 13, 0);
+        if (land) b.add("building", "fill", V, "building", null, null, fillPaint(p.bldgFill, 0.9), 13, 0);
         b.add("building-outline", "line", V, "building", null, null,
                 "\"line-color\":" + q(p.bldgLine) + ",\"line-width\":" + zoomSize(14, 0.4, 17, 0.9, 20, 1.6), 14, 0);
+
+        // public land (PAD-US, stored per downloaded area): hatched green fill, outline, name; switched by the Public land chip
+        String pubVis = publicLand ? "\"visibility\":\"visible\"" : "\"visibility\":\"none\"";
+        b.add("pub-fill", "fill", SRC_PUBLIC, null, null, pubVis, "\"fill-pattern\":" + q(HATCH_IMAGE) + ",\"fill-opacity\":" + (p.sat ? "0.85" : "0.9"), 0, 0);
+        b.add("pub-line", "line", SRC_PUBLIC, null, null, pubVis + ",\"line-join\":\"round\"",
+                "\"line-color\":" + q(p.sat ? "#7be0a0" : "#2fa05a") + ",\"line-width\":" + zoomSize(8, 0.8, 14, 1.6, 20, 3) + ",\"line-opacity\":0.9", 0, 0);
 
         b.add("boundary-country", "line", V, "boundary", all("[\"<=\",\"admin_level\",2]", "[\"!=\",\"maritime\",1]"), "\"line-join\":\"round\"",
                 "\"line-color\":" + q(p.boundary) + ",\"line-width\":" + zoomSize(2, 0.6, 8, 1.4, 14, 2.2) + ",\"line-dasharray\":[3,1.5]", 0, 0);
@@ -315,6 +340,23 @@ public final class MapStyle {
         placeLayer(b, p, "place-state", in("class", "state", "province"), 3, 8, 11, 15, BOLD);
         placeLayer(b, p, "place-country", eq("class", "country"), 1, 6, 12, 18, BOLD);
 
+        b.add("pub-name", "symbol", SRC_PUBLIC, null, "[\"has\",\"Unit_Nm\"]",
+                pubVis + ",\"text-field\":[\"get\",\"Unit_Nm\"],\"text-font\":" + ITALIC + ",\"text-size\":" + zoomSize(9, 10, 14, 12, 18, 15) + ",\"text-max-width\":8",
+                "\"text-color\":" + q(p.sat ? "#b8f5cc" : p.labelPark) + ",\"text-halo-color\":" + q(p.halo) + ",\"text-halo-width\":1.4", 9, 0);
+
+        // saved spots (pins with their name) and the search result pin
+        b.add("spot-circle", "circle", SRC_SPOTS, null, null, null, "\"circle-radius\":" + zoomSize(8, 6, 14, 8, 20, 11)
+                + ",\"circle-color\":[\"get\",\"c\"],\"circle-stroke-color\":\"#ffffff\",\"circle-stroke-width\":2.2", 0, 0);
+        b.add("spot-name", "symbol", SRC_SPOTS, null, null,
+                "\"text-field\":[\"get\",\"n\"],\"text-font\":" + BOLD + ",\"text-size\":" + zoomSize(8, 11, 16, 13, 20, 15)
+                        + ",\"text-anchor\":\"top\",\"text-offset\":[0,1],\"text-max-width\":9,\"text-optional\":true",
+                "\"text-color\":\"#ffffff\",\"text-halo-color\":\"#0a0d12\",\"text-halo-width\":1.8", 0, 0);
+        b.add("pin-circle", "circle", SRC_PIN, null, null, null, "\"circle-radius\":" + zoomSize(8, 8, 16, 10, 20, 13)
+                + ",\"circle-color\":\"#ff3b5c\",\"circle-stroke-color\":\"#ffffff\",\"circle-stroke-width\":2.6", 0, 0);
+        b.add("pin-name", "symbol", SRC_PIN, null, null,
+                "\"text-field\":[\"get\",\"n\"],\"text-font\":" + BOLD + ",\"text-size\":13,\"text-anchor\":\"top\",\"text-offset\":[0,1.1],\"text-max-width\":10",
+                "\"text-color\":\"#ffffff\",\"text-halo-color\":\"#0a0d12\",\"text-halo-width\":1.8", 0, 0);
+
         // the Jeep arrow on top of everything (the app adds the "jeep-arrow" image)
         b.add("me-halo", "circle", SRC_ME, null, null, null, "\"circle-radius\":" + zoomSize(8, 12, 16, 17, 20, 22)
                 + ",\"circle-color\":\"rgba(70,140,255,0.28)\",\"circle-stroke-color\":\"rgba(120,180,255,0.7)\",\"circle-stroke-width\":1.5", 0, 0);
@@ -326,13 +368,25 @@ public final class MapStyle {
         sb.append("\"glyphs\":").append(q(MapLimits.GLYPHS_URL)).append(',');
         sb.append("\"sources\":{");
         sb.append(q(SRC_VECTOR)).append(":{\"type\":\"vector\",\"url\":").append(q(MapLimits.TILEJSON_URL)).append(",\"maxzoom\":").append(MapLimits.VECTOR_MAX_ZOOM)
-                .append(",\"attribution\":").append(q(MapLimits.ATTRIBUTION)).append("},");
-        sb.append(q(SRC_DEM)).append(":{\"type\":\"raster-dem\",\"tiles\":[").append(q(MapLimits.DEM_URL)).append("],\"encoding\":\"terrarium\",\"tileSize\":256,\"minzoom\":0,\"maxzoom\":")
+                .append(",\"attribution\":").append(q(MapLimits.ATTRIBUTION)).append("}");
+        if (p.sat) sb.append(',').append(satSource());
+        else sb.append(',').append(q(SRC_DEM)).append(":{\"type\":\"raster-dem\",\"tiles\":[").append(q(MapLimits.DEM_URL)).append("],\"encoding\":\"terrarium\",\"tileSize\":256,\"minzoom\":0,\"maxzoom\":")
                 .append(MapLimits.DEM_MAX_ZOOM).append(",\"attribution\":").append(q(MapLimits.DEM_ATTRIBUTION)).append("}");
-        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA})
+        for (String g : new String[]{SRC_DRIVE, SRC_BACK, SRC_ME, SRC_AREA, SRC_PUBLIC, SRC_SPOTS, SRC_PIN})
             sb.append(',').append(q(g)).append(":{\"type\":\"geojson\",\"data\":").append(MapGeoJson.EMPTY).append('}');
         sb.append("},\"layers\":[").append(b.layers).append("]}");
         return sb.toString();
+    }
+
+    private static String satSource() {
+        return q(SRC_SAT) + ":{\"type\":\"raster\",\"tiles\":[" + q(MapLimits.SAT_URL) + "],\"tileSize\":256,\"minzoom\":0,\"maxzoom\":" + MapLimits.SAT_MAX_ZOOM
+                + ",\"attribution\":" + q(MapLimits.SAT_ATTRIBUTION) + "}";
+    }
+
+    /** The style the satellite offline download reads: only the imagery source and one layer, so only imagery tiles are fetched. */
+    public static String buildSatelliteDownload() {
+        return "{\"version\":8,\"name\":\"Jeep Dash satellite download\",\"sources\":{" + satSource() + "},\"layers\":["
+                + "{\"id\":\"imagery\",\"type\":\"raster\",\"source\":\"" + SRC_SAT + "\"}]}";
     }
 
     private static String roadColor(P p, String cls) {
