@@ -1,0 +1,40 @@
+package com.strickland.jeepdash;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import com.strickland.jeepdash.core.CodeHistory;
+
+import java.util.List;
+import java.util.TimeZone;
+
+/**
+ * The Jeep's trouble-code history (see CodeHistory), kept in prefs "dash" under "code_history". Jeep only; clearing
+ * codes never touches it.
+ */
+final class CodeHistoryStore {
+    private CodeHistoryStore() { }
+
+    private static final String KEY = "code_history";
+    private static CodeHistory history;
+
+    private static synchronized CodeHistory get(Context c) {
+        if (history == null)
+            history = CodeHistory.parse(c.getApplicationContext().getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE).getString(KEY, null));
+        return history;
+    }
+
+    /** One read of the stored codes just came back. */
+    static synchronized void record(Context c, List<Integer> codes) {
+        if (codes == null) return;
+        CodeHistory h = get(c);
+        h.record(codes, System.currentTimeMillis());
+        c.getApplicationContext().getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE).edit().putString(KEY, h.toText()).apply();
+    }
+
+    /** The History section's text, or null when no code has ever been seen. */
+    static synchronized String text(Context c) {
+        CodeHistory h = get(c);
+        return h.isEmpty() ? null : android.text.TextUtils.join("\n", h.lines(TimeZone.getDefault()));
+    }
+}

@@ -25,6 +25,11 @@ public final class PollRunner implements Poller {
     /** What one read costs on each line, measured on the tablet (a bit on the slow side). */
     static final long SCI_READ_MS = 260, GENERIC_READ_MS = 330;
 
+    /** The dongle's socket voltage (the Socket volts gauge) is read this often, between the engine reads. */
+    static final long SOCKET_EVERY_MS = 2000;
+    /** A socket reading outside this is a misread, not a battery. */
+    static final double MIN_SOCKET_V = 6, MAX_SOCKET_V = 20;
+
     private final DongleSession session;
     private final PollScheduler sched;
     private final LiveValues values;
@@ -40,6 +45,8 @@ public final class PollRunner implements Poller {
     private volatile boolean fastWanted, fastGaveUp;
     private boolean fastOn;                         // the dongle has the shorter wait right now
     private int fastSuspect, fastReads, fastMisses, goodStreak;
+    private boolean wantSocket;                     // the Socket volts gauge is on the list
+    private long nextSocketMs;
 
     public PollRunner(DongleSession session, PollScheduler sched, LiveValues values, LongSupplier clock) {
         this.session = session;
@@ -130,6 +137,9 @@ public final class PollRunner implements Poller {
 
     /** Chooses which values are read. */
     public synchronized void setActive(Collection<String> paramIds) {
+        boolean wasWanting = wantSocket;
+        wantSocket = paramIds.contains(Catalog.SOCKET_V);
+        if (wantSocket && !wasWanting) nextSocketMs = Long.MIN_VALUE;
         sched.setActive(paramIds);
         applyStaleTimes();
     }
@@ -143,6 +153,7 @@ public final class PollRunner implements Poller {
         for (Map.Entry<String, Integer> e : sched.readGaps().entrySet())
             values.setStaleMs(e.getKey(), Math.max(LiveValues.STALE_MS, 2 * e.getValue() * per));
         for (String id : sched.slowIds()) values.setStaleMs(id, sched.otherEveryMs() + SLOW_EXTRA_MS);
+        if (wantSocket) values.setStaleMs(Catalog.SOCKET_V, 3 * SOCKET_EVERY_MS);
     }
 
     /**
@@ -176,6 +187,11 @@ public final class PollRunner implements Poller {
 
     /** Runs the next step; returns what it was. IDLE means there is nothing to read right now. */
     public synchronized PollScheduler.Kind step() throws IOException {
+        if (wantSocket && clock.getAsLong() >= nextSocketMs) {
+            nextSocketMs = clock.getAsLong() + SOCKET_EVERY_MS;
+            readSocketVolts();
+            return PollScheduler.Kind.READ_SOCKET;
+        }
         PollScheduler.Step s = sched.next(clock.getAsLong());
         switch (s.kind) {
             case SWITCH_TO_SCI:
@@ -227,6 +243,17 @@ public final class PollRunner implements Poller {
                 break;
         }
         return s.kind;
+    }
+
+    /**
+     * The dongle's own read of the voltage at the OBD socket, {@code 60 20}: two bytes, big endian, 1 mV a bit (the
+     * same read the Silverado's volts tile uses). The dongle answers it itself, so it works with the key off.
+     */
+    private void readSocketVolts() throws IOException {
+        byte[] reply = exchange(Hex.bytes(SilveradoProtocol.BATTERY_FRAME), true, ackMs).data;
+        Double volts = TruckTest.volts(reply);
+        if (volts == null || volts < MIN_SOCKET_V || volts > MAX_SOCKET_V) return;
+        values.put(Catalog.SOCKET_V, volts, clock.getAsLong());
     }
 
     /**
@@ -458,6 +485,7 @@ public final class PollRunner implements Poller {
         Double v = p.decode(src, r.data);
         if (v != null) {
             values.put(p.id, v, clock.getAsLong());
+            if (src == Source.SCI && r.data != null && r.data.length >= 2) rawTrans(p, r.data[1]);
             good(1);
         } else {
             miss(src);
@@ -478,7 +506,14 @@ public final class PollRunner implements Poller {
         long now = clock.getAsLong();
         values.put(a.id, va, now);
         values.put(b.id, vb, now);
+        rawTrans(a, d[0]);
+        rawTrans(b, d[2]);
         good(2);
+    }
+
+    /** The transmission temperature's raw byte goes in beside it, so its (unverified) scaling can be checked from the log. */
+    private void rawTrans(Param p, byte raw) {
+        if (Catalog.TRANS_TEMP.equals(p.id)) values.put(Catalog.TRANS_TEMP_RAW, raw & 0xff, clock.getAsLong());
     }
 
     private void good(int readings) {

@@ -10,7 +10,9 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 
+import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.CodeText;
+import com.strickland.jeepdash.core.Vehicle;
 import com.strickland.jeepdash.core.SciCodes;
 
 import java.util.ArrayList;
@@ -25,7 +27,7 @@ final class CodesDialog {
     private final Activity activity;
     private final LinkService service;
     private AlertDialog dialog;
-    private TextView status;
+    private TextView status, history;
     private ArrayAdapter<String> rows;
     private List<Integer> codes;
     private boolean busy;
@@ -49,6 +51,10 @@ final class CodesDialog {
         LinearLayout box = new LinearLayout(activity);
         box.setOrientation(LinearLayout.VERTICAL);
         box.addView(status);
+        history = new TextView(activity);
+        history.setPadding(pad, pad / 2, pad, pad / 2);
+        history.setTextSize(13);
+        box.addView(history);
         box.addView(list);
 
         dialog = new AlertDialog.Builder(activity)
@@ -63,6 +69,13 @@ final class CodesDialog {
         dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v -> read());
         dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener(v -> confirmClear());
         read();
+    }
+
+    /** The History section (Jeep only): every code ever read, first and last seen, in how many reads. Clearing does not erase it. */
+    private void showHistory() {
+        String h = Catalog.vehicle() == Vehicle.JEEP ? CodeHistoryStore.text(activity) : null;
+        history.setVisibility(h == null ? android.view.View.GONE : android.view.View.VISIBLE);
+        if (h != null) history.setText("History\n" + h);
     }
 
     private void working(String what) {
@@ -116,6 +129,7 @@ final class CodesDialog {
         String text = any ? "Tap a code to look it up on Google." : CodeText.listing(list);
         if (cleared != null) text = SciCodes.say(cleared) + (any ? "\n\nStored now. " : "\n\n") + text;
         status.setText(text);
+        showHistory();
         rows.clear();
         if (any) for (int raw : list) rows.add(CodeText.listing(java.util.Collections.singletonList(raw)));
         dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setEnabled(true);

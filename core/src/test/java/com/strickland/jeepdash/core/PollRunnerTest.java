@@ -26,6 +26,8 @@ public class PollRunnerTest {
         int speedRaw = 0;                 // mph x 64
         boolean refuseTests;              // the engine computer turns diagnostic tests down
         boolean silentTests;              // ... or does not answer them
+        int socketMv = -1;                // what the dongle's own 60 20 volts read answers (-1 = nothing)
+        int transRaw = 0x95;              // SCI id 9b answer
 
         static int val(int id) { return id == 0x16 ? 0x80 : id == 0x17 ? 0x69 : 0x80; }
 
@@ -39,6 +41,10 @@ public class PollRunnerTest {
             if (hex.equals(Protocols.SCI_TIMING_FAST)) fastTiming = true;
             else if (hex.equals(Protocols.SCI_TIMING)) fastTiming = false;
             reply(seq, "00 00 02 00 00");
+            if (hex.equals("60 20")) {                           // the dongle answers its socket volts itself
+                if (socketMv >= 0) data(seq, String.format("%02x %02x", socketMv >> 8, socketMv & 0xff));
+                return;
+            }
             if (!Protocols.wantsReply(inner)) return;
             if (hex.startsWith("61 05")) { reply(seq, wakeAnswers ? "02 00 02 08 08 00 01 cc" : "01 ff ff"); return; }
             if (hex.startsWith("61 04 00 06 68")) {              // generic request
@@ -55,6 +61,7 @@ public class PollRunnerTest {
                 reply(seq, "01 ff ff");
                 return;
             }
+            if (hex.equals("61 04 00 02 f4 9b 01")) { reply(seq, String.format("01 00 02 9b %02x", transRaw)); return; }
             if (hex.equals("61 04 00 01 10 01")) { data(seq, codes); return; }
             if (hex.equals("61 04 00 01 17 01")) {
                 if (clearReply.startsWith("17 e0")) codes = "10 fe 0e";

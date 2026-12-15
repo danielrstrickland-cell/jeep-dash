@@ -397,7 +397,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             service.values().put("normal", NormalStore.get(this).drivesLearned(), noticeAt);
         String n = NormalStore.get(this).notice(gaugeUnits());
         String cay = cayenneLine();
-        String line = !tabletLine.isEmpty() ? tabletLine : cay != null ? cay : n == null ? "" : n;
+        String jeepLine = service == null ? "" : service.jeepAlertLine();
+        String line = !jeepLine.isEmpty() ? jeepLine : !tabletLine.isEmpty() ? tabletLine : cay != null ? cay : n == null ? "" : n;
         if (!line.equals(view.chrome.notice)) {
             view.chrome.notice = line;
             view.invalidate();
@@ -408,6 +409,15 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     private void showNotice() {
         String n = view.chrome.notice;
         if (n.isEmpty()) return;
+        if (service != null && n.equals(service.jeepAlertLine())) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Jeep warning")
+                    .setMessage(n + "\n\nThe dash works this out from the engine computer's readings and only reads them. "
+                            + "It goes away by itself once the reading is back to normal.")
+                    .setNegativeButton("Close", null)
+                    .show();
+            return;
+        }
         if (n.equals(tabletLine)) {
             showTabletHeat();
             return;

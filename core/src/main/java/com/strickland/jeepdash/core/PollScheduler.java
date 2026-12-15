@@ -24,7 +24,9 @@ import java.util.function.Function;
  */
 public final class PollScheduler {
 
-    public enum Kind { SWITCH_TO_SCI, SWITCH_TO_GENERIC, READ_SCI, READ_GENERIC, IDLE }
+    public enum Kind { SWITCH_TO_SCI, SWITCH_TO_GENERIC, READ_SCI, READ_GENERIC, IDLE,
+        /** The dongle's own socket-volts read; PollRunner does it between reads, the scheduler never hands it out. */
+        READ_SOCKET }
 
     public static final class Step {
         public final Kind kind;

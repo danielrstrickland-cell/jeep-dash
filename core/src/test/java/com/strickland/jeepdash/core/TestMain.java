@@ -97,6 +97,7 @@ public final class TestMain {
             GmScanTest.class,
             ObdCodeNamesTest.class,
             TruckTestTest.class,
+            JeepWatchesTest.class,
     };
 
     public static void main(String[] args) {

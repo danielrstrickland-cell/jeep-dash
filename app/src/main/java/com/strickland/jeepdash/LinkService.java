@@ -261,6 +261,10 @@ public class LinkService extends Service {
         Set<String> ids = FuelUse.withInputs(wanted(), dashShown, Catalog.vehicle(), f != null && f.fillStarted());
         ids = Motion.withCarInputs(ids, dashShown);              // gear, pull and 0-60 behind another screen
         ids = TimingPulled.withInputs(ids, dashShown, Catalog.vehicle());     // timing pulled, likewise
+        if (jeep() && !ids.isEmpty()) {                          // overheat guard and charging check watch behind every screen
+            ids = com.strickland.jeepdash.core.OverheatGuard.withInputs(ids);
+            ids = com.strickland.jeepdash.core.ChargingCheck.withInputs(ids);
+        }
         // the learning alerts: engine speed, then road speed and coolant near idle, the idle values at warm idle
         if (normal != null) ids = NormalReadings.withInputs(ids, Catalog.vehicle(), learnNearIdle, learnStoppedWarm);
         if (Catalog.porsche()) ids = com.strickland.jeepdash.core.CayenneWatch.withInputs(ids, learnStoppedWarm);
@@ -282,7 +286,34 @@ public class LinkService extends Service {
     TabletHealth tablet() { return tablet; }
 
     /** The dash is in front: it shows the tablet's alerts itself, so no notification. */
-    void setDashInFront(boolean front) { if (tablet != null) tablet.setDashInFront(front); }
+    void setDashInFront(boolean front) {
+        dashFront = front;
+        if (tablet != null) tablet.setDashInFront(front);
+    }
+
+    // ---------------- Jeep warnings: overheat guard, trans temp, charging check (reads only) ----------------
+
+    private volatile boolean dashFront;
+    private final com.strickland.jeepdash.core.OverheatGuard overheat = new com.strickland.jeepdash.core.OverheatGuard();
+    private final com.strickland.jeepdash.core.ChargingCheck charging = new com.strickland.jeepdash.core.ChargingCheck();
+    private JeepAlerts jeepAlerts;
+
+    /** Ticker thread, once a second: feeds the Jeep's guards and raises a message when a new warning begins. */
+    private void watchJeep() {
+        if (!jeep() || status != Status.LIVE) return;
+        long t = now();
+        if (jeepAlerts == null) jeepAlerts = new JeepAlerts(this);
+        com.strickland.jeepdash.core.OverheatGuard.Alert a = overheat.sample(values, t);
+        String c = charging.sample(values, t);
+        if (a != null) { note("-- warning: " + a.message); jeepAlerts.raise(a.message, dashFront); }
+        if (c != null) { note("-- warning: " + c); jeepAlerts.raise(c, dashFront); }
+    }
+
+    /** The Jeep warning standing now, for the dash's notice line ("" when none). */
+    String jeepAlertLine() {
+        String o = overheat.line();
+        return !o.isEmpty() ? o : charging.line();
+    }
 
     /** Ticker thread: hands carMotion and the gear indicator each new speed reading once, then puts their figures. */
     private void workOutMotion() {
@@ -804,6 +835,7 @@ public class LinkService extends Service {
                 answerCodes(job, c.left, c.outcome);
             } else {
                 List<Integer> codes = r.readCodes();
+                if (jeep()) CodeHistoryStore.record(this, codes);
                 String m = MisfireCodes.first(codes, Catalog.vehicle());
                 if (m != null && misfire != null) misfire.trigger(now(), m);     // misfire code in the list: keep 30 s either side
                 answerCodes(job, codes, null);
@@ -1816,6 +1848,7 @@ public class LinkService extends Service {
             saveDriveReport();
         }
         learnNormal(t);
+        watchJeep();
         if (dataLately && log == null && t >= logRetryAfterMs) openLog(t);
         if (log != null) {
             if (dataLately) writeRow(t);
