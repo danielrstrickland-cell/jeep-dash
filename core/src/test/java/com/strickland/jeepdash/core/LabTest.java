@@ -19,6 +19,46 @@ public class LabTest {
         return b;
     }
 
+    // ---------------- the Cayenne's groups ----------------
+
+    private static byte[] groupReply(int group, int... slots) {
+        int n = 2 + slots.length;
+        byte[] r = new byte[n + 4];
+        r[0] = (byte) (0x80 | n); r[1] = (byte) 0xf1; r[2] = 0x10; r[3] = 0x61; r[4] = (byte) group;
+        int sum = 0;
+        for (int i = 0; i < slots.length; i++) r[5 + i] = (byte) slots[i];
+        for (int i = 0; i < r.length - 1; i++) sum += r[i] & 0xff;
+        r[r.length - 1] = (byte) sum;
+        return r;
+    }
+
+    public static void cayenneGroupsAreReadOnlyServiceTwentyOne() {
+        for (int g = 1; g <= 0xff; g++) {
+            LabSource s = LabSource.of(LabSource.Kind.GROUP, g);
+            T.ok(Arrays.equals(KwpBlocks.request(g), s.frame()), "group " + g + " is the live-data request");
+            T.ok(Protocols.allowed(s.frame()), "group " + g + " is on the read-only list");
+            T.eq(s, LabSource.parse(s.key()), "key " + s.key());
+        }
+        T.eq(null, LabSource.parse("G:100"), "past ff");
+        T.ok(!LabSource.Kind.GROUP.title.isEmpty() && !LabSource.of(LabSource.Kind.GROUP, 1).fast(), "slow speed, own title");
+    }
+
+    public static void cayenneGroupAnswersDecodeAndStayHonest() {
+        LabSource g1 = LabSource.of(LabSource.Kind.GROUP, 1);
+        byte[] reply = groupReply(1, KwpBlocks.RPM, 40, 21, KwpBlocks.TEMP_C, 1, 190, 99, 7, 8);   // rpm 40*21*0.2 = 168; 1*(190-100)*0.1 = 9 C; kind 99 unknown
+        byte[] data = LabDecode.data(g1, reply);
+        T.ok(data != null && data.length == 9, "nine slot bytes");
+        List<String> lines = LabDecode.lines(g1, data);
+        T.ok(lines.get(1).contains("rpm") && lines.get(1).contains("168.00"), "rpm slot: " + lines.get(1));
+        T.ok(lines.get(2).contains("temp C") && lines.get(2).contains("9.00"), "temp slot: " + lines.get(2));
+        T.ok(lines.get(3).contains("not understood") && lines.get(3).trim().endsWith("--"), "unknown kind stays blank: " + lines.get(3));
+        T.eq(null, LabDecode.data(LabSource.of(LabSource.Kind.GROUP, 2), reply), "an answer for another group is not taken");
+        byte[] bad = reply.clone();
+        bad[bad.length - 1] ^= 1;
+        T.eq(null, LabDecode.data(g1, bad), "a bad checksum is not taken");
+        T.eq(null, LabDecode.data(g1, null), "no answer");
+    }
+
     // ---------------- the allow-list ----------------
 
     public static void labAcceptsExactlyTheReadFrames() {
@@ -87,6 +127,10 @@ public class LabTest {
 
     public static void everySourceBuildsAnAllowedFrame() {
         for (LabSource.Kind k : LabSource.Kind.values()) {
+            if (k == LabSource.Kind.GROUP) {            // the Cayenne's groups are not on the Jeep's Lab list (they have their own checks above)
+                T.ok(!Protocols.allowedLab(LabSource.of(k, 1).frame()), "the Jeep's list refuses a Cayenne group");
+                continue;
+            }
             int step = k == LabSource.Kind.FLASH ? 0x1111 : 1;
             for (int a = k.first; a <= k.last; a += step) {
                 LabSource s = LabSource.of(k, a);
@@ -398,10 +442,10 @@ public class LabTest {
 
     // ---------------- tab and the runner ----------------
 
-    public static void labTabIsForTheJeepOnly() {
+    public static void labTabIsForTheJeepAndTheCayenne() {
         java.util.List<String> j = HomeTiles.ids(HomeTiles.forVehicle(Vehicle.JEEP, false));
         T.ok(j.contains("lab"), "Jeep has it");
-        T.ok(!HomeTiles.ids(HomeTiles.forVehicle(Vehicle.PORSCHE, false)).contains("lab"), "not the Cayenne");
+        T.ok(HomeTiles.ids(HomeTiles.forVehicle(Vehicle.PORSCHE, false)).contains("lab"), "the Cayenne has it too");
         T.ok(!HomeTiles.ids(HomeTiles.forVehicle(Vehicle.SILVERADO, false)).contains("lab"), "not the Silverado");
     }
 

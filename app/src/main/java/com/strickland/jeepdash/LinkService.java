@@ -882,7 +882,7 @@ public class LinkService extends Service {
     public LabQueue lab() { return lab; }
 
     /** True when Lab reads can run: the Jeep, with the dongle linked. */
-    public boolean labAvailable() { return jeep() && runner instanceof PollRunner; }
+    public boolean labAvailable() { return (jeep() && runner instanceof PollRunner) || (Catalog.porsche() && runner instanceof KwpRunner); }
 
     /** The link trace as text (what the Lab's trace viewer shows). */
     public String traceText() { return trace.snapshot(); }
@@ -900,6 +900,12 @@ public class LinkService extends Service {
 
     /** Link thread: one Lab read between two live-data reads when one is due (1 to 2 a second at most); false when none. */
     private boolean labStep(Poller r) throws IOException {
+        if (r instanceof KwpRunner) {                      // the Cayenne: measured-value groups, read one by one between live-data reads
+            LabSource src = lab.next(now(), true);
+            if (src == null) return false;
+            lab.record(src, ((KwpRunner) r).labRead(src), now());
+            return true;
+        }
         if (!(r instanceof PollRunner)) return false;
         PollRunner p = (PollRunner) r;
         LabSource src = lab.next(now(), !p.onGenericLine());

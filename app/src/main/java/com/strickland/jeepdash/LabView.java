@@ -35,7 +35,7 @@ import java.util.TimeZone;
 import java.util.function.Supplier;
 
 /**
- * The Lab screen (Home, Lab tile; Jeep only, reads only): a screen for debugging and decoding. Explorer (pick a source, read once or watch),
+ * The Lab screen (Home, Lab tile; the Jeep and the Cayenne, reads only): a screen for debugging and decoding. Explorer (pick a source, read once or watch),
  * watch list with sparklines and the owner's labels, snapshots with a diff, export for sending off, and a trace viewer. All the logic is
  * in core ({@code Lab*}); the frames it can send are only those of {@code Protocols.allowedLab}. It reads only while it is on screen: the
  * LabActivity calls {@link #tick} every 300 ms, which renews the read lease in {@link LabQueue} (it runs out 3 s after the screen goes).
@@ -53,7 +53,8 @@ final class LabView extends LinearLayout {
 
     private LabWatch watch;
     private List<LabSnapshot> snaps;
-    private LabSource.Kind kind = LabSource.Kind.F4;
+    private final boolean cayenne = vehicle == Vehicle.PORSCHE;      // the Cayenne reads KWP measured-value groups; the Jeep reads SCI ids and memory
+    private LabSource.Kind kind = cayenne ? LabSource.Kind.GROUP : LabSource.Kind.F4;
     private boolean word;
     private LabSource shown;                    // the explorer's source (and the next one in word view)
     private List<LabSource> asked = new ArrayList<>();
@@ -91,26 +92,30 @@ final class LabView extends LinearLayout {
     // ---------------- build ----------------
 
     private void build() {
-        addView(text("A screen for debugging and decoding. Reads only: it can ask the engine computer for F4 live-data ids 00-EF, command 14 ids 01-69, "
-                + "1A and 22 parameters 01-04, RAM $8000-$8A4B and flash banks 0-3, and nothing else; it never writes or runs a test. "
-                + "It reads only while this screen is open, one value about every 0.6 s, in between the normal live-data reads.", 12, DIM, false), pad(8, 6, 8, 6));
+        addView(text(cayenne
+                ? "A screen for debugging and decoding. Reads only: it can ask the engine computer for measured-value groups 01-FF (the same request live data sends), "
+                  + "and nothing else; it never writes, adapts or runs a test. It reads only while this screen is open, one group about every 0.6 s, in between the normal live-data reads."
+                : "A screen for debugging and decoding. Reads only: it can ask the engine computer for F4 live-data ids 00-EF, command 14 ids 01-69, "
+                  + "1A and 22 parameters 01-04, RAM $8000-$8A4B and flash banks 0-3, and nothing else; it never writes or runs a test. "
+                  + "It reads only while this screen is open, one value about every 0.6 s, in between the normal live-data reads.", 12, DIM, false), pad(8, 6, 8, 6));
 
         // explorer
         LinearLayout ex = card("Explorer");
         LinearLayout r1 = row();
         kindBtn = button(kind.title);
         kindBtn.setOnClickListener(v -> {
-            LabSource.Kind[] ks = LabSource.Kind.values();
-            kind = ks[(kind.ordinal() + 1) % ks.length];
+            List<LabSource.Kind> ks = new ArrayList<>();
+            for (LabSource.Kind k : LabSource.Kind.values()) if ((k == LabSource.Kind.GROUP) == cayenne) ks.add(k);      // each car has its own kinds
+            kind = ks.get((ks.indexOf(kind) + 1) % ks.size());
             kindBtn.setText(kind.title);
             addr.setText(String.format(Locale.US, "%0" + (kind == LabSource.Kind.RAM ? 4 : kind == LabSource.Kind.FLASH ? 5 : 2) + "X", kind.first));
         });
         r1.addView(kindBtn, gap());
-        addr = edit("hex", "00");
+        addr = edit("hex", cayenne ? "01" : "00");
         r1.addView(addr, new LayoutParams(px(120), ViewGroup.LayoutParams.WRAP_CONTENT));
         wordBtn = button("word (+1)");
         wordBtn.setOnClickListener(v -> { word = !word; wordBtn.setBackground(HomeGlassUi.fill(act, word ? ON : BTN, 14)); });
-        r1.addView(wordBtn, gap());
+        if (!cayenne) r1.addView(wordBtn, gap());        // a pair of Cayenne groups does not read as one value
         TextView once = button("Read once");
         once.setOnClickListener(v -> readOnce());
         r1.addView(once, gap());
@@ -118,7 +123,8 @@ final class LabView extends LinearLayout {
         add.setOnClickListener(v -> addWatch());
         r1.addView(add, gap());
         ex.addView(r1);
-        result = mono("Pick a source and tap Read once. F4 00-EF, 14 01-69, 1A/22 01-04, RAM 8000-8A4B, flash 00000-3FFFF.", 12, DIM, false);
+        result = mono(cayenne ? "Type a group (hex, 01-FF) and tap Read once. Each slot shows its kind byte, both number bytes and the reading where the kind is understood."
+                : "Pick a source and tap Read once. F4 00-EF, 14 01-69, 1A/22 01-04, RAM 8000-8A4B, flash 00000-3FFFF.", 12, DIM, false);
         result.setPadding(px(8), px(4), px(8), px(8));
         ex.addView(result);
 
@@ -140,7 +146,7 @@ final class LabView extends LinearLayout {
         r2.addView(s1, gap());
         TextView s2 = button("Sweep F4 01-EF (about 1 min)");
         s2.setOnClickListener(v -> sweep());
-        r2.addView(s2, gap());
+        if (!cayenne) r2.addView(s2, gap());          // the sweep is the Jeep's F4 table; the Cayenne has Scan all values in the Center
         TextView df = button("Diff A to B");
         df.setOnClickListener(v -> diff());
         r2.addView(df, gap());
@@ -255,7 +261,7 @@ final class LabView extends LinearLayout {
 
     private void readOnce() {
         LinkService s = svc.get();
-        if (s == null || !s.labAvailable()) { toast("Not linked to the Jeep yet"); return; }
+        if (s == null || !s.labAvailable()) { toast("Not linked to the car yet"); return; }
         LabSource src = parseSource();
         if (src == null) return;
         asked = sources(src);
@@ -301,7 +307,7 @@ final class LabView extends LinearLayout {
             }
         }
         if (asked.size() > 1 && all.length > 0) sb.append("-- the pair read as one value (").append(asked.get(0).key()).append(" first):\n");
-        for (String l : LabDecode.lines(all.length == 0 ? null : all)) sb.append(l).append('\n');
+        for (String l : LabDecode.lines(asked.get(0), all.length == 0 ? null : all)) sb.append(l).append('\n');
         result.setTextColor(all.length == 0 ? AMBER : TEXT);
         result.setText(sb.toString());
         asked = new ArrayList<>();
@@ -369,7 +375,7 @@ final class LabView extends LinearLayout {
 
     private void sweep() {
         LinkService s = svc.get();
-        if (s == null || !s.labAvailable()) { toast("Not linked to the Jeep yet"); return; }
+        if (s == null || !s.labAvailable()) { toast("Not linked to the car yet"); return; }
         if (!s.startLabSweep()) { toast("A scan is already running"); return; }
         sweepPending = true;
         sweepNote = noteIn.getText().toString();
