@@ -393,7 +393,7 @@ public class LinkService extends Service {
         // the learning alerts: engine speed, then road speed and coolant near idle, the idle values at warm idle
         if (normal != null) ids = NormalReadings.withInputs(ids, Catalog.vehicle(), learnNearIdle, learnStoppedWarm);
         if (Catalog.porsche()) ids = com.strickland.jeepdash.core.CayenneWatch.withInputs(ids, learnStoppedWarm);
-        if (jeep()) ids = tools().withInputs(ids);                // road and engine speed while a power run or brake test is armed
+        ids = tools().withInputs(ids);                // road and engine speed while a power run or brake test is armed
         ids = SpeedVolume.withSpeed(ids, volumeStrength);         // speed is read while volume follows it
         ids = SoundEngine.withInputs(ids, this, !jeep());        // and what the Sound hub's DSP follows
         // the Silverado: only the standard readings are ever asked of the truck; GM extras wait to be confirmed

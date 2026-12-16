@@ -1380,7 +1380,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         s.recordAll = service != null && service.recordAll();
         s.stallAvailable = service != null && service.stallWatchAvailable();
         s.stallOn = service != null && service.stallWatchOn();
-        if (service != null && s.vehicle == Vehicle.JEEP) {
+        if (service != null && (s.vehicle == Vehicle.JEEP || s.vehicle == Vehicle.PORSCHE)) {
             DriveTools dt = service.tools();
             s.powerLine = dt.powerArmed() ? "Power run: ARMED (tap for weight, or to disarm)"
                     : String.format(java.util.Locale.US, "Power run (flat road, %.0f to %.0f mph; weight %,.0f lb; tap to set and arm)",

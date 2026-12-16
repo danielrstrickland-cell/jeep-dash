@@ -153,8 +153,8 @@ public final class DashMenu {
             diag.add(new Entry(SCAN, s.scanProgress == null ? "Scan all values (engine idling warm, in Park)"
                     : "Scan all values: " + s.scanProgress));
         if (s.linked && s.vehicle == Vehicle.JEEP) diag.add(new Entry(FLASH_CHECK, "Check computer matches backup (engine off, reads only)"));
-        if (s.vehicle == Vehicle.JEEP && s.powerLine != null) diag.add(new Entry(POWER_RUN, s.powerLine));
-        if (s.vehicle == Vehicle.JEEP && s.brakeLine != null) diag.add(new Entry(BRAKE_TEST, s.brakeLine));
+        if ((s.vehicle == Vehicle.JEEP || s.vehicle == Vehicle.PORSCHE) && s.powerLine != null) diag.add(new Entry(POWER_RUN, s.powerLine));
+        if ((s.vehicle == Vehicle.JEEP || s.vehicle == Vehicle.PORSCHE) && s.brakeLine != null) diag.add(new Entry(BRAKE_TEST, s.brakeLine));
         diag.add(new Entry(TRAIL, "Trail log (GPS track, grade, roll and pitch, saved as GPX): " + onOff(s.trailOn)));
         if (s.linked && s.vehicle == Vehicle.JEEP) diag.add(new Entry(TESTS, "Engine tests (diagnosis only: injector off, purge, pump)"));
         if (s.vehicle == Vehicle.PORSCHE) diag.add(new Entry(DRIVE_REPORT, "Drive report (warm-up, boost, banks, trends)"));
