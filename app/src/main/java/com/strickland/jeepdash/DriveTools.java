@@ -56,8 +56,8 @@ final class DriveTools {
     /** Each car keeps its own weight, aero choice and last results (the Jeep's keys are unchanged). */
     private static String k(String base) { return Catalog.vehicle().key(base); }
 
-    /** The Jeep's figure is the ZJ with a driver. The Cayenne Turbo's is a starting point (about 5,300 lb with a driver): set the real weight in the dialog. */
-    private static double defaultLb() { return Catalog.porsche() ? 5300 : PowerRun.DEFAULT_LB; }
+    /** The Jeep's figure is the ZJ with a driver. The Cayenne Turbo: published curb weight 5,357 lb plus 250 lb for driver and tools (Dan); change it in the dialog. */
+    private static double defaultLb() { return Catalog.porsche() ? 5607 : PowerRun.DEFAULT_LB; }
 
     // ---------------- what the tools need ----------------
 
