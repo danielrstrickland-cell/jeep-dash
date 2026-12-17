@@ -9,6 +9,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.strickland.jeepdash.core.Catalog;
+import com.strickland.jeepdash.core.CodeDrives;
 import com.strickland.jeepdash.core.CodeHistory;
 import com.strickland.jeepdash.core.CodeSnapshots;
 import com.strickland.jeepdash.core.CodeText;
@@ -26,7 +27,8 @@ import java.util.Locale;
  * (the Jeep's CodeHistoryStore) and the detail of the chosen one. Reading and clearing go through the same link service calls
  * and the same "Clear these codes?" question as the Codes dialog. The history keeps when a code was seen and in how many
  * reads; the engine values logged when a code newly set (CodeSnapshotStore) show as chips and small graphs, and when none
- * were logged it says so; none are made up.
+ * were logged it says so; none are made up. The Jeep's reads are also kept drive by drive (CodeDriveStore): the detail says
+ * in which drive log, and how far into it, the code was first read, and the History panel lists the last drives.
  */
 public class CodesActivity extends GlassActivity {
     private static final long RECENT_MS = 30L * 24 * 3600 * 1000;
@@ -249,7 +251,29 @@ public class CodesActivity extends GlassActivity {
             if (p.getChildCount() == 1) l.topMargin = px(16);
             p.addView(r, l);
         }
+        addDrives(p);
         return p;
+    }
+
+    /** The last drives that had a code read: when, how many codes, how many new or gone (from the reads only). */
+    private void addDrives(LinearLayout p) {
+        CodeDrives cd = CodeDriveStore.get(this);
+        List<CodeDrives.Drive> ds = cd.drives();
+        if (ds.isEmpty()) return;
+        TextView cap = caps("By drive");
+        cap.setPadding(0, px(16), 0, px(8));
+        p.addView(cap);
+        java.util.TimeZone tz = java.util.TimeZone.getDefault();
+        for (int i = 0; i < ds.size() && i < 5; i++) {
+            CodeDrives.Drive d = ds.get(i);
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.VERTICAL);
+            box(r, 16, 8);
+            r.addView(HomeGlassUi.text(this, CodeDrives.driveTitle(d, tz), 15, ink.text, HomeGlassUi.REG));
+            int n = d.readCount();
+            r.addView(HomeGlassUi.text(this, cd.driveLine(d) + " · " + n + (n == 1 ? " read" : " reads"), 13, ink.dim, HomeGlassUi.REG));
+            p.addView(r, rowLp());
+        }
     }
 
     private LinearLayout detailPanel() {
@@ -278,6 +302,7 @@ public class CodesActivity extends GlassActivity {
         }
         if (nowStored) figs.addView(fig("Now", "Stored"));
         if (figs.getChildCount() > 0) p.addView(figs);
+        if (jeep) addDriveLink(p);
         if (jeep) addSnapshot(p);
         else {
             TextView honest = HomeGlassUi.text(this, "The dash keeps no history for this car; the code is shown while it is stored.", 13, ink.faint, HomeGlassUi.REG);
@@ -289,6 +314,36 @@ public class CodesActivity extends GlassActivity {
         look.setOnClickListener(v -> lookUp(selected));
         p.addView(look, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return p;
+    }
+
+    /** Where in which drive log the chosen code was first read, and the drives it was read in (CodeDriveStore); says so when there is none. */
+    private void addDriveLink(LinearLayout p) {
+        CodeDrives cd = CodeDriveStore.get(this);
+        java.util.TimeZone tz = java.util.TimeZone.getDefault();
+        String line = cd.setLine(selected, tz);
+        TextView t = HomeGlassUi.text(this, line != null ? line : "Not read during a drive log yet. From now on each drive's reads are kept with the time into its log.",
+                13, line != null ? ink.dim : ink.faint, HomeGlassUi.REG);
+        t.setSingleLine(false);
+        t.setPadding(0, px(16), 0, 0);
+        p.addView(t);
+        if (line == null) return;
+        CodeDrives.Moment m = cd.lastSet(selected);
+        if (m != null && !m.drive.logName.isEmpty()) {
+            TextView f = HomeGlassUi.text(this, "Log: " + m.drive.logName, 13, ink.faint, HomeGlassUi.REG);
+            f.setSingleLine(false);
+            f.setPadding(0, px(4), 0, 0);
+            p.addView(f);
+        }
+        List<CodeDrives.Drive> in = cd.drivesWith(selected);
+        if (in.size() > 1) {
+            StringBuilder sb = new StringBuilder("Read in " + in.size() + " drives: ");
+            for (int i = 0; i < in.size() && i < 4; i++) sb.append(i > 0 ? "; " : "").append(when(in.get(i).startMs));
+            if (in.size() > 4) sb.append("; and ").append(in.size() - 4).append(" earlier");
+            TextView d = HomeGlassUi.text(this, sb.toString(), 13, ink.faint, HomeGlassUi.REG);
+            d.setSingleLine(false);
+            d.setPadding(0, px(4), 0, 0);
+            p.addView(d);
+        }
     }
 
     /** The values logged when this code set (CodeSnapshotStore): chips for the five main ones and a small graph each when the window was kept. */

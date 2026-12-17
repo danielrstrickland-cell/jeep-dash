@@ -193,6 +193,8 @@ public class LinkService extends Service {
     private com.strickland.jeepdash.core.JeepDriveReport.Recorder jeepRec = new com.strickland.jeepdash.core.JeepDriveReport.Recorder();
     private volatile java.util.List<com.strickland.jeepdash.core.JeepDriveReport> jeepDrives;
     private final com.strickland.jeepdash.core.CodeSnapshots.Ring codeRing = new com.strickland.jeepdash.core.CodeSnapshots.Ring();
+    /** When the codes are read by themselves during a drive (at a standstill only), so each drive log has its own reads. */
+    private final com.strickland.jeepdash.core.CodeReadPlan codePlan = new com.strickland.jeepdash.core.CodeReadPlan();
     private final com.strickland.jeepdash.core.KeyOnCheck keyOn = new com.strickland.jeepdash.core.KeyOnCheck();
     private boolean engineRunning;
 
@@ -456,6 +458,10 @@ public class LinkService extends Service {
         if (k != null) note("-- " + k);
         if (keyOn.needsCodes() && codesJob == null) {
             askCodes(new CodesJob(false, (codes, o) -> keyOn.codesRead(codes == null ? null : codes.size())));
+        }
+        if (log != null && codesJob == null && codePlan.want(t, values.get("rpm", t), values.get("speed", t))) {
+            note("-- reading stored codes for this drive's code record (stopped)");
+            askCodes(new CodesJob(false, (codes, o) -> { }));
         }
         boolean running = com.strickland.jeepdash.core.KeyOnCheck.engineRunning(values.get("rpm", t));
         if (running != engineRunning) {
@@ -1295,6 +1301,9 @@ public class LinkService extends Service {
                 answerCodes(job, c.left, c.outcome);
             } else {
                 List<Integer> codes = r.readCodes();
+                codePlan.done(now(), codes != null);
+                if (jeep() && codes != null && log != null)        // tie the read to the open drive log: its start and the time into it
+                    CodeDriveStore.record(this, logStartWallMs, System.currentTimeMillis(), Math.max(0, now() - logStartMs), codes);
                 if (jeep()) {
                     List<Integer> fresh = CodeHistoryStore.record(this, codes);
                     if (!fresh.isEmpty()) {                 // a code newly set: keep the real values at this moment and the minute before
@@ -1309,6 +1318,7 @@ public class LinkService extends Service {
                 answerCodes(job, codes, null);
             }
         } catch (IOException e) {
+            if (!job.clear) codePlan.done(now(), false);
             answerCodes(job, null, job.clear ? SciCodes.Outcome.FAILED : null);
             throw e;
         }
@@ -2484,6 +2494,7 @@ public class LinkService extends Service {
                 wantPosition("log", true);
             }
             logStartMs = t;
+            if (log != null && jeep()) codePlan.driveStarted(t);
             tripMaxCoolantF = Double.NaN;
             logStartWallMs = System.currentTimeMillis();
             driveWallMs = logStartWallMs;
@@ -2518,8 +2529,14 @@ public class LinkService extends Service {
         // a readable name: when it started and how long it ran
         android.net.Uri u = DriveLogStore.openUri();
         long ranMs = Math.max(0, lastDataMs - logStartMs);
-        if (u != null && !DriveLogStore.rename(this, u, com.strickland.jeepdash.core.LogNames.drive(Catalog.vehicle(), logStartWallMs, ranMs,
-                java.util.TimeZone.getDefault()))) note("could not give the drive log a readable name");
+        String driveName = com.strickland.jeepdash.core.LogNames.drive(Catalog.vehicle(), logStartWallMs, ranMs, java.util.TimeZone.getDefault());
+        if (u != null && !DriveLogStore.rename(this, u, driveName)) note("could not give the drive log a readable name");
+        codePlan.driveEnded();
+        if (jeep()) {                           // the drive's code reads, next to its log (only when codes were read during it)
+            String codesCsv = CodeDriveStore.closed(this, logStartWallMs, driveName);
+            if (codesCsv != null) DriveLogStore.saveText(this, com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(),
+                    "codes-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(new java.util.Date(logStartWallMs)) + ".csv"), codesCsv, "text/comma-separated-values");
+        }
         DriveLogStore.closed();
         driveWallMs = 0;
         DriveShare.kick(this);
