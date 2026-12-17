@@ -93,6 +93,7 @@ final class HomeNav {
             case HomeTiles.LAB: i = new Intent(a, LabActivity.class); break;
             case HomeTiles.MAINT: i = new Intent(a, MaintenanceActivity.class).putExtra("tab", 0); break;
             case HomeTiles.MANUAL: i = new Intent(a, MaintenanceActivity.class).putExtra("tab", 3); break;
+            case HomeTiles.TUNE: openTune(a); return;
             case HomeTiles.SETTINGS: i = new Intent(a, SettingsActivity.class); break;
             case HomeTiles.MAP: i = new Intent(a, MapActivity.class); break;
             default: {
@@ -102,6 +103,16 @@ final class HomeNav {
             }
         }
         a.startActivity(i.putExtra(FROM_HOME, true));
+    }
+
+    /** Opens Jeep Tune (its own app) in one tap; says so when it is not installed. Sends nothing to the engine computer. */
+    static void openTune(Activity a) {
+        Intent i = a.getPackageManager().getLaunchIntentForPackage("com.strickland.jeeptune");
+        if (i == null) {
+            android.widget.Toast.makeText(a, "Jeep Tune is not installed on this tablet", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        a.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     /** Resumes the screen HomeResume picked, on top of Home so Back lands on Home. */
