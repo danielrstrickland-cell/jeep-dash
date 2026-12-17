@@ -209,6 +209,16 @@ public final class Catalog {
         return BY_ID.get(id);
     }
 
+    /** Every Jeep value whichever vehicle is selected. */
+    public static List<Param> jeepAll() { return Collections.unmodifiableList(new ArrayList<>(BY_ID.values())); }
+
+    /** Every F4 id a Jeep value of this list is decoded from (the mapped ids; the sniff drive records the rest). */
+    public static java.util.Set<Integer> jeepSciIds() {
+        java.util.Set<Integer> out = new java.util.TreeSet<>();
+        for (Param p : BY_ID.values()) if (p.sciIds != null) for (int id : p.sciIds) out.add(id);
+        return out;
+    }
+
     /** A Jeep value whichever vehicle is selected (the Jeep's own runner uses it). */
     public static Param jeep(String id) { return BY_ID.get(id); }
 }

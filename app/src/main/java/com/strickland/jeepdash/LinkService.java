@@ -399,6 +399,7 @@ public class LinkService extends Service {
         if (normal != null) ids = NormalReadings.withInputs(ids, Catalog.vehicle(), learnNearIdle, learnStoppedWarm);
         if (Catalog.porsche()) ids = com.strickland.jeepdash.core.CayenneWatch.withInputs(ids, learnStoppedWarm);
         if (jeep()) ids = tools().withInputs(ids);                // road and engine speed while a power run or brake test is armed
+        if (jeep()) ids = com.strickland.jeepdash.core.TransSniff.withInputs(ids, sniff.running());   // rpm, mph and throttle beside every sniff answer
         ids = SpeedVolume.withSpeed(ids, volumeStrength);         // speed is read while volume follows it
         ids = SoundEngine.withInputs(ids, this, !jeep());        // and what the Sound hub's DSP follows
         // the Silverado: only the standard readings are ever asked of the truck; GM extras wait to be confirmed
@@ -918,6 +919,99 @@ public class LinkService extends Service {
         if (src == null) return false;
         byte[] reply = p.labRead(src);
         lab.record(src, reply, now());
+        return true;
+    }
+
+    // ---------------- trans sniff drive (Jeep, reads only; see TransSniff, the same frames as the Lab) ----------------
+
+    private final com.strickland.jeepdash.core.TransSniff sniff = new com.strickland.jeepdash.core.TransSniff();
+
+    public com.strickland.jeepdash.core.TransSniff sniff() { return sniff; }
+
+    /** The sniff drives in order (wide, then sections of 12, 6 and 3), kept in pref {@code lab}. */
+    public synchronized com.strickland.jeepdash.core.SniffCampaign sniffCampaign() {
+        return com.strickland.jeepdash.core.SniffCampaign.load(getSharedPreferences("lab", MODE_PRIVATE).getString("sniff_campaign", null));
+    }
+
+    /** Forgets the sniff drives so far: the wide drive is next again. */
+    public synchronized void resetSniffCampaign() {
+        getSharedPreferences("lab", MODE_PRIVATE).edit().remove("sniff_campaign").apply();
+        logCenter("Sniff drives reset");
+    }
+
+    /** Ends a recording whose time is up (5 minutes of key off, 90 minutes), also when the link thread is not running to notice. */
+    public void sniffCheck() {
+        String due = sniff.due(now());
+        if (due != null) stopSniff(due);
+    }
+
+    /** Starts a sniff recording with this plan; it carries on behind every screen until {@link #stopSniff}, 90 minutes, or 5 minutes of key off. */
+    public boolean startSniff(com.strickland.jeepdash.core.TransSniff.Plan plan) {
+        sniffCheck();
+        if (plan == null || !labAvailable() || sniff.running()) return false;
+        sniff.start(now(), System.currentTimeMillis(), gears.learned() ? gears.topRpmPerMph() : 0, plan);
+        refreshActive();
+        logCenter("Sniff started: " + plan.title + ", " + plan.sources().size() + " values");
+        return true;
+    }
+
+    /** One tap (Home's Sniff button, the Lab's Record next): stops and saves a recording under way, else starts the next drive of the campaign. What to tell the owner. */
+    public String sniffToggle() {
+        sniffCheck();
+        if (sniff.running()) {
+            stopSniff(null);
+            return "Sniff saved. " + sniffOutcome;
+        }
+        com.strickland.jeepdash.core.SniffCampaign c = sniffCampaign();
+        com.strickland.jeepdash.core.TransSniff.Plan plan = c.next();
+        if (plan == null) return c.nextLine();
+        if (!startSniff(plan)) return "Sniff needs the Jeep's dongle linked";
+        return String.format(java.util.Locale.US, "Sniff recording: %s, %d values. It stops by itself after key off.", plan.title, plan.sources().size());
+    }
+
+    private volatile String sniffOutcome = "";
+
+    /** Ends the recording, saves the CSV and the report to Downloads/JeepDash and moves the campaign on; the report text, or null when none was running. */
+    public synchronized String stopSniff(String why) {
+        if (!sniff.running()) return null;
+        sniff.stop(now(), why);
+        refreshActive();
+        com.strickland.jeepdash.core.Vehicle v = Catalog.vehicle();
+        com.strickland.jeepdash.core.TransSniff.Plan plan = sniff.plan();
+        String csv = sniff.csv(v);
+        com.strickland.jeepdash.core.TransSniffReport rep = com.strickland.jeepdash.core.TransSniffReport.analyze(csv);
+        com.strickland.jeepdash.core.SniffCampaign c = sniffCampaign();
+        sniffOutcome = c.apply(plan, rep);
+        android.content.SharedPreferences lab = getSharedPreferences("lab", MODE_PRIVATE);
+        if (!sniffOutcome.isEmpty()) lab.edit().putString("sniff_campaign", c.save()).apply();
+        java.util.TimeZone tz = java.util.TimeZone.getDefault();
+        String name = com.strickland.jeepdash.core.TransSniff.fileName(v, plan.tag, sniff.startWall(), tz, "csv");
+        String report = com.strickland.jeepdash.core.LogNames.commentLine(v) + name + "\n" + sniff.status(now()) + "\n"
+                + (sniffOutcome.isEmpty() ? "" : sniffOutcome + "\n") + "\n" + rep.text(plan.title + " sniff report")
+                + (sniffOutcome.isEmpty() ? "" : "\n" + c.summary());
+        if (sniff.size() > 0) {
+            DriveLogStore.saveText(this, name, csv, "text/comma-separated-values");
+            DriveLogStore.saveText(this, com.strickland.jeepdash.core.TransSniff.fileName(v, plan.tag, sniff.startWall(), tz, "txt"), report);
+            DriveShare.kick(this);
+        }
+        lab.edit().putString("sniff_report", report).apply();
+        logCenter("Sniff ended (" + (why == null ? "Stop" : why) + "): " + plan.title + ", " + sniff.size() + " answers. " + sniffOutcome);
+        return report;
+    }
+
+    /** Link thread: one sniff read between two live-data reads when one is due (about two a second); false when none. */
+    private boolean sniffStep(Poller r) throws IOException {
+        if (!sniff.running() || !(r instanceof PollRunner)) return false;
+        long t = now();
+        String due = sniff.due(t);
+        if (due != null) { stopSniff(due); return false; }
+        PollRunner p = (PollRunner) r;
+        LabSource src = sniff.next(t, !p.onGenericLine());
+        if (src == null) return false;
+        byte[] reply = p.labRead(src);
+        t = now();
+        sniff.record(src, com.strickland.jeepdash.core.LabDecode.data(src, reply), t, values.get("rpm", t), values.get("speed", t),
+                values.get("throttle", t), values.get("map_kpa", t), values.get("coolant", t));
         return true;
     }
 
@@ -1607,6 +1701,7 @@ public class LinkService extends Service {
 
     @Override
     public void onDestroy() {
+        stopSniff("app closed");                    // keep what a recording under way has read
         try {
             android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
             if (am != null) am.unregisterAudioDeviceCallback(routeWatcher);
@@ -2271,6 +2366,10 @@ public class LinkService extends Service {
                     continue;
                 }
                 if (flashStep(r)) {
+                    live = true;
+                    continue;
+                }
+                if (sniffStep(r)) {
                     live = true;
                     continue;
                 }
