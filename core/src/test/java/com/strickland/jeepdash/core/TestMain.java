@@ -55,6 +55,7 @@ public final class TestMain {
             CayenneWatchTest.class,
             WatchLayoutTest.class,
             DriveSceneTest.class,
+            DayLightTest.class,
             DriveArtTest.class,
             GroundTest.class,
             LampLogicTest.class,

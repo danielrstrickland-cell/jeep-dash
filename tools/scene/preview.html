@@ -1,7 +1,11 @@
 <!DOCTYPE html>
 <!-- Shows the Drive scene the way the app lays it out (sheets.json = DriveArt.json(), pictures from the app's
      assets), to check the art without a tablet. ?where=1 garage, 2 highway  &blur=<m> &travel=<m> &yaw=45
-     &truck=<a .glb outside the repo, optional> -->
+     &truck=<a .glb outside the repo, optional>  &look=dawn|day|dusk|night (DayLight, looks.json)
+     &env=<a panorama .hdr from env.py's second argument: the truck's reflections>  &gloss=<paint roughness x>
+     &lamps=<0..1 headlamps on the road>  &tail=<0..1>  &plain=1 leaves out the floor reflection
+     &mirror=1 draws only the truck, upside down under the floor, on nothing (what gloss.py bakes the floor's
+     reflection from; the picture is left in window.PNG) -->
 <html><head><meta charset="utf-8"><style>body{margin:0;background:#000}</style>
 <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
 </head><body><canvas id="out"></canvas>
@@ -9,15 +13,28 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 const q = new URLSearchParams(location.search);
 const WHERE = +(q.get('where') || 1), BLUR = +(q.get('blur') || 0), TRAVEL = +(q.get('travel') || 0);
 const W = +(q.get('w') || 1600), H = +(q.get('h') || 1000), LEVELS = [0, 0.4, 1.2, 3.6];
-const renderer = new THREE.WebGLRenderer({ antialias: true, canvas: document.getElementById('out'), preserveDrawingBuffer: true });
+const MIRROR = !!q.get('mirror');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: MIRROR, canvas: document.getElementById('out'), preserveDrawingBuffer: true });
 renderer.setSize(W, H); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = WHERE === 1 ? 0.7 : 1.0;
-const sun = new THREE.DirectionalLight(0xffdcb8, WHERE === 1 ? 0.6 : 3.5); sun.position.set(8, 6, 7); scene.add(sun);
+const looks = await (await fetch('looks.json')).json(), LOOK = looks.find(l => l.name === (q.get('look') || 'dusk'));
+const pm = new THREE.PMREMGenerator(renderer);
+if (q.get('env')) {
+  // env.py's panorama has the Jeep's nose (+z) in the middle and -x to its right: a quarter turn from three's own
+  const e = await new RGBELoader().loadAsync(q.get('env')); e.mapping = THREE.EquirectangularReflectionMapping;
+  scene.environment = pm.fromEquirectangular(e).texture; scene.environmentRotation.y = THREE.MathUtils.degToRad(+(q.get('envrot') || -90));
+  if (q.get('bg')) { scene.background = e; scene.backgroundRotation.y = scene.environmentRotation.y; }
+} else scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+// the app's light levels, relative to the dusk highway's (HoloStage: 35,000 and 15,000 lux in the garage)
+scene.environmentIntensity = (WHERE === 1 ? 35000 : LOOK.iblLux) / 20000 * +(q.get('envi') || 1);
+const sun = new THREE.DirectionalLight(new THREE.Color().setRGB(...(WHERE === 1 ? [0.95, 0.97, 1] : LOOK.sunColor)), (WHERE === 1 ? 15000 : LOOK.sunLux) / 60000 * 3.5);
+if (WHERE === 1) sun.position.set(-0.15, 0.97, 0.2); else sun.position.set(-LOOK.sunDir[0], -LOOK.sunDir[1], -LOOK.sunDir[2]);
+scene.add(sun);
+const TINT = WHERE === 1 ? [1, 1, 1] : LOOK.tint, HAZE = WHERE === 1 ? [0, 0, 0] : LOOK.haze, LAMPS = +(q.get('lamps') || 0), TAIL = +(q.get('tail') || 0);
 let lvl = 0; while (lvl < LEVELS.length - 2 && BLUR >= LEVELS[lvl + 1]) lvl++;
 const blend = Math.max(0, Math.min(1, (BLUR - LEVELS[lvl]) / (LEVELS[lvl + 1] - LEVELS[lvl])));
 const loader = new THREE.TextureLoader(), A = '../../app/src/main/assets/scene/drive/';
@@ -26,11 +43,11 @@ const tex = async (name, s) => { const t = await loader.loadAsync(A + name + '.w
 const sheets = await (await fetch(q.get('sheets') || 'sheets.json')).json();
 const frac = x => x - Math.floor(x);
 for (const s of sheets) {
-  if (!(s.where & WHERE)) continue;
+  if (MIRROR || !(s.where & WHERE) || q.get('plain') && s.name === 'g_gloss') continue;
   let a, b;
   if (s.picture === 'tv') { const c = document.createElement('canvas'); c.width = 768; c.height = 428; const g = c.getContext('2d'); g.fillStyle = '#05080c'; g.fillRect(0, 0, 768, 428);
     g.fillStyle = '#fff'; g.font = 'bold 200px sans-serif'; g.fillText('0 MPH', 60, 260); a = b = new THREE.CanvasTexture(c); a.colorSpace = THREE.SRGBColorSpace; a.flipY = false; }
-  else { a = await tex(s.smeared ? s.picture + '_' + lvl : s.picture, s); b = s.smeared ? await tex(s.picture + '_' + (lvl + 1), s) : a; }
+  else { const pic = s.picture === 'hw_sky' ? 'hw_sky_' + LOOK.name : s.picture; a = await tex(s.smeared ? pic + '_' + lvl : pic, s); b = s.smeared ? await tex(s.picture + '_' + (lvl + 1), s) : a; }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(s.corners, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(s.uvs, 2));
@@ -38,10 +55,18 @@ for (const s of sheets) {
   const mat = new THREE.ShaderMaterial({
     uniforms: { near: { value: a }, far: { value: b }, blend: { value: s.smeared ? blend : 0 },
       off: { value: new THREE.Vector2(frac(s.slideU ? TRAVEL / s.slideU : 0), frac(s.slideV ? TRAVEL / s.slideV : 0)) },
-      haze: { value: new THREE.Vector4(0.72, 0.58, 0.42, s.hazy ? 1 : 0) }, range: { value: new THREE.Vector2(90, 420) } },
+      haze: { value: new THREE.Vector4(...HAZE, s.hazy ? 1 : 0) }, range: { value: new THREE.Vector2(90, 420) },
+      tint: { value: new THREE.Vector3(...TINT) }, lampPos: { value: new THREE.Vector4(0, 0.95, 2.1, LAMPS) }, lampDir: { value: new THREE.Vector4(0, 1, TAIL, 1) } },
     vertexShader: 'uniform vec2 off; varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv + off; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: `uniform sampler2D near, far; uniform float blend; uniform vec4 haze; uniform vec2 range; varying vec2 vUv; varying vec3 vW;
+    fragmentShader: `uniform sampler2D near, far; uniform float blend; uniform vec4 haze, lampPos, lampDir; uniform vec3 tint; uniform vec2 range; varying vec2 vUv; varying vec3 vW;
       void main(){ vec4 c = mix(texture2D(near, vUv), texture2D(far, vUv), blend); float d = length(vW - cameraPosition);
+      vec3 light = tint;        // the same sums as tools/materials/scenery.mat
+      if (lampPos.w + lampDir.z > 0.0) { vec3 v = (vW - lampPos.xyz) * lampDir.w; vec2 dir = lampDir.xy; float along = dot(v.xz, dir), side = dot(v.xz, vec2(-dir.y, dir.x));
+        float ahead = max(along, 0.0), spread = 1.2 + 0.2 * ahead;
+        float head = smoothstep(-0.2, 2.5, along) / (1.0 + ahead * ahead / 90.0) * exp(-side * side / (spread * spread));
+        vec2 t = vec2(side, along + 4.6); float tail = exp(-dot(t, t) / 5.0) * smoothstep(1.5, -0.5, t.y);
+        light += vec3(1.0, 0.93, 0.80) * (head * lampPos.w) + vec3(1.0, 0.07, 0.04) * (tail * lampDir.z); }
+      c.rgb *= light;
       float f = clamp((d - range.x) / range.y, 0.0, 1.0) * haze.a; c.rgb = mix(c.rgb, haze.rgb, f); gl_FragColor = c;
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -57,7 +82,9 @@ if (q.get('truck')) {
   let bb = new THREE.Box3().setFromObject(t); t.scale.setScalar(4.5 / (bb.max.z - bb.min.z)); t.updateMatrixWorld(true);
   bb = new THREE.Box3().setFromObject(t); t.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2); t.updateMatrixWorld(true);
   console.log('left wheel x', new THREE.Box3().setFromObject(t.getObjectByName('Wheel_FL')).getCenter(new THREE.Vector3()).x.toFixed(2));
-  t.traverse(o => { if (o.isMesh) o.renderOrder = 10; });
+  const GLOSS = +(q.get('gloss') || 1);
+  t.traverse(o => { if (o.isMesh) { o.renderOrder = 10; if (o.material.name === 'GLB_Body_Paint_Baked') { o.material.roughness *= GLOSS; o.material.metalness *= +(q.get('metal') || 1); } } });
+  if (MIRROR) { t.scale.y *= -1; t.traverse(o => { if (o.isMesh) o.material.side = THREE.DoubleSide; }); }
   scene.add(t);
 }
 // the app's camera (HoloFraming, Drive scene): 38 degrees tall, aimed at the truck's middle, swung round by yaw
@@ -65,5 +92,6 @@ const yaw = THREE.MathUtils.degToRad(+(q.get('yaw') || 45)), el = THREE.MathUtil
 const cam = new THREE.PerspectiveCamera(+(q.get('fov') || 38), W / H, 0.5, 2000);
 cam.position.set(dist * Math.cos(el) * Math.sin(yaw), 1.07 + dist * Math.sin(el), dist * Math.cos(el) * Math.cos(yaw)); cam.lookAt(0, 1.07, 0);
 renderer.render(scene, cam);
+if (MIRROR) window.PNG = renderer.domElement.toDataURL('image/png');
 window.DONE = true;
 </script></body></html>

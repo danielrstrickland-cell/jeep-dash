@@ -1,6 +1,6 @@
 // The Drive scene's painted scenery (garage walls and floor, the road, the sky): a picture shown as it was
 // painted, with no lighting sums. Two pictures are blended (the same strip of road at two smear lengths), slid
-// along by uvOffset as the road goes by, and faded into the haze with distance. Compile with the app's Filament
+// along by uvOffset as the road goes by, and faded into the haze with distance. At night the truck's lamps light it. Compile with the app's Filament
 // version, once as it is and once see-through for the trees, the guard rail and the truck's shadow:
 //   matc -p mobile -a opengl -o app/src/main/assets/scene/scenery.filamat tools/materials/scenery.mat
 //   sed 's/blending : opaque/blending : transparent, depthWrite : false/; s/name : scenery/name : scenery_blend/' \
@@ -20,7 +20,9 @@ material {
         { type : float2, name : uvOffset },
         { type : float4, name : tint },
         { type : float4, name : haze },
-        { type : float2, name : hazeRange }
+        { type : float2, name : hazeRange },
+        { type : float4, name : lampPos },
+        { type : float4, name : lampDir }
     ]
 }
 
@@ -35,7 +37,23 @@ fragment {
         prepareMaterial(material);
         vec2 uv = getUV0();
         vec4 c = mix(texture(materialParams_near, uv), texture(materialParams_far, uv), materialParams.blend);
-        c *= materialParams.tint;
+        vec4 light = materialParams.tint;
+        // The truck's own lamps on the paint, at night (DayLight): lampPos = the headlamps' place and strength,
+        // lampDir = the way they point along the ground, the tail lamps' strength, metres per scene unit.
+        if (materialParams.lampPos.w + materialParams.lampDir.z > 0.0) {
+            vec3 v = (getWorldPosition() - materialParams.lampPos.xyz) * materialParams.lampDir.w;
+            vec2 dir = materialParams.lampDir.xy;
+            float along = dot(v.xz, dir);
+            float side = dot(v.xz, vec2(-dir.y, dir.x));
+            float ahead = max(along, 0.0);
+            float spread = 1.2 + 0.2 * ahead;
+            float head = smoothstep(-0.2, 2.5, along) / (1.0 + ahead * ahead / 90.0) * exp(-side * side / (spread * spread));
+            vec2 t = vec2(side, along + 4.6);       // from just behind the tail lamps
+            float tail = exp(-dot(t, t) / 5.0) * smoothstep(1.5, -0.5, t.y);
+            light.rgb += vec3(1.0, 0.93, 0.80) * (head * materialParams.lampPos.w)
+                    + vec3(1.0, 0.07, 0.04) * (tail * materialParams.lampDir.z);
+        }
+        c *= light;
         float d = length(getWorldPosition() - getWorldCameraPosition());
         float f = clamp((d - materialParams.hazeRange.x) / materialParams.hazeRange.y, 0.0, 1.0) * materialParams.haze.a;
         c.rgb = mix(c.rgb, materialParams.haze.rgb, f);
