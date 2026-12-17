@@ -52,7 +52,7 @@ public final class CenterLogs {
         if (n.startsWith("jeepdash-graphics")) return Kind.GRAPHICS;
         if (n.startsWith("jeepdash-maintenance")) return Kind.MAINTENANCE;
         if (n.startsWith("diag-")) return Kind.DIAG_REC;
-        if (n.startsWith("lab-")) return Kind.LAB;
+        if (n.startsWith("lab-") || n.startsWith("trans-sniff-")) return Kind.LAB;
         if (n.startsWith("engine-test-")) return Kind.ENGINE_TEST;
         if (n.startsWith("engine-tool-")) return Kind.ENGINE_TOOL;
         if (n.startsWith("backup-check-")) return Kind.BACKUP_CHECK;

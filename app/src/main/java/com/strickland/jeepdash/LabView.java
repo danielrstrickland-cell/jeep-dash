@@ -95,6 +95,31 @@ final class LabView extends LinearLayout {
                 + "1A and 22 parameters 01-04, RAM $8000-$8A4B and flash banks 0-3, and nothing else; it never writes or runs a test. "
                 + "It reads only while this screen is open, one value about every 0.6 s, in between the normal live-data reads.", 12, DIM, false), pad(8, 6, 8, 6));
 
+        // trans sniff drive
+        LinearLayout ts = card("Trans sniff drive  (records while you drive, with this screen closed; reads only)");
+        ts.addView(text("Looks for transmission data: it reads the computer's two transmission bit fields (F4 D4, D6) about every 1.4 s and nine other "
+                + "values in turn (governor pressure, switches), with rpm, mph and throttle beside each. Tap Start, drive normally with a few stops and a few "
+                + "minutes above 45 mph, then tap Stop. It also stops by itself 5 minutes after key off or after 90 minutes. The report lists the bits that "
+                + "moved with each gear and with converter lockup. Other gauges update a little slower while it records.", 12, DIM, false), pad(8, 0, 8, 4));
+        LinearLayout r0 = row();
+        sniffBtn = button("Start");
+        sniffBtn.setOnClickListener(v -> sniffToggle());
+        r0.addView(sniffBtn, gap());
+        TextView rp = button("Show last report");
+        rp.setOnClickListener(v -> { sniffShown = !sniffShown; redrawSniff(); });
+        r0.addView(rp, gap());
+        TextView shr = button("Share report");
+        shr.setOnClickListener(v -> shareSniff());
+        r0.addView(shr, gap());
+        ts.addView(r0);
+        sniffInfo = mono("", 12, AMBER, false);
+        sniffInfo.setPadding(px(8), px(2), px(8), px(4));
+        ts.addView(sniffInfo);
+        sniffText = mono("", 11, TEXT, false);
+        sniffText.setPadding(px(8), px(2), px(8), px(8));
+        ts.addView(sniffText);
+        redrawSniff();
+
         // explorer
         LinearLayout ex = card("Explorer");
         LinearLayout r1 = row();
@@ -215,6 +240,7 @@ final class LabView extends LinearLayout {
         if (got) redrawResult(q);
         if (got && now - lastWatchDraw > 900) { lastWatchDraw = now; redrawWatch(); redrawExportInfo(); }
         if (now - lastTraceDraw > 2000) { lastTraceDraw = now; redrawTrace(); }
+        if (now - lastSniffDraw > 900) { lastSniffDraw = now; redrawSniff(); }
         if (sweepPending) {
             ValueScan sc = s.scan();
             if (s.scanRunning() && sc != null) sweepInfo.setText("Sweeping: " + sc.progress());
@@ -225,6 +251,49 @@ final class LabView extends LinearLayout {
                 if (snap.size() > 0) addSnapshot(snap);
                 s.logCenter("Lab sweep snapshot: " + snap.size() + " values");
             }
+        }
+    }
+
+    // ---------------- trans sniff drive ----------------
+
+    private TextView sniffBtn, sniffInfo, sniffText;
+    private long lastSniffDraw;
+    private boolean sniffShown, sniffWas;
+
+    private void sniffToggle() {
+        LinkService s = svc.get();
+        if (s == null) return;
+        if (s.sniff().running()) {
+            s.stopSniff(null);
+            sniffShown = true;
+            toast("Saved to Downloads/JeepDash");
+        } else if (!s.startSniff()) {
+            toast("Needs the Jeep's dongle linked");
+        }
+        redrawSniff();
+    }
+
+    private void redrawSniff() {
+        if (sniffInfo == null) return;
+        LinkService s = svc.get();
+        boolean on = s != null && s.sniff().running();
+        if (sniffWas && !on) sniffShown = true;                 // it ended by itself: show what it found
+        sniffWas = on;
+        sniffBtn.setText(on ? "Stop and save" : "Start");
+        sniffBtn.setBackground(HomeGlassUi.fill(act, on ? ON : BTN, 14));
+        sniffInfo.setText(s == null ? "" : s.sniff().status(LinkService.now()));
+        String rep = prefs.getString("sniff_report", "");
+        sniffText.setText(!sniffShown ? "" : rep.isEmpty() ? "No report yet." : rep);
+    }
+
+    private void shareSniff() {
+        String rep = prefs.getString("sniff_report", "");
+        if (rep.isEmpty()) { toast("No report yet"); return; }
+        try {
+            act.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "Jeep trans sniff report").putExtra(Intent.EXTRA_TEXT, rep), "Share report"));
+        } catch (RuntimeException e) {
+            toast("Could not share: " + e.getMessage());
         }
     }
 

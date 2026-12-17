@@ -396,6 +396,7 @@ public class LinkService extends Service {
         if (normal != null) ids = NormalReadings.withInputs(ids, Catalog.vehicle(), learnNearIdle, learnStoppedWarm);
         if (Catalog.porsche()) ids = com.strickland.jeepdash.core.CayenneWatch.withInputs(ids, learnStoppedWarm);
         if (jeep()) ids = tools().withInputs(ids);                // road and engine speed while a power run or brake test is armed
+        if (jeep()) ids = com.strickland.jeepdash.core.TransSniff.withInputs(ids, sniff.running());   // rpm, mph and throttle beside every sniff answer
         ids = SpeedVolume.withSpeed(ids, volumeStrength);         // speed is read while volume follows it
         ids = SoundEngine.withInputs(ids, this, !jeep());        // and what the Sound hub's DSP follows
         // the Silverado: only the standard readings are ever asked of the truck; GM extras wait to be confirmed
@@ -912,6 +913,58 @@ public class LinkService extends Service {
         if (src == null) return false;
         byte[] reply = p.labRead(src);
         lab.record(src, reply, now());
+        return true;
+    }
+
+    // ---------------- trans sniff drive (Jeep, reads only; see TransSniff, the same frames as the Lab) ----------------
+
+    private final com.strickland.jeepdash.core.TransSniff sniff = new com.strickland.jeepdash.core.TransSniff();
+
+    public com.strickland.jeepdash.core.TransSniff sniff() { return sniff; }
+
+    /** Starts a trans sniff recording; it carries on with the Lab closed until {@link #stopSniff}, 90 minutes, or 5 minutes of key off. */
+    public boolean startSniff() {
+        if (!labAvailable() || sniff.running()) return false;
+        sniff.start(now(), System.currentTimeMillis(), gears.learned() ? gears.topRpmPerMph() : 0);
+        refreshActive();
+        logCenter("Trans sniff started");
+        return true;
+    }
+
+    /** Ends the recording and saves the CSV and the report to Downloads/JeepDash; the report text, or null when none was running. */
+    public synchronized String stopSniff(String why) {
+        if (!sniff.running()) return null;
+        sniff.stop(now(), why);
+        refreshActive();
+        com.strickland.jeepdash.core.Vehicle v = Catalog.vehicle();
+        String csv = sniff.csv(v);
+        String report = com.strickland.jeepdash.core.TransSniffReport.analyze(csv).text();
+        java.util.TimeZone tz = java.util.TimeZone.getDefault();
+        String name = com.strickland.jeepdash.core.TransSniff.fileName(v, sniff.startWall(), tz, "csv");
+        String head = com.strickland.jeepdash.core.LogNames.commentLine(v) + name + "\n" + sniff.status(now()) + "\n\n";
+        if (sniff.size() > 0) {
+            DriveLogStore.saveText(this, name, csv, "text/comma-separated-values");
+            DriveLogStore.saveText(this, com.strickland.jeepdash.core.TransSniff.fileName(v, sniff.startWall(), tz, "txt"), head + report);
+            DriveShare.kick(this);
+        }
+        getSharedPreferences("lab", MODE_PRIVATE).edit().putString("sniff_report", head + report).apply();
+        logCenter("Trans sniff ended (" + (why == null ? "Stop" : why) + "): " + sniff.size() + " answers");
+        return head + report;
+    }
+
+    /** Link thread: one sniff read between two live-data reads when one is due (about two a second); false when none. */
+    private boolean sniffStep(Poller r) throws IOException {
+        if (!sniff.running() || !(r instanceof PollRunner)) return false;
+        long t = now();
+        String due = sniff.due(t);
+        if (due != null) { stopSniff(due); return false; }
+        PollRunner p = (PollRunner) r;
+        LabSource src = sniff.next(t, !p.onGenericLine());
+        if (src == null) return false;
+        byte[] reply = p.labRead(src);
+        t = now();
+        sniff.record(src, com.strickland.jeepdash.core.LabDecode.data(src, reply), t, values.get("rpm", t), values.get("speed", t),
+                values.get("throttle", t), values.get("map_kpa", t));
         return true;
     }
 
@@ -1601,6 +1654,7 @@ public class LinkService extends Service {
 
     @Override
     public void onDestroy() {
+        stopSniff("app closed");                    // keep what a recording under way has read
         try {
             android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
             if (am != null) am.unregisterAudioDeviceCallback(routeWatcher);
@@ -2265,6 +2319,10 @@ public class LinkService extends Service {
                     continue;
                 }
                 if (flashStep(r)) {
+                    live = true;
+                    continue;
+                }
+                if (sniffStep(r)) {
                     live = true;
                     continue;
                 }
