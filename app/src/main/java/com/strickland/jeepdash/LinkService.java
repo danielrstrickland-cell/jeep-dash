@@ -190,6 +190,8 @@ public class LinkService extends Service {
     static final String DRIVE_REPORTS_PREF = "drive_reports_p";
     /** The Jeep's last ten drives (see JeepDriveReport), one line each, newest first. */
     static final String JEEP_DRIVE_REPORTS_PREF = "drive_reports_j";
+    /** The tune label every Jeep drive is stamped with (set in the drive report), and the drives kept per label (see TuneCompare). */
+    static final String TUNE_LABEL_PREF = "tune_label_j", TUNE_DRIVES_PREF = "tune_drives_j";
     private com.strickland.jeepdash.core.JeepDriveReport.Recorder jeepRec = new com.strickland.jeepdash.core.JeepDriveReport.Recorder();
     private volatile java.util.List<com.strickland.jeepdash.core.JeepDriveReport> jeepDrives;
     private final com.strickland.jeepdash.core.CodeSnapshots.Ring codeRing = new com.strickland.jeepdash.core.CodeSnapshots.Ring();
@@ -301,7 +303,8 @@ public class LinkService extends Service {
             if (j != null) {
                 android.content.SharedPreferences jp = getSharedPreferences(DashApp.PREFS, MODE_PRIVATE);
                 String text = com.strickland.jeepdash.core.JeepDriveReport.add(jp.getString(JEEP_DRIVE_REPORTS_PREF, ""), j);
-                jp.edit().putString(JEEP_DRIVE_REPORTS_PREF, text).apply();
+                jp.edit().putString(JEEP_DRIVE_REPORTS_PREF, text)
+                        .putString(TUNE_DRIVES_PREF, com.strickland.jeepdash.core.TuneCompare.add(jp.getString(TUNE_DRIVES_PREF, ""), j)).apply();
                 jeepDrives = com.strickland.jeepdash.core.JeepDriveReport.parseAll(text);
             }
             return;
@@ -452,6 +455,7 @@ public class LinkService extends Service {
         if (c != null) { note("-- warning: " + c); jeepAlerts.raise(c, dashFront); }
 
         // release 2: the drive report, the key-on check and the panel gauges (all from readings already taken)
+        if (!jeepRec.started()) jeepRec.tune(getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).getString(TUNE_LABEL_PREF, com.strickland.jeepdash.core.TuneCompare.STOCK));
         jeepRec.tick(System.currentTimeMillis(), t, values);
         codeRing.add(com.strickland.jeepdash.core.CodeSnapshots.sample(values, t, System.currentTimeMillis()));     // the last minute, in memory, for a code that sets
         String k = keyOn.sample(values, t);
@@ -510,6 +514,8 @@ public class LinkService extends Service {
         long now = now();
         putIf("g_accel", carMotion.gAccel(now), now);
         putIf("zero_sixty", carMotion.zeroSixty(now), now);
+        putIf("quarter_mile", carMotion.quarterMile(now), now);
+        putIf("quarter_trap", carMotion.quarterTrap(now), now);
         Double fromComputer = Catalog.silverado() ? values.get(com.strickland.jeepdash.core.SilveradoCatalog.GEAR_FROM_COMPUTER, now) : null;
         if (fromComputer != null && fromComputer >= 1 && fromComputer <= 4) values.put("gear", fromComputer, now);   // the computer's own gear (mode 22 199A) wins
         else putIf("gear", gears.gear(now), now);

@@ -21,6 +21,7 @@ import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.DriveReport;
 import com.strickland.jeepdash.core.EngineStop;
 import com.strickland.jeepdash.core.JeepDriveReport;
+import com.strickland.jeepdash.core.TuneCompare;
 import com.strickland.jeepdash.core.Vehicle;
 
 import java.text.SimpleDateFormat;
@@ -47,7 +48,8 @@ public class DriveReportFullActivity extends Activity {
     private boolean jeep;
     private LinearLayout body;
     private boolean trends;
-    private TextView tabLast, tabTrends;
+    private TextView tabLast, tabTrends, tabTune;
+    private boolean tuneTab;
     private float dp;
 
     @Override
@@ -83,6 +85,13 @@ public class DriveReportFullActivity extends Activity {
         LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         gap.leftMargin = px(8);
         bar.addView(tabTrends, gap);
+        if (jeep) {
+            tabTune = pill("Tune", false);
+            tabTune.setOnClickListener(v -> showTune());
+            LinearLayout.LayoutParams gap2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            gap2.leftMargin = px(8);
+            bar.addView(tabTune, gap2);
+        }
         root.addView(bar);
 
         ScrollView scroll = new ScrollView(this);
@@ -129,8 +138,10 @@ public class DriveReportFullActivity extends Activity {
 
     private void show(boolean trendsTab) {
         trends = trendsTab;
+        tuneTab = false;
         paint(tabLast, !trends);
         paint(tabTrends, trends);
+        if (tabTune != null) paint(tabTune, false);
         body.removeAllViews();
         if (jeep) {
             if (jdrives.isEmpty()) {
@@ -201,7 +212,117 @@ public class DriveReportFullActivity extends Activity {
         card(row, "Running", new String[][]{
                 {"Lowest volts", num(d.minVolts, "%.1f", " V"), Double.isNaN(d.minVolts) ? "n" : d.minVolts < 13 ? "w" : "g"},
                 {"Stalls", String.valueOf(stalls), stalls == 0 ? "g" : "w"}});
+        card(row, "Tune and speed runs", new String[][]{
+                {"Tune", d.tune.isEmpty() ? "not set" : d.tune, "n"},
+                {"Best 0-60", num(d.zeroSixty, "%.2f", " s"), "n"},
+                {"Quarter mile", num(d.quarter, "%.2f", " s"), "n"}});
         showEngineStops(all);
+    }
+
+    // ---------------- before and after a flash ----------------
+
+    private String tuneLabel() {
+        return getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).getString(LinkService.TUNE_LABEL_PREF, TuneCompare.STOCK);
+    }
+
+    /** The Tune tab: the label new drives are stamped with, and each tune set against Stock figure by figure. */
+    private void showTune() {
+        tuneTab = true;
+        paint(tabLast, false);
+        paint(tabTrends, false);
+        paint(tabTune, true);
+        body.removeAllViews();
+        final String now = tuneLabel();
+        TextView h = text("New drives are stamped: " + now, 18, TEXT, true);
+        body.addView(h);
+        TextView how = text("After a flash, tap Change and name the new tune. Drive as normal; each tune is compared with Stock from the drives stamped with it. Reads only: nothing is sent to the car.", 15, MUTED, false);
+        how.setPadding(0, px(4), 0, px(8));
+        body.addView(how);
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        TextView change = pill("Change", false);
+        change.setOnClickListener(v -> askTune());
+        btns.addView(change);
+        if (!now.equalsIgnoreCase(TuneCompare.STOCK)) {
+            TextView stock = pill("Back to Stock", false);
+            stock.setOnClickListener(v -> setTune(TuneCompare.STOCK));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = px(8);
+            btns.addView(stock, lp);
+        }
+        body.addView(btns);
+
+        List<JeepDriveReport> stored = JeepDriveReport.parseAll(getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).getString(LinkService.TUNE_DRIVES_PREF, ""));
+        List<TuneCompare.Group> groups = TuneCompare.groups(stored);
+        TuneCompare.Group base = TuneCompare.find(groups, TuneCompare.STOCK);
+        if (groups.isEmpty()) {
+            TextView t = text("No stamped drives yet. Drive on Stock first so there is a baseline; a drive is kept after 3 minutes or a mile.", 16, MUTED, false);
+            t.setPadding(0, px(16), 0, 0);
+            body.addView(t);
+            return;
+        }
+        String head = TuneCompare.headline(stored, now, TuneCompare.STOCK);
+        if (head != null) {
+            TextView t = text(head, 17, TEXT, true);
+            t.setPadding(0, px(16), 0, 0);
+            body.addView(t);
+        }
+        for (TuneCompare.Group g : groups) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rp.topMargin = px(12);
+            body.addView(row, rp);
+            String title = g.label + ", " + g.drives.size() + (g.drives.size() == 1 ? " drive" : " drives");
+            if (g == base || base == null) {
+                card(row, title + (g == base ? " (baseline)" : ""), baselineLines(g));
+                continue;
+            }
+            List<TuneCompare.Line> lines = TuneCompare.compare(base, g);
+            String[][] rows = new String[Math.max(1, lines.size() * 2)][];
+            if (lines.isEmpty()) rows[0] = new String[]{"No figures measured on both sides yet", "", "n"};
+            for (int i = 0; i < lines.size(); i++) {
+                TuneCompare.Line l = lines.get(i);
+                rows[i * 2] = new String[]{l.fig.title, l.base + " to " + l.now, "n"};
+                rows[i * 2 + 1] = new String[]{"   " + l.text, "", l.verdict > 0 ? "g" : l.verdict < 0 ? "w" : "n"};
+            }
+            card(row, title + " vs " + TuneCompare.STOCK, rows);
+        }
+        TextView n = text("Figures only, from real drives. A 0-60 or quarter mile needs 3 runs and a gap over 0.3 s before it is called; the speed reading's own timing is about that accurate.", 14, MUTED, false);
+        n.setPadding(0, px(12), 0, 0);
+        body.addView(n);
+    }
+
+    private static String[][] baselineLines(TuneCompare.Group g) {
+        java.util.ArrayList<String[]> out = new java.util.ArrayList<>();
+        for (TuneCompare.Fig f : TuneCompare.Fig.values()) {
+            double v = g.value(f);
+            if (!Double.isNaN(v)) out.add(new String[]{f.title, String.format(Locale.US, f.fmt, v) + f.unit, "n"});
+        }
+        if (out.isEmpty()) out.add(new String[]{"No figures measured yet", "", "n"});
+        return out.toArray(new String[0][]);
+    }
+
+    private void askTune() {
+        final android.widget.EditText in = new android.widget.EditText(this);
+        in.setSingleLine(true);
+        in.setHint("e.g. Tune 1");
+        in.setText(tuneLabel());
+        in.selectAll();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Name the tune on the car now")
+                .setMessage("Every drive from now on is stamped with this name until you change it.")
+                .setView(in)
+                .setPositiveButton("Save", (d, w) -> setTune(in.getText().toString()))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void setTune(String label) {
+        String c = TuneCompare.clean(label);
+        if (c.isEmpty()) c = TuneCompare.STOCK;
+        getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).edit().putString(LinkService.TUNE_LABEL_PREF, c).apply();
+        showTune();
     }
 
     /**
@@ -241,8 +362,18 @@ public class DriveReportFullActivity extends Activity {
                 .setMessage("The dash called it: " + e.words() + ". What happened?")
                 .setPositiveButton("It stalled", (d, w) -> answerEngineStop(e, true))
                 .setNegativeButton("I turned the key off", (d, w) -> answerEngineStop(e, false))
-                .setNeutralButton("Cancel", null)
+                .setNeutralButton("Share capture", (d, w) -> shareCapture(e))
                 .show();
+    }
+
+    /** The 30 s before and after the stop, as saved with the drive logs, handed to the share sheet. */
+    private void shareCapture(EngineStop.Event e) {
+        com.strickland.jeepdash.core.CenterLogs.Entry f = EngineStop.captureFor(DriveLogStore.listAll(this), e);
+        if (f == null) {
+            android.widget.Toast.makeText(this, "No saved capture found for that stop.", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        DriveLogStore.share(this, android.net.Uri.parse(f.where), "Share stall capture");
     }
 
     private void answerEngineStop(EngineStop.Event e, boolean stalled) {
