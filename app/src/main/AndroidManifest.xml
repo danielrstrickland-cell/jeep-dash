@@ -49,6 +49,11 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".GaugeFaceActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="Gauges" />
+        <activity
             android:name=".SplashActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="true"

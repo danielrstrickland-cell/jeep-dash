@@ -1157,6 +1157,26 @@ public class HomeActivity extends Activity implements ServiceConnection {
         super.onDestroy();
     }
 
+    private android.view.GestureDetector pageSwipe;
+
+    /** Swipe left on Home (not while editing): the glass tiles gauge face, one page to the right. */
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (pageSwipe == null) pageSwipe = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onFling(android.view.MotionEvent a, android.view.MotionEvent e, float vx, float vy) {
+                if (editing || a == null || e == null) return false;
+                float dx = e.getX() - a.getX(), dy = e.getY() - a.getY();
+                if (dx < -160 * dp && Math.abs(dx) > 2 * Math.abs(dy) && vx < 0) {
+                    startActivity(new Intent(HomeActivity.this, GaugeFaceActivity.class));
+                    return true;
+                }
+                return false;
+            }
+        });
+        pageSwipe.onTouchEvent(ev);
+        return super.dispatchTouchEvent(ev);
+    }
+
     @Override
     public void onServiceConnected(ComponentName name, IBinder binder) {
         service = ((LinkService.LocalBinder) binder).service();
