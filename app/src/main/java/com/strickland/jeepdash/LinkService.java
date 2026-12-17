@@ -922,34 +922,75 @@ public class LinkService extends Service {
 
     public com.strickland.jeepdash.core.TransSniff sniff() { return sniff; }
 
-    /** Starts a trans sniff recording; it carries on with the Lab closed until {@link #stopSniff}, 90 minutes, or 5 minutes of key off. */
-    public boolean startSniff() {
-        if (!labAvailable() || sniff.running()) return false;
-        sniff.start(now(), System.currentTimeMillis(), gears.learned() ? gears.topRpmPerMph() : 0);
+    /** The sniff drives in order (wide, then sections of 12, 6 and 3), kept in pref {@code lab}. */
+    public synchronized com.strickland.jeepdash.core.SniffCampaign sniffCampaign() {
+        return com.strickland.jeepdash.core.SniffCampaign.load(getSharedPreferences("lab", MODE_PRIVATE).getString("sniff_campaign", null));
+    }
+
+    /** Forgets the sniff drives so far: the wide drive is next again. */
+    public synchronized void resetSniffCampaign() {
+        getSharedPreferences("lab", MODE_PRIVATE).edit().remove("sniff_campaign").apply();
+        logCenter("Sniff drives reset");
+    }
+
+    /** Ends a recording whose time is up (5 minutes of key off, 90 minutes), also when the link thread is not running to notice. */
+    public void sniffCheck() {
+        String due = sniff.due(now());
+        if (due != null) stopSniff(due);
+    }
+
+    /** Starts a sniff recording with this plan; it carries on behind every screen until {@link #stopSniff}, 90 minutes, or 5 minutes of key off. */
+    public boolean startSniff(com.strickland.jeepdash.core.TransSniff.Plan plan) {
+        sniffCheck();
+        if (plan == null || !labAvailable() || sniff.running()) return false;
+        sniff.start(now(), System.currentTimeMillis(), gears.learned() ? gears.topRpmPerMph() : 0, plan);
         refreshActive();
-        logCenter("Trans sniff started");
+        logCenter("Sniff started: " + plan.title + ", " + plan.sources().size() + " values");
         return true;
     }
 
-    /** Ends the recording and saves the CSV and the report to Downloads/JeepDash; the report text, or null when none was running. */
+    /** One tap (Home's Sniff button, the Lab's Record next): stops and saves a recording under way, else starts the next drive of the campaign. What to tell the owner. */
+    public String sniffToggle() {
+        sniffCheck();
+        if (sniff.running()) {
+            stopSniff(null);
+            return "Sniff saved. " + sniffOutcome;
+        }
+        com.strickland.jeepdash.core.SniffCampaign c = sniffCampaign();
+        com.strickland.jeepdash.core.TransSniff.Plan plan = c.next();
+        if (plan == null) return c.nextLine();
+        if (!startSniff(plan)) return "Sniff needs the Jeep's dongle linked";
+        return String.format(java.util.Locale.US, "Sniff recording: %s, %d values. It stops by itself after key off.", plan.title, plan.sources().size());
+    }
+
+    private volatile String sniffOutcome = "";
+
+    /** Ends the recording, saves the CSV and the report to Downloads/JeepDash and moves the campaign on; the report text, or null when none was running. */
     public synchronized String stopSniff(String why) {
         if (!sniff.running()) return null;
         sniff.stop(now(), why);
         refreshActive();
         com.strickland.jeepdash.core.Vehicle v = Catalog.vehicle();
+        com.strickland.jeepdash.core.TransSniff.Plan plan = sniff.plan();
         String csv = sniff.csv(v);
-        String report = com.strickland.jeepdash.core.TransSniffReport.analyze(csv).text();
+        com.strickland.jeepdash.core.TransSniffReport rep = com.strickland.jeepdash.core.TransSniffReport.analyze(csv);
+        com.strickland.jeepdash.core.SniffCampaign c = sniffCampaign();
+        sniffOutcome = c.apply(plan, rep);
+        android.content.SharedPreferences lab = getSharedPreferences("lab", MODE_PRIVATE);
+        if (!sniffOutcome.isEmpty()) lab.edit().putString("sniff_campaign", c.save()).apply();
         java.util.TimeZone tz = java.util.TimeZone.getDefault();
-        String name = com.strickland.jeepdash.core.TransSniff.fileName(v, sniff.startWall(), tz, "csv");
-        String head = com.strickland.jeepdash.core.LogNames.commentLine(v) + name + "\n" + sniff.status(now()) + "\n\n";
+        String name = com.strickland.jeepdash.core.TransSniff.fileName(v, plan.tag, sniff.startWall(), tz, "csv");
+        String report = com.strickland.jeepdash.core.LogNames.commentLine(v) + name + "\n" + sniff.status(now()) + "\n"
+                + (sniffOutcome.isEmpty() ? "" : sniffOutcome + "\n") + "\n" + rep.text(plan.title + " sniff report")
+                + (sniffOutcome.isEmpty() ? "" : "\n" + c.summary());
         if (sniff.size() > 0) {
             DriveLogStore.saveText(this, name, csv, "text/comma-separated-values");
-            DriveLogStore.saveText(this, com.strickland.jeepdash.core.TransSniff.fileName(v, sniff.startWall(), tz, "txt"), head + report);
+            DriveLogStore.saveText(this, com.strickland.jeepdash.core.TransSniff.fileName(v, plan.tag, sniff.startWall(), tz, "txt"), report);
             DriveShare.kick(this);
         }
-        getSharedPreferences("lab", MODE_PRIVATE).edit().putString("sniff_report", head + report).apply();
-        logCenter("Trans sniff ended (" + (why == null ? "Stop" : why) + "): " + sniff.size() + " answers");
-        return head + report;
+        lab.edit().putString("sniff_report", report).apply();
+        logCenter("Sniff ended (" + (why == null ? "Stop" : why) + "): " + plan.title + ", " + sniff.size() + " answers. " + sniffOutcome);
+        return report;
     }
 
     /** Link thread: one sniff read between two live-data reads when one is due (about two a second); false when none. */
@@ -964,7 +1005,7 @@ public class LinkService extends Service {
         byte[] reply = p.labRead(src);
         t = now();
         sniff.record(src, com.strickland.jeepdash.core.LabDecode.data(src, reply), t, values.get("rpm", t), values.get("speed", t),
-                values.get("throttle", t), values.get("map_kpa", t));
+                values.get("throttle", t), values.get("map_kpa", t), values.get("coolant", t));
         return true;
     }
 

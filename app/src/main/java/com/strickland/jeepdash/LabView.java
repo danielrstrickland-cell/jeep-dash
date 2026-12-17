@@ -95,22 +95,39 @@ final class LabView extends LinearLayout {
                 + "1A and 22 parameters 01-04, RAM $8000-$8A4B and flash banks 0-3, and nothing else; it never writes or runs a test. "
                 + "It reads only while this screen is open, one value about every 0.6 s, in between the normal live-data reads.", 12, DIM, false), pad(8, 6, 8, 6));
 
-        // trans sniff drive
-        LinearLayout ts = card("Trans sniff drive  (records while you drive, with this screen closed; reads only)");
-        ts.addView(text("Looks for transmission data: it reads the computer's two transmission bit fields (F4 D4, D6) about every 1.4 s and nine other "
-                + "values in turn (governor pressure, switches), with rpm, mph and throttle beside each. Tap Start, drive normally with a few stops and a few "
-                + "minutes above 45 mph, then tap Stop. It also stops by itself 5 minutes after key off or after 90 minutes. The report lists the bits that "
-                + "moved with each gear and with converter lockup. Other gauges update a little slower while it records.", 12, DIM, false), pad(8, 0, 8, 4));
+        // sniff drives
+        LinearLayout ts = card("Sniff drives  (record while you drive, behind any screen; reads only)");
+        ts.addView(text("Finds out what the engine computer's unmapped values are. Record next runs the drives in order: one wide drive (every unmapped value, "
+                + "each about every minute and a half, to find the ones that change at all), then those in sections of 12, then what is still unexplained in "
+                + "sections of 6, then 3, each read faster. Tap it when you get in and just drive; it stops and saves by itself 5 minutes after key off, and Home's "
+                + "Sniff button does the same. Trans only records the transmission values (two bit fields about every 1.4 s, governor pressure, switches). "
+                + "Each report gives a best guess for every value that changed. Other gauges update a little slower while it records.", 12, DIM, false), pad(8, 0, 8, 4));
         LinearLayout r0 = row();
-        sniffBtn = button("Start");
+        sniffBtn = button("Record next");
         sniffBtn.setOnClickListener(v -> sniffToggle());
         r0.addView(sniffBtn, gap());
-        TextView rp = button("Show last report");
-        rp.setOnClickListener(v -> { sniffShown = !sniffShown; redrawSniff(); });
+        TextView tr0 = button("Trans only");
+        tr0.setOnClickListener(v -> {
+            LinkService s = svc.get();
+            if (s == null) return;
+            toast(s.sniff().running() ? "Already recording" : s.startSniff(com.strickland.jeepdash.core.TransSniff.Plan.trans()) ? "Recording the transmission values" : "Needs the Jeep's dongle linked");
+            redrawSniff();
+        });
+        r0.addView(tr0, gap());
+        TextView rp = button("Last report");
+        rp.setOnClickListener(v -> { sniffShown = sniffShown == 1 ? 0 : 1; redrawSniff(); });
         r0.addView(rp, gap());
-        TextView shr = button("Share report");
+        TextView fd = button("Findings");
+        fd.setOnClickListener(v -> { sniffShown = sniffShown == 2 ? 0 : 2; redrawSniff(); });
+        r0.addView(fd, gap());
+        TextView shr = button("Share");
         shr.setOnClickListener(v -> shareSniff());
         r0.addView(shr, gap());
+        TextView rs = button("Start over");
+        rs.setOnClickListener(v -> new android.app.AlertDialog.Builder(act).setMessage("Forget the sniff drives so far and begin again with the wide drive? Saved files are kept.")
+                .setPositiveButton("Start over", (d, w) -> { LinkService s = svc.get(); if (s != null) { s.resetSniffCampaign(); redrawSniff(); } })
+                .setNegativeButton("Cancel", null).show());
+        r0.addView(rs, gap());
         ts.addView(r0);
         sniffInfo = mono("", 12, AMBER, false);
         sniffInfo.setPadding(px(8), px(2), px(8), px(4));
@@ -254,44 +271,44 @@ final class LabView extends LinearLayout {
         }
     }
 
-    // ---------------- trans sniff drive ----------------
+    // ---------------- sniff drives ----------------
 
     private TextView sniffBtn, sniffInfo, sniffText;
     private long lastSniffDraw;
-    private boolean sniffShown, sniffWas;
+    /** 0 nothing, 1 the last report, 2 the findings so far. */
+    private int sniffShown;
+    private boolean sniffWas;
 
     private void sniffToggle() {
         LinkService s = svc.get();
         if (s == null) return;
-        if (s.sniff().running()) {
-            s.stopSniff(null);
-            sniffShown = true;
-            toast("Saved to Downloads/JeepDash");
-        } else if (!s.startSniff()) {
-            toast("Needs the Jeep's dongle linked");
-        }
+        boolean was = s.sniff().running();
+        Toast.makeText(act, s.sniffToggle(), Toast.LENGTH_LONG).show();
+        if (was) sniffShown = 1;
         redrawSniff();
     }
 
     private void redrawSniff() {
         if (sniffInfo == null) return;
         LinkService s = svc.get();
+        if (s != null) s.sniffCheck();
         boolean on = s != null && s.sniff().running();
-        if (sniffWas && !on) sniffShown = true;                 // it ended by itself: show what it found
+        if (sniffWas && !on) sniffShown = 1;                    // it ended by itself: show what it found
         sniffWas = on;
-        sniffBtn.setText(on ? "Stop and save" : "Start");
+        sniffBtn.setText(on ? "Stop and save" : "Record next");
         sniffBtn.setBackground(HomeGlassUi.fill(act, on ? ON : BTN, 14));
-        sniffInfo.setText(s == null ? "" : s.sniff().status(LinkService.now()));
+        sniffInfo.setText(s == null ? "" : on ? s.sniff().status(LinkService.now()) : s.sniffCampaign().nextLine());
         String rep = prefs.getString("sniff_report", "");
-        sniffText.setText(!sniffShown ? "" : rep.isEmpty() ? "No report yet." : rep);
+        sniffText.setText(sniffShown == 0 ? "" : sniffShown == 2 ? (s == null ? "" : s.sniffCampaign().summary()) : rep.isEmpty() ? "No report yet." : rep);
     }
 
     private void shareSniff() {
-        String rep = prefs.getString("sniff_report", "");
+        LinkService s = svc.get();
+        String rep = sniffShown == 2 && s != null ? s.sniffCampaign().summary() : prefs.getString("sniff_report", "");
         if (rep.isEmpty()) { toast("No report yet"); return; }
         try {
             act.startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_SUBJECT, "Jeep trans sniff report").putExtra(Intent.EXTRA_TEXT, rep), "Share report"));
+                    .putExtra(Intent.EXTRA_SUBJECT, "Jeep sniff report").putExtra(Intent.EXTRA_TEXT, rep.length() > 100000 ? rep.substring(0, 100000) : rep), "Share report"));
         } catch (RuntimeException e) {
             toast("Could not share: " + e.getMessage());
         }
