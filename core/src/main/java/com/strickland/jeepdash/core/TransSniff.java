@@ -47,7 +47,9 @@ public final class TransSniff {
             case "F4:21": return "cruise switch volts or trans input ($44)";
             default: {
                 LabSource s = LabSource.parse(key);
-                return s == null || s.kind != LabSource.Kind.F4 || ram(s.addr) < 0 ? "" : String.format(Locale.US, "unmapped ($%X)", ram(s.addr));
+                if (s == null || s.kind != LabSource.Kind.F4 || ram(s.addr) < 0) return "";
+                String hint = traceHint(s.addr);
+                return String.format(Locale.US, hint.isEmpty() ? "unmapped ($%X)" : "unmapped ($%X) flash trace: " + hint, ram(s.addr));
             }
         }
     }
@@ -58,6 +60,43 @@ public final class TransSniff {
     static final int DEAD_RAM = 0x4D5;
     /** The section sizes the owner can pick: 6 (each value about every 3 s) or 12 (about every 6 s, half the drives). */
     public static final int[] SECTION_SIZES = {6, 12};
+
+    /**
+     * What the trace of the stock flash already says about an F4 id (docs/sci-decode-2.md, sci-decode-3.md; "likely" there unless a
+     * dash value confirms it): a hint for the report, to be confirmed by a recording. Not every id has one.
+     */
+    private static final String[] TRACE = {
+            "0A=engine speed", "0C=vehicle speed", "0E=switch bits: run/crank and PN and brake and A/C request", "0F=battery voltage",
+            "10=battery temp sensor volts (x5/255)", "11=batt/ambient temp", "12=throttle sensor V", "13=minimum throttle volts (x5/255)",
+            "14=calculated throttle volts (x5/255)", "15=coolant sensor V", "16=coolant temp", "17=map sensor V",
+            "18=map kpa", "19=baro kpa", "1B=o2 upstream V", "1D=intake air sensor volts (x5/255)",
+            "1E=iat temp", "1F=knock sensor V", "21=cruise switch volts (x5/255)", "27=injector pw",
+            "29=injector pulse word 2 (/256 ms)", "2B=ltft", "2D=adaptive fuel word", "2F=spark advance",
+            "35=target idle", "37=target iac steps", "38=front O2 volts", "3A=charging voltage target",
+            "3B=cruise set speed (x0.5 mph)", "3C=sensor-fault and loop flags", "3D=composite input/output state", "3E=actual iac steps",
+            "3F=rear O2 volts", "40=output driver bits: ASD and fuel pump relays", "41=bit field", "42=bit field",
+            "43=adaptive cell id", "44=stft", "48=rear O2 volts", "4A=closed loop timer",
+            "4B=time from start", "4E=bit field", "4F=raw crank/cam timer capture", "50=raw crank/cam timer capture",
+            "51=raw crank/cam timer capture", "52=raw crank/cam timer capture", "53=raw crank/cam timer capture", "54=raw crank/cam timer capture",
+            "55=raw crank/cam timer capture", "56=raw crank/cam timer capture", "57=raw crank/cam timer capture", "58=raw crank/cam timer capture",
+            "59=raw crank/cam timer capture", "5A=raw crank/cam timer capture", "60=raw crank/cam timer capture", "7A=counter word",
+            "8D=bit field", "8E=counter word", "96=rear O2 volts (x5/255)", "9A=coolant-derived temperature model (A-64 C)",
+            "9B=trans temp MODELED", "A3=bit field", "A4=bit field", "B4=knock system working byte",
+            "B5=knock bit field", "BB=raw crank/cam timer capture", "BC=raw crank/cam timer capture", "BD=raw crank/cam timer capture",
+            "BE=raw crank/cam timer capture", "BF=raw crank/cam timer capture", "C0=raw crank/cam timer capture", "C1=raw crank/cam timer capture",
+            "C2=raw crank/cam timer capture", "C3=raw crank/cam timer capture", "C4=raw crank/cam timer capture", "C5=raw crank/cam timer capture",
+            "C6=raw crank/cam timer capture", "D4=trans shift and solenoid flags", "D5=run-state bit field", "D6=lockup and running flags",
+            "D7=bit field", "DE=fuel level sender V", "DF=fuel level working byte", "E0=fuel working byte",
+            "E2=word: A/D or idle motor related", "E3=engine load", "E6=input bits", "E8=bit field",
+            "EE=word 57",
+    };
+
+    /** The flash trace's hint for an F4 id, or "". */
+    public static String traceHint(int f4Id) {
+        String k = String.format(Locale.US, "%02X=", f4Id);
+        for (String t : TRACE) if (t.startsWith(k)) return t.substring(3);
+        return "";
+    }
 
     /** The RAM address an F4 id reads, or -1. */
     public static int ram(int f4Id) {

@@ -158,6 +158,11 @@ public class TransSniffTest {
         T.eq(0x3D3, TransSniff.ram(0xd6), "d6 reads $3D3");
         T.eq(0x5C, TransSniff.ram(0x0a), "0a reads $5C (engine speed)");
         T.eq("unmapped ($888)", TransSniff.what("F4:01"), "name of an unmapped id");
+        T.eq("unmapped ($6EE) flash trace: output driver bits: ASD and fuel pump relays", TransSniff.what("F4:40"), "the flash trace's hint rides along");
+        T.eq("", TransSniff.traceHint(0x01), "no hint where the trace has none");
+        int hinted = 0;
+        for (LabSource s : un) { T.ok(!TransSniff.what(s.key()).contains(","), "plain name for the CSV: " + s.key()); if (!TransSniff.traceHint(s.addr).isEmpty()) hinted++; }
+        T.ok(hinted >= 40, "unmapped values the trace has a hint for: " + hinted);
 
         TransSniff.Plan w = TransSniff.Plan.wide();
         TransSniff t = new TransSniff();
