@@ -57,11 +57,13 @@ public final class LogNames {
         return when(startMs, tz) + ", " + len + " drive.csv";
     }
 
-    /** What a capture's trigger is called in words: "mark", "engine stopped", "misfire P0303", or the reason as given. */
+    /** What a capture's trigger is called in words: "mark", "engine stopped", "stall", "key off", "misfire P0303", or the reason as given. */
     public static String reasonWords(String reason) {
         if (reason == null) return "capture";
         if (reason.equals("mark")) return "mark";
         if (reason.equals("engine-stopped")) return "engine stopped";
+        if (reason.equals("key-off")) return "key off";
+        if (reason.equals("rpm-dropout")) return "rpm dropout";
         if (reason.matches("[PBCU][0-9A-Fa-f]{4}")) return "misfire " + reason;
         return reason.replaceAll("[^A-Za-z0-9 .-]", " ").trim();
     }

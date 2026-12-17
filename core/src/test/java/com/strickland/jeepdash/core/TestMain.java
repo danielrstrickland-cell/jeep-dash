@@ -92,6 +92,7 @@ public final class TestMain {
             PauseGateTest.class,
             RollingCaptureTest.class,
             StallWatchTest.class,
+            EngineStopTest.class,
             MisfireCodesTest.class,
             TuneLogTest.class,
             SpeedCalibrationTest.class,

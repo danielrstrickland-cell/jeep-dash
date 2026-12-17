@@ -846,7 +846,7 @@ public class LinkService extends Service {
     /** Highest coolant since this drive's log opened (Fahrenheit), NaN before a reading. */
     public double tripMaxCoolantF() { return tripMaxCoolantF; }
 
-    /** Engine stops caught by the stall watch since the app started, and read glitches (dongle resets) seen. */
+    /** Stalls caught since the app started (key-offs are not counted), and read glitches (dongle resets) seen. */
     public int stallsCaught() { return stallCount; }
 
     public int glitches() { return glitchCount; }
@@ -2471,10 +2471,9 @@ public class LinkService extends Service {
         }
     }
 
-    private long engineRanMs;           // the last time engine speed was over STALL_FROM_RPM (stall watch)
-    private boolean stallCaught;        // the stall since then already has its capture
-    static final double STALL_FROM_RPM = 400, STALL_TO_RPM = 200;
-    static final long STALL_WITHIN_MS = 3000;
+    // Stall catcher: every engine stop is watched and called a stall, a key-off or unclear (see EngineStop).
+    private final com.strickland.jeepdash.core.EngineStop engineStop = new com.strickland.jeepdash.core.EngineStop();
+    static final String ENGINE_STOPS_PREF = "engine_stops";
 
     /**
      * The driver's Mark button: keeps 30 s before and after now, sampled ten times a second, as a log of its
@@ -2487,23 +2486,43 @@ public class LinkService extends Service {
         return started || (m != null && m.pending());
     }
 
-    /** Ticker thread: the engine stopped by itself (it was running a moment ago, the link still answers): capture it. */
+    /**
+     * Ticker thread: the engine stopped (it was running a moment ago): keep a capture from 30 s before it, then say
+     * whether it was a stall or the key going off once what happens next shows which. Reads only.
+     */
     private void watchForStall() {
-        Long at = values.timeOf("rpm");
-        if (at == null || status != Status.LIVE) return;
+        if (status != Status.LIVE) { engineStopCalled(engineStop.finish()); return; }
         long t = now();
-        Double rpm = values.get("rpm", t);
-        if (rpm == null) return;
-        if (rpm >= STALL_FROM_RPM) {
-            engineRanMs = at;
-            stallCaught = false;
-        } else if (rpm < STALL_TO_RPM && !stallCaught && engineRanMs > 0 && at - engineRanMs <= STALL_WITHIN_MS) {
-            stallCaught = true;
-            stallCount++;
-            Diag.warn("STALL", "engine stopped by itself (rpm " + Math.round(rpm) + ")");
-            RollingCapture m = misfire;
+        boolean was = engineStop.pending();
+        com.strickland.jeepdash.core.EngineStop.Event e = engineStop.step(values, t, System.currentTimeMillis());
+        RollingCapture m = misfire;
+        if (engineStop.justStopped()) {
+            Diag.warn("STALL", "engine stopped: watching for a restart");
+            if (!jeep()) stallCount++;              // other vehicles: counted as before, no stall or key-off call
             if (m != null && m.trigger(t, "engine-stopped")) note("-- engine stopped: capture kept (30 s either side)");
+        } else if (was && !engineStop.pending() && e == null) {
+            if (m != null) m.relabel("engine-stopped", "rpm-dropout");      // one bad read, the engine never stopped
+            note("-- engine stop dropped: one low reading, running again at once");
         }
+        engineStopCalled(e);
+    }
+
+    /** The call on an engine stop: kept in the list (Jeep), named on its capture, and told to the driver when it was not a plain key-off. */
+    private void engineStopCalled(com.strickland.jeepdash.core.EngineStop.Event e) {
+        if (e == null || !jeep()) return;
+        RollingCapture m = misfire;
+        if (m != null) m.relabel("engine-stopped", e.reason());
+        android.content.SharedPreferences p = getSharedPreferences(DashApp.PREFS, MODE_PRIVATE);
+        p.edit().putString(ENGINE_STOPS_PREF, com.strickland.jeepdash.core.EngineStop.add(p.getString(ENGINE_STOPS_PREF, ""), e)).apply();
+        note("-- engine stop: " + e.words());
+        Diag.warn("STALL", e.words());
+        if (e.kind == com.strickland.jeepdash.core.EngineStop.Kind.KEY_OFF) return;
+        String at = new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(new java.util.Date(e.wallMs));
+        boolean stall = e.kind == com.strickland.jeepdash.core.EngineStop.Kind.STALL;
+        if (stall) stallCount++;
+        if (jeepAlerts == null) jeepAlerts = new JeepAlerts(this);
+        jeepAlerts.raise(stall ? "Stall caught at " + at + ": " + e.why() + ". The 30 s before it is saved in Logs."
+                : "Engine stopped at " + at + " (" + e.why() + "). Stall or key-off? Answer it in the drive report.", dashFront);
     }
 
     /** Ticker thread: feeds the misfire buffer while the link is up; a capture cut short by a lost link is saved as it is. */
