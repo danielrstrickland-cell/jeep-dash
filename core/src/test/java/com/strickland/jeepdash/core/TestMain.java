@@ -112,6 +112,7 @@ public final class TestMain {
             TruckTestTest.class,
             JeepWatchesTest.class,
             CodeSnapshotsTest.class,
+            CodeDrivesTest.class,
             CharmCrawlTest.class,
             DownloadQueueTest.class,
             ManualContentsTest.class,
