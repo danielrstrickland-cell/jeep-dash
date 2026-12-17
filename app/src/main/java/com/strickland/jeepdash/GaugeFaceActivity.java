@@ -75,6 +75,7 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
                 if (a == null || e == null) return false;
                 float dx = e.getX() - a.getX(), dy = e.getY() - a.getY();
                 if (dx > 160 * dp && Math.abs(dx) > 2 * Math.abs(dy) && vx > 0) { finish(); return true; }
+                if (dx < -160 * dp && Math.abs(dx) > 2 * Math.abs(dy) && vx < 0) { startActivity(new Intent(GaugeFaceActivity.this, AmbientActivity.class)); return true; }
                 return false;
             }
         });
@@ -271,6 +272,7 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
 
     @Override
     protected void onStop() {
+        FacePreviews.save(this, "page_glass", getWindow().getDecorView());
         main.removeCallbacksAndMessages(null);
         night.stop();
         service = null;

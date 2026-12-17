@@ -333,6 +333,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     @Override
     protected void onStop() {
+        if (!HoloFace.isHolo(look) && "gauges".equals(view.chrome.tab)) FacePreviews.save(this, FacePreviews.keyFor(look), view);   // for the face picker
         if (frameWatch != null) frameWatch.stop();
         started = false;
         sceneLive(false);

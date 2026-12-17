@@ -81,6 +81,7 @@ final class HomeNav {
         Intent i;
         switch (id) {
             case HomeTiles.DASH:
+                if (a instanceof HomeActivity && !resuming) { i = new Intent(a, FacePickerActivity.class); break; }     // the face picker; a face opens from there
                 i = new Intent(a, !bootShown && Catalog.vehicle() != Vehicle.SILVERADO ? SplashActivity.class : DashActivity.class);
                 if (i.getComponent().getClassName().endsWith("DashActivity")) i.putExtra("sweep", true);
                 break;
@@ -105,7 +106,17 @@ final class HomeNav {
     }
 
     /** Resumes the screen HomeResume picked, on top of Home so Back lands on Home. */
-    static void resume(Activity home, String id) { open(home, id); }
+    static void resume(Activity home, String id) {
+        resuming = true;
+        try { open(home, id); } finally { resuming = false; }
+    }
+
+    private static boolean resuming;
+
+    /** The Dash itself (its boot check first, once), from the face picker. */
+    static void openDash(Activity a) {
+        open(a, HomeTiles.DASH);
+    }
 
     /**
      * Back from a top-level screen. {@code always}: Dash and Visualizer always go Home; the others go Home only when they were
