@@ -21,6 +21,30 @@ public class MotionTest {
         T.near(6.0, m.zeroSixty(end + 60000), 0.05, "and the time stays on screen");
     }
 
+    public static void aLaunchIsTimedThroughTheQuarterMile() {
+        Motion m = new Motion();
+        T.ok(m.quarterMile(1000) == null && m.quarterTrap(1000) == null, "nothing before the first run");
+        long end = launch(m, 7, 250, 118);
+        // steady 7 mph/s = 3.129 m/s2: 402.336 m in sqrt(2 * 402.336 / 3.129) = 16.04 s, at 112.3 mph
+        T.near(16.04, m.quarterMile(end), 0.03, "quarter-mile time");
+        T.near(112.3, m.quarterTrap(end), 0.5, "speed at the line");
+        T.near(16.04, m.quarterMile(end + 60000), 0.03, "and it stays on screen");
+    }
+
+    public static void aSlowSpeedReadingCostsOnlyAFewHundredthsOnTheQuarter() {
+        Motion fast = new Motion(), slow = new Motion();
+        long a = launch(fast, 7, 100, 118), b = launch(slow, 7, 1000, 118);
+        T.near(fast.quarterMile(a), slow.quarterMile(b), 0.15, "one reading a second against ten a second");
+    }
+
+    public static void liftingOffAbandonsTheQuarterMile() {
+        Motion m = new Motion();
+        long t = launch(m, 7, 250, 70);
+        for (double v = 70; v >= 0; v -= 5, t += 250) m.dash(v, t);
+        m.dash(0, t);
+        T.ok(m.quarterMile(t + 1000) == null, "no time for a run that never reached the line");
+    }
+
     public static void theClockRunsLiveDuringTheRun() {
         Motion m = new Motion();
         long t = launch(m, 10, 250, 30);

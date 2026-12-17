@@ -37,6 +37,14 @@ public final class Motion {
     private Double lastRun;
     private double runPeak;
 
+    /** The quarter mile: 1320 ft. The same standing start as the 0-60; the distance is the road speed added up over time. */
+    public static final double QUARTER_M = 402.336;
+    static final long QUARTER_LIMIT_MS = 40000;
+    private boolean qArmed, qOn;
+    private long qStartMs;
+    private double qDist, qPeak;
+    private Double lastQuarter, lastTrap;
+
     private double errorPct;
     private int errorSamples;
 
@@ -44,7 +52,7 @@ public final class Motion {
      * Worked out by the link service from the car's readings alone, whichever screen is in front (the drive log
      * gets them too). GPS speed, G-force and Speedo vs GPS need the tablet's sensors and stay with the screen.
      */
-    public static final List<String> CAR_GAUGES = Collections.unmodifiableList(Arrays.asList("g_accel", "zero_sixty", "gear", Gears.SLIP, JeepPanels.CONVERTER));
+    public static final List<String> CAR_GAUGES = Collections.unmodifiableList(Arrays.asList("g_accel", "zero_sixty", "quarter_mile", "quarter_trap", "gear", Gears.SLIP, JeepPanels.CONVERTER));
 
     /** True when the link service has car-made values to work out: one of them is in front or on the dash. */
     public static boolean carWanted(Collection<String> requested, Collection<String> dashShown) {
@@ -59,14 +67,14 @@ public final class Motion {
     public static Set<String> withCarInputs(Set<String> ids, Collection<String> dashShown) {
         Set<String> out = new LinkedHashSet<>(ids);
         boolean slip = dashShown.contains(Gears.SLIP) || dashShown.contains(JeepPanels.CONVERTER);
-        if (dashShown.contains("g_accel") || dashShown.contains("zero_sixty") || dashShown.contains("gear") || slip) out.add("speed");
+        if (dashShown.contains("g_accel") || dashShown.contains("zero_sixty") || dashShown.contains("quarter_mile") || dashShown.contains("quarter_trap") || dashShown.contains("gear") || slip) out.add("speed");
         if (dashShown.contains("gear") || slip) out.add("rpm");
         return out;
     }
 
     /** True when a value on screen is worked out from the Jeep's speed, so the speed has to be read as well. */
     public static boolean needsJeepSpeed(Collection<String> shownIds) {
-        return shownIds.contains("g_accel") || shownIds.contains("zero_sixty") || shownIds.contains("speedo_err")
+        return shownIds.contains("g_accel") || shownIds.contains("zero_sixty") || shownIds.contains("quarter_mile") || shownIds.contains("quarter_trap") || shownIds.contains("speedo_err")
                 || shownIds.contains("gear") || shownIds.contains(Gears.SLIP) || shownIds.contains(JeepPanels.CONVERTER);
     }
 
@@ -131,6 +139,15 @@ public final class Motion {
         return lastRun;
     }
 
+    /** Seconds: the running clock during a quarter-mile run, otherwise the last completed one (null before the first). */
+    public synchronized Double quarterMile(long nowMs) {
+        if (qOn && nowMs - roadMs <= STALE_MS) return Math.max(0, nowMs - qStartMs) / 1000.0;
+        return lastQuarter;
+    }
+
+    /** Speed at the end of the last completed quarter mile, mph (null before the first). */
+    public synchronized Double quarterTrap(long nowMs) { return lastTrap; }
+
     /** Percent the Jeep's speed reads above (+) or below (-) GPS; null until there is enough steady cruising. */
     public synchronized Double speedoError(long nowMs) { return errorSamples < ERROR_SAMPLES ? null : errorPct; }
 
@@ -146,6 +163,8 @@ public final class Motion {
         } else {
             armed = false;         // a gap in the readings: a run timed across it would be made up
             running = false;
+            qArmed = false;
+            qOn = false;
         }
         time(mph, t);
         roadMph = mph;
@@ -155,6 +174,7 @@ public final class Motion {
 
     /** The 0-60 timer. roadMph and roadMs still hold the reading before this one. */
     private void time(double mph, long t) {
+        quarter(mph, t);
         if (mph < STOPPED_MPH) {
             running = false;       // never reached sixty: the last full run stays on screen
             armed = true;
@@ -181,6 +201,39 @@ public final class Motion {
         } else if (mph >= 60) {
             running = false;
             lastRun = (end - startMs) / 1000.0;
+        }
+    }
+
+    /** The quarter-mile run: roadMph and roadMs still hold the reading before this one. */
+    private void quarter(double mph, long t) {
+        if (mph < STOPPED_MPH) {
+            qOn = false;
+            qArmed = true;
+            return;
+        }
+        if (qArmed) {
+            qArmed = false;
+            qOn = true;
+            qStartMs = shoveMs > stoppedMs && shoveMs <= t ? shoveMs : stoppedMs;
+            qDist = mph * MPH / 2 * Math.max(0, t - qStartMs) / 1000.0;       // from rest, speed rising evenly to this reading
+            qPeak = mph;
+            return;
+        }
+        if (!qOn) return;
+        if (mph < qPeak - DROP_MPH || t - qStartMs > QUARTER_LIMIT_MS) {
+            qOn = false;       // lifted, slowed or too slow: not a run
+            return;
+        }
+        qPeak = Math.max(qPeak, mph);
+        double dt = (t - roadMs) / 1000.0;
+        double d = (roadMph + mph) / 2 * MPH * dt;
+        if (qDist + d >= QUARTER_M) {
+            double f = (QUARTER_M - qDist) / d;
+            lastQuarter = (roadMs + (t - roadMs) * f - qStartMs) / 1000.0;
+            lastTrap = roadMph + (mph - roadMph) * f;
+            qOn = false;
+        } else {
+            qDist += d;
         }
     }
 

@@ -91,6 +91,8 @@ public final class Catalog {
         add(Param.tablet("g_force", "G-force", "g", 0, 1.2));
         add(Param.tablet("g_accel", "Pull / braking", "g", -1, 1));
         add(Param.tablet("zero_sixty", "0-60 time", "s", 0, 20));
+        add(Param.tablet("quarter_mile", "Quarter mile", "s", 0, 30));
+        add(Param.tablet("quarter_trap", "Quarter-mile speed", "mph", 0, 120));
         add(Param.tablet("speedo_err", "Speedo vs GPS", "%", -15, 15));
         // Worked out from engine speed against road speed (see Gears).
         add(Param.tablet("gear", "Gear", "of 4", 0, 4));
