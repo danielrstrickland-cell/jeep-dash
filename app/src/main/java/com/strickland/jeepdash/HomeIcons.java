@@ -101,6 +101,14 @@ final class HomeIcons {
                 c.drawPath(q, p);
                 c.drawLine(9, 12.5f, 16, 12.5f, p); c.drawLine(9, 16, 16, 16, p);
                 break;
+            case HomeTiles.TUNE:                                   // grid with a cursor cell
+                r.set(3.5f, 3.5f, 20.5f, 20.5f);
+                c.drawRoundRect(r, 2.5f, 2.5f, p);
+                c.drawLine(3.5f, 9.2f, 20.5f, 9.2f, p); c.drawLine(3.5f, 14.8f, 20.5f, 14.8f, p);
+                c.drawLine(9.2f, 3.5f, 9.2f, 20.5f, p); c.drawLine(14.8f, 3.5f, 14.8f, 20.5f, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(12, 12, 1.9f, p);
+                break;
             case HomeTiles.SETTINGS:                               // ring with eight teeth
                 c.drawCircle(12, 12, 3.6f, p);
                 for (int k = 0; k < 8; k++) {

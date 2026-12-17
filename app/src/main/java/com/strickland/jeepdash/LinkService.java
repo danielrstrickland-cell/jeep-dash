@@ -2415,6 +2415,7 @@ public class LinkService extends Service {
     }
 
     private void tick() {
+        if (status == Status.LIVE) TuneFeed.send(this, values, now());
         if (!listeners.isEmpty()) {
             main.post(() -> {
                 for (Listener l : listeners) l.onValues(values);
