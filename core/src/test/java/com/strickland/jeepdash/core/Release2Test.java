@@ -325,7 +325,7 @@ public class Release2Test {
         for (int s = 0; s < 400; s++) {
             v.put("rpm", 700, s * 1000L);
             v.put("coolant", 190, s * 1000L);
-            v.put("speed", 20, s * 1000L);
+            v.put("speed", s < 390 ? 20 : 0, s * 1000L);        // parked before the key goes off (stopping at speed is a stall)
             rec.tick(s, s * 1000L, v);
         }
         v.put("rpm", 0, 400000L);                      // one last zero as the key goes off, then silence

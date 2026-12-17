@@ -127,6 +127,13 @@ public final class RollingCapture {
         return true;
     }
 
+    /** Renames a running capture whose reason is {@code from} (the engine stop was called a stall or a key-off). */
+    public synchronized boolean relabel(String from, String to) {
+        if (pendingReason == null || !pendingReason.equals(from)) return false;
+        pendingReason = to;
+        return true;
+    }
+
     /** Ends a running capture now with whatever was collected (link went away); null when none is running. */
     public synchronized Capture finish() {
         if (pendingReason == null) return null;

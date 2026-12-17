@@ -23,9 +23,8 @@ public final class JeepDriveReport {
     public static final int MIN_RPM_SAMPLES = 15, MIN_VALUE_SAMPLES = 5;
     /** Running volts count after the engine has run this long (the cranking dip is not the charging). */
     public static final long RUN_SETTLE_MS = 5_000;
-    /** A stall: engine speed under STALL_RPM for this long while the computer still answers, after running over RUN_RPM. */
-    public static final double RUN_RPM = 400, STALL_RPM = 200;
-    public static final long STALL_CONFIRM_MS = 2_000;
+    /** Running is engine speed over RUN_RPM. Stalls are counted by {@link EngineStop} (a key-off is not a stall). */
+    public static final double RUN_RPM = 400;
 
     public final long startMs;
     public final double startCoolantF, warmMin, idleMap, idleLtft, idleRpmSd, minVolts, miles, minutes;
@@ -154,8 +153,7 @@ public final class JeepDriveReport {
         private double stftSum;
         private long lastStftAt = -1;
         private double startCoolant = Double.NaN, warm = Double.NaN, minVolts = Double.NaN, miles;
-        private long idleSince = -1, runningSince = -1, belowSince = -1, lastRpmAt = -1, lastMapAt = -1, lastLtftAt = -1, lastVoltAt = -1;
-        private boolean ran;
+        private long idleSince = -1, runningSince = -1, lastRpmAt = -1, lastMapAt = -1, lastLtftAt = -1, lastVoltAt = -1;
         private int stalls;
         private double crankVolts = Double.NaN, crankSecs = Double.NaN;
         // warm idle: running mean and variance (Welford) of engine speed, means of MAP and trim
@@ -191,10 +189,10 @@ public final class JeepDriveReport {
             }
             if (mph != null) miles += mph * dt / 3600.0;
 
+            stallStep(stops.step(v, nowMs, wallMs));
             Long rpmAt = freshAt(v, "rpm", nowMs);
             if (rpm != null && rpmAt != null && rpmAt != lastRpmAt) {
                 lastRpmAt = rpmAt;
-                stallStep(rpm, nowMs);
                 if (rpm >= RUN_RPM) {
                     if (runningSince < 0) runningSince = nowMs;
                 } else {
@@ -240,21 +238,17 @@ public final class JeepDriveReport {
 
         private long lastIdleRpmAt = -1;
 
-        /** A stall: the engine was running, then reads under STALL_RPM for STALL_CONFIRM_MS with the computer still answering. */
-        private void stallStep(double rpm, long now) {
-            if (rpm >= RUN_RPM) { ran = true; belowSince = -1; return; }
-            if (!ran) return;
-            if (rpm < STALL_RPM) {
-                if (belowSince < 0) belowSince = now;
-                else if (now - belowSince >= STALL_CONFIRM_MS) { stalls++; ran = false; belowSince = -1; }
-            } else {
-                belowSince = -1;
-            }
+        /** Stalls only: {@link EngineStop} tells a stall from a key-off, so turning the key off is not counted. */
+        private final EngineStop stops = new EngineStop();
+
+        private void stallStep(EngineStop.Event e) {
+            if (e != null && e.kind == EngineStop.Kind.STALL) stalls++;
         }
 
         /** The summary, or null when no drive started or it was too short to keep. */
         public JeepDriveReport finish() {
             if (startMono < 0) return null;
+            stallStep(stops.finish());
             double minutes = (last - startMono) / 60000.0;
             if (!worthKeeping(minutes, miles)) return null;
             double sd = rpmN >= MIN_RPM_SAMPLES ? Math.sqrt(rpmM2 / (rpmN - 1)) : Double.NaN;

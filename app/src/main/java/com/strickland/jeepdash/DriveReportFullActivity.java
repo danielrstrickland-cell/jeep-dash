@@ -19,6 +19,7 @@ import android.widget.TextView;
 
 import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.DriveReport;
+import com.strickland.jeepdash.core.EngineStop;
 import com.strickland.jeepdash.core.JeepDriveReport;
 import com.strickland.jeepdash.core.Vehicle;
 
@@ -193,9 +194,61 @@ public class DriveReportFullActivity extends Activity {
                 {"Manifold pressure", num(d.idleMap, "%.0f", " kPa"), "n"},
                 {"Long-term fuel trim", num(d.idleLtft, "%+.1f", " %"), Double.isNaN(d.idleLtft) ? "n" : Math.abs(d.idleLtft) > 15 ? "w" : "g"},
                 {"Idle speed steadiness", num(d.idleRpmSd, "%.0f", " rpm SD"), "n"}});
+        // stalls: from the caught engine stops in this drive when there are any (so a corrected one counts), else the stored count
+        List<EngineStop.Event> all = EngineStop.parseAll(getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).getString(LinkService.ENGINE_STOPS_PREF, ""));
+        List<EngineStop.Event> mine = EngineStop.between(all, d.startMs, d.startMs + Math.round(d.minutes * 60000) + 120_000);
+        int stalls = mine.isEmpty() ? d.stalls : EngineStop.count(mine, EngineStop.Kind.STALL);
         card(row, "Running", new String[][]{
                 {"Lowest volts", num(d.minVolts, "%.1f", " V"), Double.isNaN(d.minVolts) ? "n" : d.minVolts < 13 ? "w" : "g"},
-                {"Stalls", String.valueOf(d.stalls), d.stalls == 0 ? "g" : "w"}});
+                {"Stalls", String.valueOf(stalls), stalls == 0 ? "g" : "w"}});
+        showEngineStops(all);
+    }
+
+    /**
+     * The engine stops the dash has caught, newest first: each called a stall, a key-off or unclear from what
+     * happened next. Tap one to say what it really was (an unclear one, or a call the dash got wrong).
+     */
+    private void showEngineStops(List<EngineStop.Event> all) {
+        if (all.isEmpty()) return;
+        TextView h = text("Engine stops, newest first. Tap one to correct it.", 15, MUTED, false);
+        h.setPadding(0, px(16), 0, px(8));
+        body.addView(h);
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(px(16), px(4), px(16), px(4));
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(CARD);
+        g.setCornerRadius(px(12));
+        c.setBackground(g);
+        for (int i = 0; i < Math.min(8, all.size()); i++) {
+            final EngineStop.Event e = all.get(i);
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.VERTICAL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setMinimumHeight(px(56));
+            r.setPadding(0, px(6), 0, px(6));
+            r.addView(text(when(e.wallMs) + " · " + e.kind.label, 16, e.kind == EngineStop.Kind.KEY_OFF ? TEXT : WARN, true));
+            r.addView(text(e.why(), 14, MUTED, false));
+            r.setOnClickListener(v -> askEngineStop(e));
+            c.addView(r);
+        }
+        body.addView(c, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void askEngineStop(EngineStop.Event e) {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Engine stopped " + when(e.wallMs))
+                .setMessage("The dash called it: " + e.words() + ". What happened?")
+                .setPositiveButton("It stalled", (d, w) -> answerEngineStop(e, true))
+                .setNegativeButton("I turned the key off", (d, w) -> answerEngineStop(e, false))
+                .setNeutralButton("Cancel", null)
+                .show();
+    }
+
+    private void answerEngineStop(EngineStop.Event e, boolean stalled) {
+        android.content.SharedPreferences p = getSharedPreferences(DashApp.PREFS, MODE_PRIVATE);
+        p.edit().putString(LinkService.ENGINE_STOPS_PREF, EngineStop.answer(p.getString(LinkService.ENGINE_STOPS_PREF, ""), e.wallMs, stalled)).apply();
+        show(trends);
     }
 
     private void showJeepTrends() {
