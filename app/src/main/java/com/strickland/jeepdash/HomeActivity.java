@@ -280,6 +280,14 @@ public class HomeActivity extends Activity implements ServiceConnection {
             boolean ok = service.mark();
             Toast.makeText(this, ok ? "Marked: 30 s before and after are saved" : "Not marked: no live data yet", Toast.LENGTH_SHORT).show();
         }));
+        if (jeep()) {                                       // the sniff drives (Lab): one tap when getting in, it stops by itself after key off
+            boolean sniffing = service != null && service.sniff().running();
+            toolbar.addView(tool(Tool.RECORD, sniffing ? "Sniffing" : "Sniff", sniffing, v -> {
+                if (service == null) { Toast.makeText(this, "Not connected", Toast.LENGTH_SHORT).show(); return; }
+                Toast.makeText(this, service.sniffToggle(), Toast.LENGTH_LONG).show();
+                fillToolbar();
+            }));
+        }
         toolbar.addView(tool(Tool.CODES, "Codes", false, v -> {
             if (service != null) CodesDialog.show(this, service);
             else HomeNav.open(this, HomeTiles.CODES);
