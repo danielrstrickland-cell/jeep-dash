@@ -38,6 +38,11 @@ public class ActuatorTestsTest {
         T.eq(ActuatorTests.Answer.REFUSED, ActuatorTests.answer(cyl, false, Hex.bytes("25 07 02 fd")), "complement = refused");
         T.eq(ActuatorTests.Answer.RELEASED, ActuatorTests.answer(cyl, true, Hex.bytes("25 07 00 00")), "handed back");
         T.eq(ActuatorTests.Answer.NO_ANSWER, ActuatorTests.answer(cyl, false, null), "silence");
+        ActuatorTests.Test c1 = ActuatorTests.byId("cyl1_off");
+        T.eq(ActuatorTests.Answer.RUNNING, ActuatorTests.answer(c1, false, Hex.bytes("05 02 02 02")), "real reply, no 25 in front");
+        T.eq(ActuatorTests.Answer.RELEASED, ActuatorTests.answer(c1, true, Hex.bytes("05 00 00 00")), "real release reply");
+        T.eq(ActuatorTests.Answer.REFUSED, ActuatorTests.answer(c1, false, Hex.bytes("05 02 02 fd")), "real format, complement refused");
+        T.eq(ActuatorTests.Answer.NO_ANSWER, ActuatorTests.answer(c1, false, Hex.bytes("06 02 02 02")), "real format, other item");
         T.eq(ActuatorTests.Answer.NO_ANSWER, ActuatorTests.answer(cyl, false, Hex.bytes("25 05 02 02")), "another item's answer");
         T.eq(ActuatorTests.Answer.RUNNING, ActuatorTests.answer(koeo, false, Hex.bytes("13 07 07")), "engine-off test running");
         T.eq(ActuatorTests.Answer.REFUSED, ActuatorTests.answer(koeo, false, Hex.bytes("13 07 00")), "mode not available");
