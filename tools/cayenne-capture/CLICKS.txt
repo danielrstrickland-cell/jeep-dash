@@ -1,0 +1,21 @@
+CAYENNE DURAMETRIC CAPTURE - read only, about 15 minutes at the car
+
+BEFORE (do this any time earlier, not at the car; needs no cable)
+1. Download Cayenne-Capture.bat (link from Dan) and double-click it.
+2. Click Yes on the Windows prompt. It installs a small free USB recorder.
+3. If it says "needs ONE RESTART", restart the laptop. Then you are ready.
+
+AT THE CAR
+1. Start the Cayenne and leave it idling.
+2. Double-click Cayenne-Capture.bat, click Yes. A black window says RECORDING.
+3. NOW plug the Durametric cable into the laptop and the car.
+4. Open Durametric, connect to the car.
+5. Run the full scan of all modules. Open each module's fault codes (look only).
+6. Live Data, ENGINE first (about 1 minute): show every value, especially
+   camshaft timing left/right bank and boost. Scroll all pages.
+   Then Live Data for each other module, about 15 seconds each.
+7. Go back to the black window, press ENTER.
+8. It makes ONE zip file on the Desktop and opens its folder. Send that zip to Dan.
+
+NEVER click: Clear, Erase, Reset, Adaptation, Coding, Actuator test.
+If it says "too little captured": run it again and plug the cable in AFTER the window says RECORDING.
