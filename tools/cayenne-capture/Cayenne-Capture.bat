@@ -84,6 +84,7 @@ Say '  5. Run the full scan of ALL modules (Auto Scan / scan all control units).
 Say '  6. Open the fault codes of EVERY module. READ only.'
 Say '  7. Live Data, ENGINE (about 3 minutes): open EVERY page/tab/list and show ALL values.'
 Say '     Most important: camshaft timing left/right bank, and boost. Keep each page on screen 20+ seconds.'
+Say '     If the engine can take it: with the Engine page showing cam timing and boost, blip the throttle gently 3 times (to about 3000 rpm, 2 seconds each), 10 seconds apart.'
 Say '  8. Live Data for EVERY other module (Tiptronic, ABS/PSM, air suspension, transfer case, airbag,'
 Say '     cluster, climate, etc.), every page, about 45 seconds each.'
 Say '  9. If Durametric shows module info or coding/adaptation screens, you may OPEN them to look. Do not change anything.'

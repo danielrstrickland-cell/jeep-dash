@@ -12,6 +12,8 @@ CAYENNE DURAMETRIC CAPTURE - one run, read only, about 30 minutes at the car
 7. Run the scan of ALL modules, wait until done. Open every module's fault codes (look only).
 8. Live Data, ENGINE, about 3 minutes: open EVERY page and tab, show all values.
    Most important: camshaft timing left/right bank, and boost. Keep each page up 20+ seconds.
+   If the engine can take it: with cam timing and boost on screen, blip the
+   throttle gently 3 times (about 3000 rpm, 2 seconds each, 10 seconds apart).
 9. Live Data for EVERY other module, every page, about 45 seconds each.
 10. Go back to the black window, press ENTER.
 11. It makes ONE zip file on the Desktop and opens the folder. Send that zip to Dan.
