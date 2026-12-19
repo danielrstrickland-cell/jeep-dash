@@ -1026,12 +1026,15 @@ public class LinkService extends Service {
     public boolean crossAvailable() { return runner instanceof KwpRunner; }
 
     /** Starts the guided cross-check recording; false when it cannot run now. */
-    public boolean startCross() {
+    public boolean startCross() { return startCross(false); }
+
+    /** idleOnly: no blips and no holds (the engine cannot be revved); two idle looks instead. */
+    public boolean startCross(boolean idleOnly) {
         if (!crossAvailable() || scanOpen) return false;
         crossUri = null;
         crossName = null;
         crossCsv = null;
-        cross = new CrossCheck();
+        cross = new CrossCheck(idleOnly);
         crossOpen = true;
         scanOpen = true;
         return true;
@@ -1043,6 +1046,46 @@ public class LinkService extends Service {
     }
 
     public CrossCheck cross() { return cross; }
+
+    /** The owner cannot do this step: skip it (noted in the file). */
+    public boolean crossSkip(String why) {
+        CrossCheck c = cross;
+        return crossOpen && c != null && c.skip(System.currentTimeMillis(), why);
+    }
+
+    /** A note stamped into the run ("could not hold the rpm"). */
+    public void crossNote(String text) {
+        CrossCheck c = cross;
+        if (crossOpen && c != null) c.note(System.currentTimeMillis(), text);
+    }
+
+    /**
+     * "Debug test": saves everything needed to diagnose the link in one text file (the link log with the Bluetooth snapshot,
+     * every connect try and the last frames, the status, the live values, the cross-check state) and, when the dongle is
+     * linked and nothing else is running, starts the read-only value scan too. Returns the file's name, or null if it could not be saved.
+     */
+    public String saveCrossDebug(String why) {
+        CrossCheck c = cross;
+        StringBuilder sb = new StringBuilder("Cayenne cross-check debug (" + why + ")\n");
+        sb.append("Linked for reads: ").append(crossAvailable()).append(", status ").append(status).append(' ').append(detail).append('\n');
+        if (c != null) sb.append("Cross-check: ").append(c.progress(System.currentTimeMillis())).append(", ").append(c.reads()).append(" reads, ").append(c.responders()).append(" groups answered\n");
+        try {
+            long now = System.currentTimeMillis();
+            sb.append("Live values now:");
+            for (com.strickland.jeepdash.core.Param p : com.strickland.jeepdash.core.PorscheCatalog.all()) {
+                Double v = values.get(p.id, now);
+                sb.append(' ').append(p.id).append('=').append(v == null ? "-" : String.format(java.util.Locale.US, "%.2f", v));
+            }
+            sb.append('\n');
+        } catch (RuntimeException ignored) {
+            // the values line is a bonus
+        }
+        sb.append("\n").append(linkLog());
+        String name = com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(), "cross-debug-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".txt");
+        Uri uri = DriveLogStore.saveText(this, name, sb.toString(), "text/plain");
+        if (uri != null) DriveShare.kick(this);
+        return uri == null ? null : name;
+    }
 
     public boolean crossRunning() { return crossOpen; }
 
@@ -1077,6 +1120,7 @@ public class LinkService extends Service {
         Uri uri = DriveLogStore.saveText(this, name, csv, "text/comma-separated-values");
         if (uri != null) DriveShare.kick(this);     // goes to the Drive folder by itself when one is set up (retried when a network returns)
         note("-- cross-check ended: " + c.progress(System.currentTimeMillis()) + (uri == null ? "; could not save the file" : "; saved as " + name));
+        saveCrossDebug(c.stoppedSilent() || c.reads() == 0 || c.responders() == 0 ? "run had trouble" : "run ended");
         crossCsv = csv;
         crossName = name;
         crossUri = uri;

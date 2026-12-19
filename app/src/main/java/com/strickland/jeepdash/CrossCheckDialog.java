@@ -27,6 +27,7 @@ final class CrossCheckDialog {
     private final Handler main = new Handler(Looper.getMainLooper());
     private AlertDialog dialog;
     private TextView step, text, small;
+    private Button skipBtn;
 
     private CrossCheckDialog(Activity activity, LinkService service) {
         this.activity = activity;
@@ -39,21 +40,37 @@ final class CrossCheckDialog {
         else d.confirm();
     }
 
+    /** The fail-safe: one file with everything needed to diagnose the link (and the read-only value scan, if the dongle is linked). */
+    private void debugTest() {
+        String name = service.saveCrossDebug("debug test");
+        boolean scanning = service.scanAvailable() && service.startScan();
+        new AlertDialog.Builder(activity).setTitle("Debug test")
+                .setMessage((name != null ? "Saved " + name + " in Downloads/JeepDash. " : "Could not save the debug file. ")
+                        + (scanning ? "The read-only value scan is running too (about 2 minutes); its file is saved when it ends."
+                        : "The dongle is not linked for reads, so only the link log was saved: that tells us why.")
+                        + "\n\nSend Dan these files (Share, or Downloads/JeepDash).")
+                .setPositiveButton("OK", null).show();
+    }
+
     private void confirm() {
         if (!service.crossAvailable()) {
             new AlertDialog.Builder(activity).setTitle("Get cross-check data")
-                    .setMessage("The dongle is not connected to the car yet.").setPositiveButton("OK", null).show();
+                    .setMessage("The dongle is not connected to the car yet. Check the dongle is plugged in and the car is on, then try again. If it still will not connect, tap Debug test: it saves the whole connection log for Dan.")
+                    .setPositiveButton("OK", null).setNegativeButton("Debug test", (d, w) -> debugTest()).show();
             return;
         }
         new AlertDialog.Builder(activity).setTitle("Get cross-check data")
                 .setMessage("Do this AFTER Durametric is unplugged (they cannot share the car's port). Engine idling warm, in Park, foot ready on the pedal.\n\n"
-                        + "About 5 minutes. The screen tells you each step: idle 2 minutes, three blips, hold 2000 rpm, hold 3000 rpm, idle again. "
+                        + "About 5 minutes. If the engine can't be revved, tap Idle only. The screen tells you each step (you can skip a step or note that you couldn't hold the rpm): idle 2 minutes, three blips, hold 2000 rpm, hold 3000 rpm, idle again. "
                         + "It only reads (the same reads the gauges use) and changes nothing. The gauges are blank while it runs. "
                         + "The result is saved and sent to Dan's Drive by itself if this device has a Drive folder set up.")
                 .setPositiveButton("Start", (d, w) -> {
-                    if (service.startCross()) progress();
+                    if (service.startCross(false)) progress();
                 })
-                .setNegativeButton("Cancel", null)
+                .setNeutralButton("Idle only (no revving)", (d, w) -> {
+                    if (service.startCross(true)) progress();
+                })
+                .setNegativeButton("Debug test", (d, w) -> debugTest())
                 .show();
     }
 
@@ -76,6 +93,21 @@ final class CrossCheckDialog {
         box.addView(step);
         box.addView(text);
         box.addView(small);
+        LinearLayout row = new LinearLayout(activity);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_HORIZONTAL);
+        skipBtn = new Button(activity);
+        skipBtn.setText("Skip this step");
+        skipBtn.setOnClickListener(v -> service.crossSkip("skipped by the person at the car"));
+        Button noHold = new Button(activity);
+        noHold.setText("Could not hold the rpm");
+        noHold.setOnClickListener(v -> {
+            service.crossNote("could not hold the rpm asked; recorded what it did")  ;
+            android.widget.Toast.makeText(activity, "Noted. It keeps recording what you can do.", android.widget.Toast.LENGTH_SHORT).show();
+        });
+        row.addView(skipBtn);
+        row.addView(noHold);
+        box.addView(row);
         dialog = new AlertDialog.Builder(activity)
                 .setTitle("Cross-check")
                 .setView(box)
@@ -105,16 +137,18 @@ final class CrossCheckDialog {
             step.setText(c.stepName(now));
             text.setText(c.instruction(now));
             small.setText(String.format(java.util.Locale.US, "%d:%02d left\n%s", left / 60, left % 60, c.progress(now)));
+            skipBtn.setEnabled(c.canSkip(now));
             neutral.setText(c.cancelled() ? "Stopping" : "Stop");
             neutral.setEnabled(!c.cancelled());
         } else {
             step.setText(c.stoppedSilent() || c.cancelled() ? "Stopped" : "Done");
             text.setText(c.progress(now));
-            small.setText((service.crossUri() != null ? "Saved in Downloads/JeepDash as " + service.crossName() + ".\n" : "Could not save the file.\n")
+            small.setText((service.crossUri() != null ? "Saved in Downloads/JeepDash as " + service.crossName() + " (and a cross-debug file with the connection log).\n" : "Could not save the file.\n")
                     + (DriveShare.on(activity) ? "Sending to the Drive folder now; it retries by itself when the internet is back."
                     : "No Drive folder is set up on this device. Tap Share to send it, or take it from Downloads/JeepDash."));
             neutral.setText("Share");
             neutral.setEnabled(service.crossCsv() != null);
+            skipBtn.setEnabled(false);
             return;
         }
         main.postDelayed(this::refresh, REFRESH_MS);

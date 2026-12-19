@@ -21,3 +21,7 @@ CAYENNE DURAMETRIC CAPTURE - one run, read only, about 30 minutes at the car
 NEVER click: Clear, Erase, Reset, Adaptation save/write, Coding save/write, Actuator test.
 If it says "too little captured": run it again and plug the cable in AFTER the window says RECORDING.
 If the recorder will not start, it makes a *-DEBUG.zip on the Desktop. Send that instead.
+
+IF SOMETHING GOES WRONG, KEEP GOING. Skip what does not work, do the rest, still press ENTER at the end.
+Cannot rev or blip the engine? Just idle through every screen. That is fine.
+Cable will not connect? Replug, try twice, then press ENTER anyway. The failed try is recorded.

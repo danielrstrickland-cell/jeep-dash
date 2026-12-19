@@ -32,6 +32,9 @@ public final class CrossCheck {
             new Step("3 Hold 2000", 40, "Hold the throttle steady at about 2000 rpm."),
             new Step("4 Hold 3000", 25, "Hold steady at about 3000 rpm. Skip it if the engine is not happy."),
             new Step("5 Idle again", 45, "Let go and let it idle.")};
+    private static final Step[] IDLE_ONLY = {
+            new Step("1 Idle", 120, "Let it idle. Do not touch the pedal."),
+            new Step("2 Idle, second look", 120, "Still idle. Nothing else to do.")};
     static final int FIRST_GROUP = 1, LAST_GROUP = 0xff;
     /** This many reads in a row with no answer: the key went off or the line dropped. */
     static final int SILENT_IN_A_ROW = 24;
@@ -42,10 +45,61 @@ public final class CrossCheck {
         return l;
     }
 
-    public static int totalSeconds() {
+    public static int totalSeconds() { return total(STEPS); }
+
+    private static int total(Step[] steps) {
         int t = 0;
-        for (Step s : STEPS) t += s.seconds;
+        for (Step s : steps) t += s.seconds;
         return t;
+    }
+
+    private final Step[] steps;
+    private int idx;                    // the step the owner is in
+    private long stepBeginMs;           // when it began
+    private final StringBuilder notes = new StringBuilder();
+
+    /** The full run (idle, blips, holds, idle) or, for an engine that cannot be revved, idle only. */
+    public CrossCheck(boolean idleOnly) { steps = idleOnly ? IDLE_ONLY : STEPS; }
+
+    public CrossCheck() { this(false); }
+
+    public synchronized boolean idleOnly() { return steps == IDLE_ONLY; }
+
+    /** Moves on when the current step's time is up. */
+    private void advance(long nowMs) {
+        if (startMs < 0) return;
+        if (stepBeginMs == 0) stepBeginMs = startMs;
+        while (idx < steps.length && nowMs - stepBeginMs >= steps[idx].seconds * 1000L) {
+            stepBeginMs += steps[idx].seconds * 1000L;
+            idx++;
+        }
+    }
+
+    private Step cur() { return steps[Math.min(idx, steps.length - 1)]; }
+
+    private int totalSecs() { return total(steps); }
+
+    /** The owner cannot do this step: note it and go on to the next. Not the first (idle) step. */
+    public synchronized boolean skip(long nowMs, String why) {
+        advance(nowMs);
+        if (startMs < 0 || idx == 0 || idx >= steps.length) return false;
+        notes.append(String.format(Locale.US, "# note %.1f s: step %s skipped (%s)%n", (nowMs - startMs) / 1000.0, steps[idx].name, why));
+        idx++;
+        stepBeginMs = nowMs;
+        return true;
+    }
+
+    /** The owner could not hold the rpm asked: the step goes on recording whatever it gets, and the CSV says so. */
+    public synchronized void note(long nowMs, String text) {
+        advance(nowMs);
+        if (startMs < 0) return;
+        notes.append(String.format(Locale.US, "# note %.1f s: step %s: %s%n", (nowMs - startMs) / 1000.0, cur().name, text));
+    }
+
+    /** True when there is a step after this one that can be skipped. */
+    public synchronized boolean canSkip(long nowMs) {
+        advance(nowMs);
+        return startMs >= 0 && idx > 0 && idx < steps.length;
     }
 
     private final StringBuilder rows = new StringBuilder();
@@ -55,15 +109,6 @@ public final class CrossCheck {
     private boolean cancelled, stoppedSilent, timeUp;
     private int lastGroup = -1;
 
-    /** The step at this many milliseconds into the run (the last one once past the end). */
-    public static Step stepAt(long elapsedMs) {
-        long t = 0;
-        for (Step s : STEPS) {
-            t += s.seconds * 1000L;
-            if (elapsedMs < t) return s;
-        }
-        return STEPS[STEPS.length - 1];
-    }
 
     /** The group to read now, or -1 when the run is over. The clock starts at the first call. */
     public synchronized int next(long nowMs) {
@@ -81,7 +126,8 @@ public final class CrossCheck {
     public synchronized void record(int group, byte[] answer, long nowMs) {
         if (startMs < 0 || group != lastGroup) return;
         long t = nowMs - startMs;
-        rows.append(String.format(Locale.US, "%.1f,%s,0x%02x,", t / 1000.0, stepAt(t).name, group))
+        advance(nowMs);
+        rows.append(String.format(Locale.US, "%.1f,%s,0x%02x,", t / 1000.0, cur().name, group))
                 .append(answer == null ? "no answer" : Hex.str(answer)).append('\n');
         reads++;
         silent = answer == null ? silent + 1 : 0;
@@ -102,12 +148,13 @@ public final class CrossCheck {
 
     public synchronized boolean finished(long nowMs) {
         if (cancelled || stoppedSilent || timeUp) return true;
-        if (startMs >= 0 && nowMs - startMs >= totalSeconds() * 1000L && sweepAt > LAST_GROUP) {
+        advance(nowMs);
+        if (startMs >= 0 && idx >= steps.length && sweepAt > LAST_GROUP) {
             timeUp = true;
             return true;
         }
         // the sweep may run a little past the last step on a slow line, but not past two extra minutes
-        if (startMs >= 0 && nowMs - startMs >= (totalSeconds() + 120) * 1000L) timeUp = true;
+        if (startMs >= 0 && nowMs - startMs >= (totalSecs() + 120) * 1000L) timeUp = true;
         return timeUp;
     }
 
@@ -116,14 +163,18 @@ public final class CrossCheck {
     public synchronized int responders() { return responders.size(); }
 
     /** The step the owner is in now, "Starting" before the first read. */
-    public synchronized String stepName(long nowMs) { return startMs < 0 ? "Starting" : stepAt(nowMs - startMs).name; }
+    public synchronized String stepName(long nowMs) { advance(nowMs); return startMs < 0 ? "Starting" : cur().name; }
 
-    public synchronized String instruction(long nowMs) { return startMs < 0 ? "Get ready." : stepAt(nowMs - startMs).text; }
+    public synchronized String instruction(long nowMs) { advance(nowMs); return startMs < 0 ? "Get ready." : cur().text; }
 
     /** Seconds left in the whole run. */
     public synchronized int secondsLeft(long nowMs) {
-        if (startMs < 0) return totalSeconds();
-        return (int) Math.max(0, totalSeconds() - (nowMs - startMs) / 1000);
+        if (startMs < 0) return totalSecs();
+        advance(nowMs);
+        if (idx >= steps.length) return 0;
+        int left = (int) Math.max(0, steps[idx].seconds - (nowMs - stepBeginMs) / 1000);
+        for (int i = idx + 1; i < steps.length; i++) left += steps[i].seconds;
+        return left;
     }
 
     /** One line for the screen: what it is doing or how it ended. */
@@ -142,10 +193,12 @@ public final class CrossCheck {
     public synchronized String csv(Map<Integer, String> knownAs, Vehicle vehicle) {
         StringBuilder sb = new StringBuilder("# cross-check for Durametric, vehicle=").append(vehicle.logTag()).append('\n');
         long t = 0;
-        for (Step s : STEPS) {
-            sb.append(String.format(Locale.US, "# step %s: %d-%d s: %s%n", s.name, t, t + s.seconds, s.text));
+        sb.append(idleOnly() ? "# mode: idle only (no blips, no holds)\n" : "# mode: full (idle, blips, hold 2000, hold 3000, idle)\n");
+        for (Step s : steps) {
+            sb.append(String.format(Locale.US, "# step %s: planned %d s: %s%n", s.name, s.seconds, s.text));
             t += s.seconds;
         }
+        sb.append(notes);
         for (Map.Entry<Integer, String> e : knownAs.entrySet())
             sb.append(String.format(Locale.US, "# group 0x%02x = %s%n", e.getKey(), e.getValue()));
         sb.append("t_s,step,group,raw\n").append(rows);

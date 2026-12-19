@@ -90,6 +90,10 @@ Say '     cluster, climate, etc.), every page, about 45 seconds each.'
 Say '  9. If Durametric shows module info or coding/adaptation screens, you may OPEN them to look. Do not change anything.'
 Say ' 10. Come back here and press ENTER.'
 Say ''
+Say '  If something does not work (cable will not connect, a module will not open, the engine cannot be revved):'
+Say '  skip it, do everything else, and still press ENTER. Even a failed attempt is recorded and tells Dan what to fix.'
+Say '  No blips / no revving at all is fine: just idle through every screen.'
+Say ''
 Say '  NEVER press: Clear, Erase, Reset, Adaptation Save/Write, Coding Save/Write, Actuator test.' Red
 Say ''
 $t0 = Get-Date
@@ -110,6 +114,10 @@ try {
     '--- USB devices present ---' | Out-File "$out\laptop.txt" -Append
     Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'USB*' -or $_.InstanceId -like 'FTDIBUS*' } |
         ForEach-Object { "$($_.InstanceId)  |  $($_.FriendlyName)  |  $($_.Status)" } | Out-File "$out\laptop.txt" -Append
+    '--- connected devices (pnputil) ---' | Out-File "$out\laptop.txt" -Append
+    try { pnputil /enum-devices /connected 2>&1 | Out-File "$out\laptop.txt" -Append } catch { }
+    '--- recent USB / driver errors ---' | Out-File "$out\laptop.txt" -Append
+    try { Get-WinEvent -FilterHashtable @{LogName='System'; Level=1,2,3; StartTime=(Get-Date).AddHours(-1)} -MaxEvents 40 -ErrorAction SilentlyContinue | ForEach-Object { "$($_.TimeCreated) $($_.ProviderName): $($_.Message -replace '\s+',' ')" } | Out-File "$out\laptop.txt" -Append } catch { }
     '--- COM ports ---' | Out-File "$out\laptop.txt" -Append
     Get-CimInstance Win32_SerialPort -ErrorAction SilentlyContinue | ForEach-Object { "$($_.DeviceID)  $($_.Name)" } | Out-File "$out\laptop.txt" -Append
     '--- Durametric install (names and versions only) ---' | Out-File "$out\laptop.txt" -Append
