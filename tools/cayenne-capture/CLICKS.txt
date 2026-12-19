@@ -1,27 +1,23 @@
-CAYENNE DURAMETRIC CAPTURE - one run, read only, about 30 minutes at the car
+CAYENNE DURAMETRIC CAPTURE - read only. Engine must run only about 5 minutes. Total about 25 minutes.
 
 1. Download Cayenne-Capture.bat (link from Dan). Do not open it yet.
-2. Start the Cayenne and leave it idling the whole time.
+2. Start the Cayenne, let it idle.
 3. Double-click Cayenne-Capture.bat, click Yes.
-   First time it installs a small free USB recorder. If it says it needs a
-   restart, type Y. The laptop restarts and the file starts again by itself
-   (click Yes again). If it does not start, double-click the file again.
+   First time it installs a small free USB recorder. If it needs a restart, type Y.
+   The laptop restarts and the file starts again by itself (click Yes again).
 4. A black window says RECORDING. NOW plug the Durametric cable into the laptop and the car.
 5. Open Durametric and connect. (If connecting fails, replug and retry. It is all recorded.)
-6. Open the car/identification info screens.
-7. Run the scan of ALL modules, wait until done. Open every module's fault codes (look only).
-8. Live Data, ENGINE, about 3 minutes: open EVERY page and tab, show all values.
+6. FIRST, engine running, about 3 minutes: Live Data, ENGINE. Open EVERY page, show all values.
    Most important: camshaft timing left/right bank, and boost. Keep each page up 20+ seconds.
-   If the engine can take it: with cam timing and boost on screen, blip the
-   throttle gently 3 times (about 3000 rpm, 2 seconds each, 10 seconds apart).
-9. Live Data for EVERY other module, every page, about 45 seconds each.
+   If the engine can take it: blip the throttle gently 3 times (about 3000 rpm), 10 seconds apart.
+   Cannot rev it? Just idle. That is fine.
+7. Now you may SHUT THE ENGINE OFF (leave the key ON).
+8. Run the scan of ALL modules, open every module's fault codes (look only).
+9. Live Data for every other module, every page, about 30 seconds each. Open the info screens.
 10. Go back to the black window, press ENTER.
 11. It makes ONE zip file on the Desktop and opens the folder. Send that zip to Dan.
 
 NEVER click: Clear, Erase, Reset, Adaptation save/write, Coding save/write, Actuator test.
-If it says "too little captured": run it again and plug the cable in AFTER the window says RECORDING.
-If the recorder will not start, it makes a *-DEBUG.zip on the Desktop. Send that instead.
-
-IF SOMETHING GOES WRONG, KEEP GOING. Skip what does not work, do the rest, still press ENTER at the end.
-Cannot rev or blip the engine? Just idle through every screen. That is fine.
+IF SOMETHING GOES WRONG, KEEP GOING. Skip what does not work, do the rest, still press ENTER.
 Cable will not connect? Replug, try twice, then press ENTER anyway. The failed try is recorded.
+If the recorder will not start, it makes a *-DEBUG.zip on the Desktop. Send that instead.
