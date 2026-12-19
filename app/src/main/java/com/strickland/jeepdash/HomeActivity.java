@@ -288,6 +288,13 @@ public class HomeActivity extends Activity implements ServiceConnection {
                 fillToolbar();
             }));
         }
+        if (!jeep() && service != null && Catalog.porsche()) {              // the Cayenne's guided cross-check: one tap
+            boolean busy = service.crossRunning();
+            toolbar.addView(tool(Tool.RECORD, busy ? "Cross-check running" : "Get cross-check data", true, v -> {
+                CrossCheckDialog.show(this, service);
+                fillToolbar();
+            }));
+        }
         toolbar.addView(tool(Tool.CODES, "Codes", false, v -> {
             if (service != null) CodesDialog.show(this, service);
             else HomeNav.open(this, HomeTiles.CODES);

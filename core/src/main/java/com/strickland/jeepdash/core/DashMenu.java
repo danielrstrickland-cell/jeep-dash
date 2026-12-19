@@ -20,7 +20,7 @@ public final class DashMenu {
             SWITCH_LOOK = "switch_look", XP_SCHEME = "xp_scheme", XP_MODE = "xp_mode", JEEP_BACKLIGHT = "jeep_backlight",
             MUSIC_BUTTON = "music_button", VOLUME = "volume", VISUALIZER = "visualizer", SOUND = "sound", PLAYER = "player",
             FUEL = "fuel",
-            CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan", SCAN_GM = "scan_gm", FULL_TEST = "full_test", FLASH_CHECK = "flash_check", POWER_RUN = "power_run", BRAKE_TEST = "brake_test", TRAIL = "trail", FIND_LINK = "find_link", TESTS = "tests",
+            CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan", CROSS = "cross", SCAN_GM = "scan_gm", FULL_TEST = "full_test", FLASH_CHECK = "flash_check", POWER_RUN = "power_run", BRAKE_TEST = "brake_test", TRAIL = "trail", FIND_LINK = "find_link", TESTS = "tests",
             AUTO_START = "auto_start", DRIVE_REPORT = "drive_report", UPDATE = "update", LISTEN = "listen", PROBE = "probe", TUNE_LOG = "tune_log",
             TRUCK = "truck", ADD_TRUCK = "add_truck", QUALITY = "quality", FPS = "fps", PROFILE = "profile", GFX_TOGGLES = "gfx_toggles", GFX_SCALE = "gfx_scale", RES = "res", MODEL_DETAIL = "model_detail", EFFECTS = "effects", CALM = "calm",
             HEAT = "heat", CRASH = "crash", JEEP_CENTER = "jeep_center", KINDLE = "kindle";
@@ -144,6 +144,7 @@ public final class DashMenu {
         if (s.vehicle == Vehicle.SILVERADO) diag.add(new Entry(FULL_TEST, "Full truck test (Silverado, about 10 minutes, reads only)"));
         if (s.vehicle == Vehicle.SILVERADO) diag.add(new Entry(FIND_LINK, "Find truck link only (Silverado)"));
         if (s.vehicle == Vehicle.SILVERADO) diag.add(new Entry(SCAN_GM, "Scan GM values only (Silverado)"));
+        if (s.linked && s.vehicle == Vehicle.PORSCHE) diag.add(new Entry(CROSS, "GET CROSS-CHECK DATA (guided, 5 minutes, after Durametric)"));
         if (s.linked && s.codes) diag.add(new Entry(CODES, "Trouble codes (read and clear)"));
         if (s.linked) diag.add(new Entry(TUNE_LOG, "Tune log"));
         diag.add(new Entry(NORMAL, s.normalProgress == null ? "Normal readings"

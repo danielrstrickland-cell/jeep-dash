@@ -1522,6 +1522,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case DashMenu.LOGS: showLogs(); break;
             case DashMenu.NORMAL: NormalDialog.show(this, gaugeUnits(), this::refreshNotice); break;
             case DashMenu.SCAN: if (service != null) ScanDialog.show(this, service); break;
+            case DashMenu.CROSS: if (service != null) CrossCheckDialog.show(this, service); break;
             case DashMenu.FLASH_CHECK: if (service != null) FlashCheckDialog.show(this, service); break;
             case DashMenu.POWER_RUN:
                 if (service != null) DriveToolsDialog.power(this, service.tools(), this::toolsChanged);

@@ -99,6 +99,7 @@ public final class TestMain {
             SpeedCalibrationTest.class,
             AutoNightTest.class,
             ValueScanTest.class,
+            CrossCheckTest.class,
             NormalReadingsTest.class,
             TruckMotionTest.class,
             TruckRigTest.class,

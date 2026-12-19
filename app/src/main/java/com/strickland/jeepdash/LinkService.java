@@ -63,6 +63,7 @@ import com.strickland.jeepdash.core.LabSource;
 import com.strickland.jeepdash.core.Trace;
 import com.strickland.jeepdash.core.ActuatorTests;
 import com.strickland.jeepdash.core.ValueScan;
+import com.strickland.jeepdash.core.CrossCheck;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -177,6 +178,10 @@ public class LinkService extends Service {
     private final TimingPulled timing = new TimingPulled();        // the Jeep's "Timing pulled" gauge
     private volatile ValueScan scan;        // "Scan all values": the one under way, or the last one
     private volatile boolean scanOpen;      // a scan is under way: live data waits for it
+    private volatile CrossCheck cross;      // "Get cross-check data" (Cayenne): the one under way, or the last one
+    private volatile boolean crossOpen;     // it is under way (scanOpen is set too, so live data waits)
+    private volatile Uri crossUri;
+    private volatile String crossName, crossCsv;
     private volatile Uri scanUri;           // where the last scan was saved (null if it could not be)
     private volatile String scanName, scanCsv;
     private volatile SpeedVolume.Strength volumeStrength = SpeedVolume.Strength.OFF;   // volume follows speed
@@ -1013,6 +1018,71 @@ public class LinkService extends Service {
         sniff.record(src, com.strickland.jeepdash.core.LabDecode.data(src, reply), t, values.get("rpm", t), values.get("speed", t),
                 values.get("throttle", t), values.get("map_kpa", t), values.get("coolant", t));
         return true;
+    }
+
+    // ---------------- cross-check data (Cayenne) ----------------
+
+    /** True when the cross-check can run: the Cayenne, with the dongle linked. */
+    public boolean crossAvailable() { return runner instanceof KwpRunner; }
+
+    /** Starts the guided cross-check recording; false when it cannot run now. */
+    public boolean startCross() {
+        if (!crossAvailable() || scanOpen) return false;
+        crossUri = null;
+        crossName = null;
+        crossCsv = null;
+        cross = new CrossCheck();
+        crossOpen = true;
+        scanOpen = true;
+        return true;
+    }
+
+    public void cancelCross() {
+        CrossCheck c = cross;
+        if (c != null) c.cancel();
+    }
+
+    public CrossCheck cross() { return cross; }
+
+    public boolean crossRunning() { return crossOpen; }
+
+    public Uri crossUri() { return crossUri; }
+
+    public String crossName() { return crossName; }
+
+    public String crossCsv() { return crossCsv; }
+
+    /** Link thread: one read of the cross-check under way, in place of a live-data read; false when there is none. */
+    private boolean crossStep(Poller r) throws IOException {
+        CrossCheck c = cross;
+        if (!crossOpen || c == null) return false;
+        long now = System.currentTimeMillis();
+        int g = c.next(now);
+        if (g < 0 || !(r instanceof KwpRunner)) {
+            endCross(c);
+            return true;
+        }
+        if (c.reads() == 0) note("-- cross-check: sweep of groups 01-ff, then the answering groups, " + CrossCheck.totalSeconds() + " s of steps");
+        byte[] a = ((KwpRunner) r).scanRead(g);
+        c.record(g, a, System.currentTimeMillis());
+        setStatus(Status.LIVE, "Cross-check: " + c.stepName(System.currentTimeMillis()));
+        return true;
+    }
+
+    private void endCross(CrossCheck c) {
+        if (!crossOpen) return;
+        c.cancel();                                 // does nothing to a finished run
+        String csv = c.csv(com.strickland.jeepdash.core.ValueScan.knownAsCayenne(), Catalog.vehicle());
+        String name = com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(), "cross-check-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".csv");
+        Uri uri = DriveLogStore.saveText(this, name, csv, "text/comma-separated-values");
+        if (uri != null) DriveShare.kick(this);     // goes to the Drive folder by itself when one is set up (retried when a network returns)
+        note("-- cross-check ended: " + c.progress(System.currentTimeMillis()) + (uri == null ? "; could not save the file" : "; saved as " + name));
+        crossCsv = csv;
+        crossName = name;
+        crossUri = uri;
+        crossOpen = false;
+        scanOpen = false;
+        activeDirty = true;
     }
 
     // ---------------- scan all values (Jeep) ----------------
@@ -2361,6 +2431,10 @@ public class LinkService extends Service {
                     live = true;
                     continue;
                 }
+                if (crossStep(r)) {
+                    live = true;
+                    continue;
+                }
                 if (scanStep(r)) {
                     live = true;
                     continue;
@@ -2388,7 +2462,9 @@ public class LinkService extends Service {
         } finally {
             if (runner == r) runner = null;
             ValueScan s2 = scan;
-            if (scanOpen && s2 != null) endScan(s2);     // the link went mid-scan: keep what was read
+            CrossCheck c2 = cross;
+            if (crossOpen && c2 != null) endCross(c2);   // the link went mid-run: keep what was read
+            else if (scanOpen && s2 != null) endScan(s2);     // the link went mid-scan: keep what was read
             synchronized (this) { testQueue.clear(); }    // queued tests never outlive the link
             CodesJob waiting = codesJob;            // asked just as the link went away
             if (waiting != null) {
