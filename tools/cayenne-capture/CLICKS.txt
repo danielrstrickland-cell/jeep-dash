@@ -1,21 +1,21 @@
-CAYENNE DURAMETRIC CAPTURE - read only, about 15 minutes at the car
+CAYENNE DURAMETRIC CAPTURE - one run, read only, about 30 minutes at the car
 
-BEFORE (do this any time earlier, not at the car; needs no cable)
-1. Download Cayenne-Capture.bat (link from Dan) and double-click it.
-2. Click Yes on the Windows prompt. It installs a small free USB recorder.
-3. If it says "needs ONE RESTART", restart the laptop. Then you are ready.
+1. Download Cayenne-Capture.bat (link from Dan). Do not open it yet.
+2. Start the Cayenne and leave it idling the whole time.
+3. Double-click Cayenne-Capture.bat, click Yes.
+   First time it installs a small free USB recorder. If it says it needs a
+   restart, type Y. The laptop restarts and the file starts again by itself
+   (click Yes again). If it does not start, double-click the file again.
+4. A black window says RECORDING. NOW plug the Durametric cable into the laptop and the car.
+5. Open Durametric and connect. (If connecting fails, replug and retry. It is all recorded.)
+6. Open the car/identification info screens.
+7. Run the scan of ALL modules, wait until done. Open every module's fault codes (look only).
+8. Live Data, ENGINE, about 3 minutes: open EVERY page and tab, show all values.
+   Most important: camshaft timing left/right bank, and boost. Keep each page up 20+ seconds.
+9. Live Data for EVERY other module, every page, about 45 seconds each.
+10. Go back to the black window, press ENTER.
+11. It makes ONE zip file on the Desktop and opens the folder. Send that zip to Dan.
 
-AT THE CAR
-1. Start the Cayenne and leave it idling.
-2. Double-click Cayenne-Capture.bat, click Yes. A black window says RECORDING.
-3. NOW plug the Durametric cable into the laptop and the car.
-4. Open Durametric, connect to the car.
-5. Run the full scan of all modules. Open each module's fault codes (look only).
-6. Live Data, ENGINE first (about 1 minute): show every value, especially
-   camshaft timing left/right bank and boost. Scroll all pages.
-   Then Live Data for each other module, about 15 seconds each.
-7. Go back to the black window, press ENTER.
-8. It makes ONE zip file on the Desktop and opens its folder. Send that zip to Dan.
-
-NEVER click: Clear, Erase, Reset, Adaptation, Coding, Actuator test.
+NEVER click: Clear, Erase, Reset, Adaptation save/write, Coding save/write, Actuator test.
 If it says "too little captured": run it again and plug the cable in AFTER the window says RECORDING.
+If the recorder will not start, it makes a *-DEBUG.zip on the Desktop. Send that instead.
