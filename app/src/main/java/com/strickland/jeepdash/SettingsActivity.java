@@ -640,7 +640,10 @@ public class SettingsActivity extends Activity implements ServiceConnection {
                 if (service == null) return "Not running";
                 String s = service.status().name().toLowerCase(Locale.US).replace('_', ' ');
                 s = Character.toUpperCase(s.charAt(0)) + s.substring(1);
-                return service.status() == LinkService.Status.LIVE ? "Connected · " + service.readsPerSecond() + " reads/s" : s;
+                if (service.status() != LinkService.Status.LIVE) return s;
+                String src = Catalog.porsche() ? service.sourceName() : "";
+                String age = Catalog.porsche() ? service.cableAgeText() : "";
+                return "Connected · " + service.readsPerSecond() + " reads/s" + (src.isEmpty() ? "" : " · " + src) + (age.isEmpty() ? "" : " · " + age);
             }
             case SettingsModel.OFFLINE_STATUS: return OfflineAll.statusLine(this);
             case SettingsModel.OFFLINE_ALL: return OfflineAll.running() ? "Stop" : "Start";

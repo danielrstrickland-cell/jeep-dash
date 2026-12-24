@@ -54,6 +54,19 @@ public final class KwpBlocks {
     }
 
     /**
+     * The same values from a Durametric cable answer ({@code [len] 82 61 group} then the slots, no checksum);
+     * null when it is not a sound answer for that group.
+     */
+    public static Block fromCable(int group, byte[] r) {
+        if (r == null || r.length < 7 || (r[1] & 0xff) != 0x82 || (r[2] & 0xff) != 0x61 || (r[3] & 0xff) != group) return null;
+        int n = r.length - 4;
+        n -= n % 3;
+        byte[] d = new byte[n];
+        System.arraycopy(r, 4, d, 0, n);
+        return new Block(d);
+    }
+
+    /**
      * Checks an answer (8n f1 10 61 group ... checksum) and returns its values, or null when it is not a
      * sound answer for that group.
      */

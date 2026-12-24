@@ -164,6 +164,7 @@ public class LinkService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final LiveValues values = new LiveValues();
+    private boolean countedViaCable;
     private CableLink cableLink;               // the Durametric cable as a second way in on the Cayenne (off unless switched on)
     private final Trace trace = new Trace(2000);
     // Misfire catcher: the last 30 s of readings, kept in memory; see MisfireCodes and RollingCapture.
@@ -411,6 +412,32 @@ public class LinkService extends Service {
         // the Silverado: only the standard readings are ever asked of the truck; GM extras wait to be confirmed
         active = Catalog.silverado() ? com.strickland.jeepdash.core.SilveradoCatalog.pollable(ids) : ids;
         activeDirty = true;
+        CableLink cl = cableLink;
+        if (cl != null) cl.setActive(active);
+    }
+
+    /** The dongle is reading the engine right now (the cable then leaves the engine alone). */
+    private boolean dongleLive() {
+        Poller r = runner;
+        return status == Status.LIVE && r != null && r.vehicleAnswering();
+    }
+
+    /** True while the Durametric cable is the source for the engine values (the dongle then stays out of the way). */
+    private boolean cableEngineLive() {
+        CableLink cl = cableLink;
+        return cl != null && cl.engineLive();
+    }
+
+    /** Where the engine values come from right now: "Durametric cable", "dongle", or "" when nothing is live. */
+    public String sourceName() {
+        if (cableEngineLive()) return "Durametric cable";
+        return status == Status.LIVE && runner != null ? "dongle" : "";
+    }
+
+    /** How old the cluster and transmission values are (cable only), as text; empty when none are read. */
+    public String cableAgeText() {
+        CableLink cl = cableLink;
+        return cl == null ? "" : cl.otherAge();
     }
 
     // ---------------- gear, pull/braking, 0-60 ----------------
@@ -1225,7 +1252,8 @@ public class LinkService extends Service {
     synchronized void setCableLink(boolean on) {
         CableLink.setEnabled(this, on);
         if (on && Catalog.porsche()) {
-            if (cableLink == null) cableLink = new CableLink(this, values);
+            if (cableLink == null) cableLink = new CableLink(this, values, this::dongleLive);
+            cableLink.setActive(active);
             cableLink.start();
         } else if (cableLink != null) {
             cableLink.stop();
@@ -1779,7 +1807,7 @@ public class LinkService extends Service {
         }
         lastUsefulMs = now();
         instance = this;
-        if (Catalog.porsche() && CableLink.enabled(this)) { cableLink = new CableLink(this, values); cableLink.start(); }
+        if (Catalog.porsche() && CableLink.enabled(this)) { cableLink = new CableLink(this, values, this::dongleLive); cableLink.setActive(active); cableLink.start(); }
         KindleServer.get(this).startIfWanted();       // the Kindle board runs under this foreground service, so it keeps going with the screen off
         // the tablet's heat and battery: watched behind every screen, layout or not
         if (com.strickland.jeepdash.core.TabletWatch.wanted(Catalog.vehicle())) {
@@ -2087,6 +2115,11 @@ public class LinkService extends Service {
             try {
                 if (GATE.isPaused()) {          // Jeep Tune has the dongle: no connecting, no retries
                     setStatus(Status.PAUSED, PAUSED_DETAIL);
+                    pause(500);
+                    continue;
+                }
+                if (cableEngineLive()) {          // the Durametric cable is reading the engine: it has the line, the dongle waits
+                    setStatus(Status.LIVE, "Source: Durametric cable");
                     pause(500);
                     continue;
                 }
@@ -2501,6 +2534,7 @@ public class LinkService extends Service {
         try {
             while (alive(gen)) {
                 if (GATE.isPaused()) break;         // Jeep Tune wants the dongle: leave() below, then the socket closes
+                if (cableEngineLive()) break;       // the cable took the engine: let go of the line
                 if ((probeWanted || gmWanted || fullWanted) && Catalog.silverado()) break;      // Find truck link, Scan GM values or the Full truck test wants the dongle
                 if (activeDirty) {
                     activeDirty = false;
@@ -2604,7 +2638,10 @@ public class LinkService extends Service {
             countedRunner = r;
             countedReads = 0;
         }
-        int total = r == null ? 0 : r.goodReads();
+        CableLink cl = cableLink;
+        boolean viaCable = r == null && cl != null && cl.engineLive();
+        if (viaCable != countedViaCable) { countedViaCable = viaCable; countedReads = 0; }
+        int total = r != null ? r.goodReads() : viaCable ? cl.engineReads() : 0;
         int perSec = Math.max(0, total - countedReads);
         countedReads = total;
         readsPerSec = perSec;

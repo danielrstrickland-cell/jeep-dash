@@ -104,7 +104,7 @@ public final class KwpRunner implements Poller {
     }
 
     /** Each group as many times as its weight, spaced as evenly as the weights allow. */
-    private static int[] spread(Map<Integer, Integer> weight) {
+    static int[] spread(Map<Integer, Integer> weight) {
         int total = 0;
         for (int w : weight.values()) total += w;
         int[] out = new int[total];

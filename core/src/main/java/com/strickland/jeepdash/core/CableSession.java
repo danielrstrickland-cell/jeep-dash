@@ -51,6 +51,17 @@ public final class CableSession {
         throw new IllegalArgumentException("no connect message for " + moduleName);
     }
 
+    /** The module's whole answer to a group read: a 61 answer, a refusal (7f), or null when silent. */
+    public byte[] rawGroup(int g, int timeoutMs) throws IOException {
+        return ask(String.format(Locale.US, "03 82 21 %02x", g), timeoutMs);
+    }
+
+    /** Tester present: true when the module answers. */
+    public boolean testerPresent() throws IOException {
+        byte[] r = ask(CableTest.TESTER_PRESENT, 800);
+        return r != null && r.length >= 3 && (r[2] & 0xff) == 0x7e;
+    }
+
     /** The module's answer to a group read (null when silent or refused). */
     public byte[] group(int g) throws IOException {
         byte[] r = ask(String.format(Locale.US, "03 82 21 %02x", g), 2000);

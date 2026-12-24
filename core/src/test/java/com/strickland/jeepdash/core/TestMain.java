@@ -55,6 +55,7 @@ public final class TestMain {
             CayenneWatchTest.class,
             CableTestTest.class,
             DurametricTest.class,
+            CableEngineTest.class,
             WatchLayoutTest.class,
             DriveSceneTest.class,
             DriveArtTest.class,
