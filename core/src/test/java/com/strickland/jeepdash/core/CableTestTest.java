@@ -95,7 +95,7 @@ public final class CableTestTest {
         final java.util.ArrayDeque<byte[]> q = new java.util.ArrayDeque<>();
         CableTest.Io io = new CableTest.Io() {
             @Override public void write(byte[] f) {
-                q.add(hexBytes("03 82 00 00"));                                      // a stray frame arrives first
+                q.add(hexBytes("06 82 61 33 53 00 00"));                             // an old answer (group 33) arrives first
                 q.add(hexBytes("1b 82 61 04 06 64 8a 25 00 00 25 00 00 25 00 00 25 01 f3 25 01 f5 25 01 f9 25 01 a0"));
             }
             @Override public byte[] readFrame(int ms) { return q.poll(); }
@@ -112,5 +112,17 @@ public final class CableTestTest {
         String h = CableTest.hexMasked(f);
         T.ok(!h.contains("41 42 43 44 45 46"), "the number's bytes are gone: " + h);
         T.ok(h.contains("58 58 58 58 58"), "masked with X");
+    }
+
+    /** The cluster on the head unit answered every group with the cable's status frame 03 82 00 xx: that is "no answer", at once. */
+    public static void theCablesStatusFrameIsNoAnswer() throws Exception {
+        final java.util.ArrayDeque<byte[]> q = new java.util.ArrayDeque<>();
+        CableTest.Io io = new CableTest.Io() {
+            @Override public void write(byte[] f) { q.add(hexBytes("03 82 00 58")); q.add(hexBytes("03 82 00 00")); }
+            @Override public byte[] readFrame(int ms) { return q.poll(); }
+        };
+        long t = System.currentTimeMillis();
+        T.ok(CableTest.exchange(io, hexBytes("03 82 21 01"), 2000, null) == null, "status frame is not an answer");
+        T.ok(System.currentTimeMillis() - t < 500, "and it does not wait out the timeout");
     }
 }

@@ -91,6 +91,7 @@ public final class CableTest {
             if (r == null) return null;
             if (matches(f, r)) return r;
             if (stray != null) stray.accept(r);
+            if (r.length == 4 && (r[1] & 0xff) == 0x82 && r[2] == 0) return null;      // the cable's own "the module said nothing" status (03 82 00 xx)
         }
         return null;
     }
@@ -199,6 +200,7 @@ public final class CableTest {
             byte[] r = ask(String.format(Locale.US, "03 82 21 %02x", g), 400);
             if (r == null) {
                 silentTotal++;
+                if (answered == 0 && silentTotal >= 12) { say("   no group answered in the first 12 reads: sweep ended (the module is not answering group reads)"); break; }
                 if (++silent >= SILENT_LIMIT) {            // a module may just ignore groups it does not have: only a dead session ends the sweep
                     byte[] alive = ask(TESTER_PRESENT, 1500);
                     if (alive == null || silentTotal > 150) { say("   session stopped answering at group " + hex2(g) + ": sweep ended"); break; }
@@ -226,6 +228,7 @@ public final class CableTest {
         }
         long t3 = System.currentTimeMillis();
         byte[] st = ask(STOP, 2000);
+        ask("02 32 00", 500);                              // Durametric asks the cable's status once after every close
         long closeMs = System.currentTimeMillis() - t3;
         say("   closed: " + (st == null ? "no answer" : hexOf(st)) + "  (" + closeMs + " ms)");
         if (answered == 0) attention.add(name + ": connected but no group answered (see the frames below)");
@@ -241,6 +244,7 @@ public final class CableTest {
         if (c2 == null || c2.length < 3 || (c2[1] & 0xff) != 0x81) { say("   codes: the module did not connect a second time"); summary.add("  codes: not read"); attention.add(name + ": codes not read"); return; }
         readCodes();
         ask(STOP, 2000);
+        ask("02 32 00", 500);
     }
 
     /** Stored fault codes as raw records: the reply holds a count and the first code(s); the cable hands over the rest one by one. */

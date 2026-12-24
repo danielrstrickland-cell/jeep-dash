@@ -101,5 +101,6 @@ public final class CableSession {
         if (!open) return;
         open = false;
         ask(CableTest.STOP, 2000);
+        ask("02 32 00", 500);                       // the cable's status query Durametric sends after every close
     }
 }
