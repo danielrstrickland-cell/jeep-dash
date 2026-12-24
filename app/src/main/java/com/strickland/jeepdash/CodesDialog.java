@@ -37,7 +37,10 @@ final class CodesDialog {
         this.service = service;
     }
 
-    static void show(Activity activity, LinkService service) { new CodesDialog(activity, service).open(); }
+    static void show(Activity activity, LinkService service) {
+        if (Catalog.porsche() && service.cableLink() != null) { CableCodesDialog.show(activity, service); return; }     // cable on: codes per module, read only
+        new CodesDialog(activity, service).open();
+    }
 
     private void open() {
         int pad = Math.round(20 * activity.getResources().getDisplayMetrics().density);

@@ -56,7 +56,7 @@ final class GaugeSettingsDialog {
             String line = Catalog.silverado() ? (SilveradoCatalog.unconfirmed(p.id) ? "  ·  GM extra, unconfirmed" : p.tablet ? "  ·  worked out" : "")
                     : Catalog.porsche() ? "" : p.tablet ? "  ·  from the tablet"
                     : p.pid == null ? "  ·  Jeep line only" : p.sciIds == null ? "  ·  generic line" : "";
-            names[i] = p.name + " (" + p.unit + ")" + line;
+            names[i] = (Catalog.porsche() && p.id.startsWith("dm_") ? "DURAMETRIC CABLE · " : "") + p.name + " (" + p.unit + ")" + line;
             if (p.id.equals(g.paramId)) current = i;
         }
         what.setAdapter(adapter(a, names));

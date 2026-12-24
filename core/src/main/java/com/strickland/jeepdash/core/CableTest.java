@@ -22,20 +22,20 @@ public final class CableTest {
     }
 
     // what the captures show (hex, space separated)
-    static final String[] CABLE_IDENTITY = {"01 03", "02 40 00", "02 12 00", "01 02", "02 32 00"};
+    public static final String[] CABLE_IDENTITY = {"01 03", "02 40 00", "02 12 00", "01 02", "02 32 00"};
     /**
      * Modules whose connect message the captures show, as data: name, then the message exactly as Durametric sent it. To add a
      * module from a new capture, add one line here (copy the 1a/1b 81 06 ... message from the capture, nothing guessed).
      * The cluster's message already asks for its identity; the others only start the session.
      */
-    static final String[][] MODULES = {
+    public static final String[][] MODULES = {
             {"Engine computer (ME 7.1.1)", "1a 81 06 00 00 00 00 00 00 01 10 10 f1 00 05 01 01 00 00 00 00 01 81 00 00 00 00", "03 82 1a 9b"},
             {"Instrument cluster", "1b 81 06 00 00 00 00 00 00 02 97 61 f1 05 05 02 02 00 00 00 00 02 1a 9b 00 00 00 00", "03 82 1a 9b"},
             {"Tiptronic", "1a 81 06 00 00 00 00 00 00 02 02 1a f1 00 05 01 01 00 00 00 00 01 81 00 00 00 00", "03 82 1a 9b"},
             // seen in the Dec 24 capture; named by Durametric (photo). Connect type 03; the address byte 0x89 looks like 0x09 plus its parity bit (unconfirmed)
             {"Vehicle Electrical System (955-ElecSys, part 650.303.130.31)", "1b 81 03 19 03 39 03 d0 02 01 89 a4 f1 05 00 02 02 00 19 c0 19 02 1a 87 00 00 00 00", "03 82 1a 87"}};
     /** Read stored fault codes (service 18, all groups) and the cable's next-code fetch; both only read. */
-    static final String DTC_READ = "05 82 18 02 ff 00", DTC_NEXT = "02 84 00";
+    public static final String DTC_READ = "05 82 18 02 ff 00", DTC_NEXT = "02 84 00";
     static final String ID_READ = "03 82 1a 9b", TESTER_PRESENT = "02 82 3e", STOP = "02 82 82";
     static final int VOLTS_GROUP = 0x04, BOOST_GROUP = 0x33;
     /** Read-only sweep of the measured-value groups (service 21), each module. */

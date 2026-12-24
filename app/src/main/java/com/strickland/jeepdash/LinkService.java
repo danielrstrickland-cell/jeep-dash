@@ -164,6 +164,7 @@ public class LinkService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final LiveValues values = new LiveValues();
+    private CableLink cableLink;               // the Durametric cable as a second way in on the Cayenne (off unless switched on)
     private final Trace trace = new Trace(2000);
     // Misfire catcher: the last 30 s of readings, kept in memory; see MisfireCodes and RollingCapture.
     private RollingCapture misfire;
@@ -1217,6 +1218,21 @@ public class LinkService extends Service {
 
     public LiveValues values() { return values; }
 
+    /** The Durametric cable link, or null when it is off. */
+    CableLink cableLink() { return cableLink; }
+
+    /** Switches the cable link on or off (Cayenne only); the dongle side is untouched. */
+    synchronized void setCableLink(boolean on) {
+        CableLink.setEnabled(this, on);
+        if (on && Catalog.porsche()) {
+            if (cableLink == null) cableLink = new CableLink(this, values);
+            cableLink.start();
+        } else if (cableLink != null) {
+            cableLink.stop();
+            cableLink = null;
+        }
+    }
+
     // ---------------- position: drive logs, the Map tab and the map gauge ----------------
 
     private GpsFeed posFeed;
@@ -1763,6 +1779,7 @@ public class LinkService extends Service {
         }
         lastUsefulMs = now();
         instance = this;
+        if (Catalog.porsche() && CableLink.enabled(this)) { cableLink = new CableLink(this, values); cableLink.start(); }
         KindleServer.get(this).startIfWanted();       // the Kindle board runs under this foreground service, so it keeps going with the screen off
         // the tablet's heat and battery: watched behind every screen, layout or not
         if (com.strickland.jeepdash.core.TabletWatch.wanted(Catalog.vehicle())) {
@@ -1836,6 +1853,7 @@ public class LinkService extends Service {
 
     @Override
     public void onDestroy() {
+        if (cableLink != null) cableLink.stop();
         stopSniff("app closed");                    // keep what a recording under way has read
         try {
             android.media.AudioManager am = getSystemService(android.media.AudioManager.class);

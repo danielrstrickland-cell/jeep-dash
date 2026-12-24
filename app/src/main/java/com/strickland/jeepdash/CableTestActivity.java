@@ -53,6 +53,17 @@ public class CableTestActivity extends Activity {
     private String reportName;
     private UsbManager usb;
     private boolean running;
+    private Button link;
+
+    private void showLink() { link.setText(CableLink.enabled(this) ? "Cable gauges and codes: ON (tap to turn off)" : "Use the cable for gauges and codes"); }
+
+    private void toggleLink() {
+        boolean on = !CableLink.enabled(this);
+        LinkService s = LinkService.current();
+        if (s != null) s.setCableLink(on); else CableLink.setEnabled(this, on);
+        showLink();
+        show(on ? "Cable link on: the cluster and transmission values feed the gauges tagged Durametric, and Codes reads each module through the cable. Plug the cable in and take the dongle off the car's plug." : "Cable link off.");
+    }
     private BroadcastReceiver permReceiver;
 
     @Override
@@ -83,11 +94,15 @@ public class CableTestActivity extends Activity {
         share.setText("Share / save a copy");
         share.setEnabled(false);
         share.setOnClickListener(v -> SaveCopy.share(this, null, report, reportName == null ? "cable-test.txt" : reportName, "Cable test"));
+        link = new Button(this);
+        link.setOnClickListener(v -> toggleLink());
+        showLink();
         Button close = new Button(this);
         close.setText("Close");
         close.setOnClickListener(v -> finish());
         row.addView(start);
         row.addView(share);
+        row.addView(link);
         row.addView(close);
         root.addView(row);
         scroll = new ScrollView(this);
@@ -165,6 +180,9 @@ public class CableTestActivity extends Activity {
     }
 
     private void run(UsbDevice d) {
+        LinkService ls = LinkService.current();
+        final CableLink held = ls == null ? null : ls.cableLink();
+        if (held != null) held.pause();
         running = true;
         start.setEnabled(false);
         new Thread(() -> {
@@ -255,6 +273,8 @@ public class CableTestActivity extends Activity {
         String rep = t != null ? t.report(info) : "# Durametric cable test (read only)\n# " + info + "\n# result: STOPPED before any message was sent\n";
         saveReport(rep, info);
         main.post(() -> { running = false; start.setEnabled(true); });
+        LinkService ls = LinkService.current();
+        if (ls != null && ls.cableLink() != null) ls.cableLink().resume();
     }
 
     private void saveReport(String rep, String info) {

@@ -247,6 +247,8 @@ public final class PorscheCatalog {
         screen("fuel_used", "Fuel used this drive", "gal", 0, 10);
         screen("fuel_gph", "Fuel flow", "gal/h", 0, 50);        // the turbo goes past 30 at full throttle
         // worked out from the readings above (see CayenneWatch and ServiceCountdown)
+        // from the Durametric cable (see DurametricMap): only when the cable is connected, never the dongle's values
+        for (DurametricMap.Spec d : DurametricMap.specs()) screen(d.id, d.name, d.unit, d.min, d.max);
         screen("boost_short", "Boost short of target", "psi", 0, 10);
         screen("cam_gap", "Cam gap between banks", "deg", 0, 20);
         screen("bank_gap", "Fuel trim gap, bank 1 - 2", "%", -25, 25);

@@ -83,7 +83,7 @@ public final class CableTestTest {
         for (String[] c : CableTest.MODULES) T.ok(CableTest.allowed(hexBytes(c[1])) && CableTest.allowed(hexBytes(c[2])), "captured connect and id read allowed: " + c[0]);
     }
 
-    private static byte[] hexBytes(String s) {
+    static byte[] hexBytes(String s) {
         String[] p = s.split(" ");
         byte[] b = new byte[p.length];
         for (int i = 0; i < p.length; i++) b[i] = (byte) Integer.parseInt(p[i], 16);
