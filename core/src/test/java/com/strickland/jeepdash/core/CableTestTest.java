@@ -162,4 +162,17 @@ public final class CableTestTest {
         CarCheckTest.checkAgainst(cable);
         T.ok(cable.refused == 0 && !cable.open, "the whole-car check closes its sessions too");
     }
+
+    /** The summary at the top lists each module's codes under its own line, and the text groups (vehicle number) are never asked. */
+    public static void summaryOrderAndNoTextGroups() throws Exception {
+        CableTest.GAP_MS = 0; CableTest.RETRY_GAP_MS = 0;
+        CableTestTest.Replay r = captured();
+        CableTest t = new CableTest(r, null);
+        t.run();
+        String rep = t.report("x");
+        int eng = rep.indexOf("# Engine computer"), cl = rep.indexOf("# Instrument cluster");
+        T.ok(eng > 0 && cl > eng, "engine line, then cluster line");
+        T.ok(rep.indexOf("#   codes:", eng) < cl && rep.indexOf("#   codes:", eng) > eng, "the engine's codes sit under the engine line");
+        for (String sent : r.sent) T.ok(!sent.equals("03 82 21 50") && !sent.equals("03 82 21 51") && !sent.equals("03 82 21 52"), "never asks the text groups");
+    }
 }
