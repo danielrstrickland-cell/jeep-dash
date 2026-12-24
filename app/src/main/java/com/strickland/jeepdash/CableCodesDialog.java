@@ -33,12 +33,11 @@ final class CableCodesDialog {
         AlertDialog d = new AlertDialog.Builder(a).setTitle("Whole-car check (Durametric cable, read only)").setView(sv)
                 .setPositiveButton("Close", null).setNeutralButton("Share / save a copy", null).create();
         d.show();
-        final String[] report = {null};
+        final String[] report = {null}, savedName = {null};
+        final android.net.Uri[] saved = {null};
         d.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
         d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-            String name = LogNames.named(Catalog.vehicle(), "cable-codes-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt");
-            DriveLogStore.saveText(a, name, report[0]);
-            SaveCopy.share(a, null, report[0], name, "Cable codes");
+            SaveCopy.share(a, saved[0], report[0], savedName[0], "Whole-car check");
         });
         if (link == null) {
             t.setText("The cable link is not running. Turn it on in USB cable test (Use the cable for gauges and codes), with the cable plugged in.");
@@ -52,7 +51,8 @@ final class CableCodesDialog {
             prefs.edit().putString("last", CarCheck.encode(chk)).apply();          // the next check compares with this one
             report[0] = rep;
             String name = LogNames.named(Catalog.vehicle(), "car-check-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date(chk.timeMs)) + ".txt");
-            DriveLogStore.saveText(a, name, rep);
+            saved[0] = DriveLogStore.saveText(a, name, rep);
+            savedName[0] = name;
             t.setText(rep + "Saved as " + name + ".");
             d.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
         });

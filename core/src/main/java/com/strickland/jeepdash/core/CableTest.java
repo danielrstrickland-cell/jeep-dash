@@ -66,6 +66,58 @@ public final class CableTest {
         return f.length == 4 && (f[0] & 0xff) == 3 && (f[1] & 0xff) == 0x82 && (f[2] & 0xff) == 0x21 && (f[3] & 0xff) >= FIRST_GROUP;
     }
 
+    /** True when {@code r} can be the answer to {@code req}: a reply that belongs to a different request is not taken for it. */
+    static boolean matches(byte[] req, byte[] r) {
+        if (r == null || r.length < 3) return false;
+        int k = r[1] & 0xff, c = r[2] & 0xff;
+        if (req.length == 4 && (req[0] & 0xff) == 3 && (req[1] & 0xff) == 0x82 && (req[2] & 0xff) == 0x21)       // group read
+            return k == 0x82 && r.length >= 4 && ((c == 0x61 && r[3] == req[3]) || c == 0x7f);
+        String h = hexOf(req);
+        if (h.equals(TESTER_PRESENT)) return k == 0x82 && (c == 0x7e || c == 0x7f);
+        if (req.length == 4 && (req[1] & 0xff) == 0x82 && (req[2] & 0xff) == 0x1a) return k == 0x82 && (c == 0x5a || c == 0x7f);
+        if (h.equals(DTC_READ)) return k == 0x82 && (c == 0x58 || c == 0x7f);
+        if (h.equals(DTC_NEXT)) return k == 0x84 || c == 0x7f;
+        if (req.length > 3 && (req[1] & 0xff) == 0x81) return k == 0x81;                                           // connect
+        return true;                                                                                                // cable queries, stop
+    }
+
+    /** Sends one allowed frame and returns its own answer; frames that answer something else are passed to {@code stray} and skipped. */
+    static byte[] exchange(Io io, byte[] f, int timeoutMs, java.util.function.Consumer<byte[]> stray) throws IOException {
+        io.write(f);
+        long end = System.currentTimeMillis() + timeoutMs;
+        for (int strays = 0; strays < 8; strays++) {
+            long left = Math.max(1, end - System.currentTimeMillis());
+            byte[] r = io.readFrame((int) Math.min(left, timeoutMs));
+            if (r == null) return null;
+            if (matches(f, r)) return r;
+            if (stray != null) stray.accept(r);
+        }
+        return null;
+    }
+
+    /** Hex of a frame with any 17-character vehicle number masked, for reports that leave the car. */
+    static String hexMasked(byte[] f) {
+        byte[] g = f.clone();
+        maskVin(g);
+        return hexOf(g);
+    }
+
+    private static final java.util.regex.Pattern VIN = java.util.regex.Pattern.compile("[A-HJ-NPR-Z0-9]{17}");
+
+    /** Overwrites a vehicle number found in a frame's text with 0x58 ('X'), in place. */
+    static void maskVin(byte[] f) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : f) { int c = b & 0xff; sb.append(c >= 32 && c < 127 ? (char) c : '\u0001'); }
+        java.util.regex.Matcher m = VIN.matcher(sb);
+        while (m.find()) {
+            String v = m.group();
+            int digits = 0, letters = 0;
+            for (char ch : v.toCharArray()) { if (Character.isDigit(ch)) digits++; else letters++; }
+            if (digits < 3 || letters < 3) continue;
+            for (int i = m.start(); i < m.end(); i++) f[i] = 0x58;
+        }
+    }
+
     public interface Listener { void line(String text); }
 
     private final Io io;
@@ -84,9 +136,8 @@ public final class CableTest {
         byte[] f = hex(frameHex);
         if (!allowed(f)) throw new IllegalStateException("not on the allowed list: " + frameHex);
         raw.add(String.format(Locale.US, "%6d ms  > %s", System.currentTimeMillis() - t0, frameHex));
-        io.write(f);
-        byte[] r = io.readFrame(timeoutMs);
-        raw.add(String.format(Locale.US, "%6d ms  < %s", System.currentTimeMillis() - t0, r == null ? "(no answer)" : hexOf(r)));
+        byte[] r = exchange(io, f, timeoutMs, st -> raw.add(String.format(Locale.US, "%6d ms  < %s   (not the answer to this: skipped)", System.currentTimeMillis() - t0, hexMasked(st))));
+        raw.add(String.format(Locale.US, "%6d ms  < %s", System.currentTimeMillis() - t0, r == null ? "(no answer)" : hexMasked(r)));
         return r;
     }
 
@@ -106,7 +157,7 @@ public final class CableTest {
         }
     }
 
-    private final List<String> summary = new ArrayList<>();
+    private final List<String> summary = new ArrayList<>(), attention = new ArrayList<>();
 
     private boolean steps0() throws IOException {
         say("1. The cable's own identity (five short queries)");
@@ -125,25 +176,26 @@ public final class CableTest {
         return true;
     }
 
+    private long lastAskMs;
+
     private void moduleSweep(String name, String connect, String idRead) throws IOException {
+        long t1 = System.currentTimeMillis();
         byte[] c = ask(connect, 6000);
+        long connectMs = System.currentTimeMillis() - t1;
         if (c == null || c.length < 3 || (c[1] & 0xff) != 0x81) {
-            String why = c == null ? "no answer within 6 s" : "answer " + hexOf(c);
+            String why = c == null ? "no answer within 6 s" : "answer " + hexMasked(c);
             say("   did not connect (" + why + "); skipped, nothing else sent to it");
             summary.add(name + ": not connected (" + why + ")");
+            attention.add(name + ": did not connect (" + why + ")");
             return;
         }
-        say("   connected: " + hexOf(c));
-        byte[] id = ask(idRead, 3000);
-        say("   identity: " + (id == null ? "(no answer)" : hexOf(id) + "  \"" + ascii(id) + "\""));
-        byte[] tp = ask(TESTER_PRESENT, 2000);
-        if (tp == null || tp.length < 3 || (tp[2] & 0xff) != 0x7e) {
-            say("   tester present: " + (tp == null ? "no answer" : hexOf(tp)) + " (carrying on with reads)");
-        }
-        readCodes();
+        say("   connected: " + hexMasked(c) + "  (" + connectMs + " ms)");
+        // Durametric reads the groups first, in the session the connect opened, and reads the codes in a session of their own: same order here
         int answered = 0, silent = 0, silentTotal = 0;
+        long answeredMs = 0;
         StringBuilder groups = new StringBuilder();
         for (int g = FIRST_GROUP; g <= LAST_GROUP; g++) {
+            long t2 = System.currentTimeMillis();
             byte[] r = ask(String.format(Locale.US, "03 82 21 %02x", g), 400);
             if (r == null) {
                 silentTotal++;
@@ -157,22 +209,46 @@ public final class CableTest {
             silent = 0;
             if (r.length > 3 && (r[1] & 0xff) == 0x82 && (r[2] & 0xff) == 0x61) {
                 answered++;
+                answeredMs += System.currentTimeMillis() - t2;
                 groups.append(hex2(g)).append(' ');
                 if (name.startsWith("Instrument") && g == VOLTS_GROUP) { Double v = voltsFrom(r); if (v != null) volts.add(v); }
                 if (name.startsWith("Instrument") && g == BOOST_GROUP) { Double b = boostFrom(r); if (b != null) boostBar.add(b); }
+            } else if (answered == 0 && silentTotal < 3) {
+                say("   group " + hex2(g) + " got a different kind of answer: " + hexMasked(r));
             }
         }
         say("   groups that answered (" + answered + "): " + groups.toString().trim());
-        byte[] s = ask(STOP, 2000);
-        say("   closed: " + (s == null ? "no answer" : hexOf(s)));
+        byte[] id = ask(idRead, 3000);
+        say("   identity: " + (id == null ? "(no answer)" : hexMasked(id) + "  \"" + ascii(id) + "\""));
+        byte[] tp = ask(TESTER_PRESENT, 2000);
+        if (tp == null || tp.length < 3 || (tp[2] & 0xff) != 0x7e) {
+            say("   tester present: " + (tp == null ? "no answer" : hexOf(tp)));
+        }
+        long t3 = System.currentTimeMillis();
+        byte[] st = ask(STOP, 2000);
+        long closeMs = System.currentTimeMillis() - t3;
+        say("   closed: " + (st == null ? "no answer" : hexOf(st)) + "  (" + closeMs + " ms)");
+        if (answered == 0) attention.add(name + ": connected but no group answered (see the frames below)");
+        if (id == null) attention.add(name + ": connected but gave no identity");
+        if (st == null) attention.add(name + ": did not answer the close");
         summary.add(name + ": connected, " + answered + " groups answered" + (id == null ? "" : ", id " + ascii(id)));
+        String rate = answered == 0 ? "no group answered" : String.format(Locale.US, "%d group reads, %d ms each on average = %.1f reads/s",
+                answered, answeredMs / answered, answered * 1000.0 / Math.max(1, answeredMs));
+        summary.add("  timing: connect " + connectMs + " ms, " + rate + ", close " + closeMs + " ms");
+        say("   timing: connect " + connectMs + " ms, " + rate + ", close " + closeMs + " ms");
+        // the codes, in a session of their own
+        byte[] c2 = ask(connect, 6000);
+        if (c2 == null || c2.length < 3 || (c2[1] & 0xff) != 0x81) { say("   codes: the module did not connect a second time"); summary.add("  codes: not read"); attention.add(name + ": codes not read"); return; }
+        readCodes();
+        ask(STOP, 2000);
     }
 
     /** Stored fault codes as raw records: the reply holds a count and the first code(s); the cable hands over the rest one by one. */
     private void readCodes() throws IOException {
         byte[] r = ask(DTC_READ, 3000);
         if (r == null || r.length < 5 || (r[1] & 0xff) != 0x82 || (r[2] & 0xff) != 0x58) {
-            say("   fault codes: " + (r == null ? "no answer" : hexOf(r)));
+            say("   fault codes: " + (r == null ? "no answer" : hexMasked(r)));
+            attention.add("codes not read: " + (r == null ? "no answer" : hexMasked(r)));
             return;
         }
         int count = r[3] & 0xff, inline = Math.max(0, (r.length - 4) / 3);
@@ -189,7 +265,9 @@ public final class CableTest {
 
     private static String hex2(int g) { return String.format(Locale.US, "%02x", g); }
 
-    private static String ascii(byte[] f) {
+    private static String ascii(byte[] f0) {
+        byte[] f = f0.clone();
+        maskVin(f);
         StringBuilder sb = new StringBuilder();
         for (int i = 4; i < f.length; i++) { int c = f[i] & 0xff; sb.append(c >= 32 && c < 127 ? (char) c : '.'); }
         return sb.toString().trim();
@@ -229,6 +307,10 @@ public final class CableTest {
         sb.append("# Durametric cable test (read only), Cayenne head unit\n");
         sb.append("# ").append(deviceInfo).append('\n');
         sb.append("# result: ").append(stopped ? "STOPPED, " + stopReason : "all steps passed").append('\n');
+        if (!attention.isEmpty()) {
+            sb.append("# NEEDS ATTENTION:\n");
+            for (String x : attention) sb.append("#   ").append(x).append('\n');
+        }
         for (String x : summary) sb.append("# ").append(x).append('\n');
         if (!volts.isEmpty()) sb.append("# cluster battery ").append(String.format(Locale.US, "%.1f V", volts.get(0))).append('\n');
         if (!boostBar.isEmpty()) sb.append("# cluster boost ").append(String.format(Locale.US, "%.3f bar", boostBar.get(0))).append('\n');

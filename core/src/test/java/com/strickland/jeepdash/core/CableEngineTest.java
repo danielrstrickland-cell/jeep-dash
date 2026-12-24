@@ -13,7 +13,7 @@ public final class CableEngineTest {
         r.answers.put("03 82 21 0a", G0A);
         r.answers.put("03 82 21 0b", G0B);
         r.answers.put("03 82 21 16", G16);
-        r.answers.put("03 82 21 14", "7f 21 31");
+        r.answers.put("03 82 21 14", "04 82 7f 21 31");
         return r;
     }
 

@@ -33,7 +33,7 @@ final class SaveCopy {
         try {
             Intent i = new Intent(Intent.ACTION_SEND);
             if (src != null) {
-                i.setType("text/csv");
+                i.setType(name != null && name.endsWith(".txt") ? "text/plain" : "text/csv");
                 i.putExtra(Intent.EXTRA_STREAM, src);
                 i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } else {

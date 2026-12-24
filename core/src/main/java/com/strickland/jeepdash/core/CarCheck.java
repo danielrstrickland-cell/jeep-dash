@@ -42,11 +42,11 @@ public final class CarCheck {
         for (String[] m : CableTest.MODULES) {
             if (progress != null) progress.at("Reading " + m[0] + "…");
             if (!s.connect(m[0])) { out.add(new ModuleResult(m[0], "", false, new ArrayList<>())); continue; }
-            String id = s.identityText();
-            if (m[0].equals(CableTest.MODULES[1][0]) && Double.isNaN(miles)) {          // the cluster knows the mileage
+            if (m[0].equals(CableTest.MODULES[1][0]) && Double.isNaN(miles)) {          // the cluster knows the mileage; groups first, as Durametric does
                 Double odo = DurametricMap.decode(DurametricMap.CLUSTER, 2, s.rawGroup(2, 1500)).get("dm_cl_odometer");
                 if (odo != null) miles = odo;
             }
+            String id = s.identityText();
             List<DurametricCodes.Code> codes = s.codes(DurametricCodes.wordingKey(m[0]));
             out.add(codes == null ? new ModuleResult(m[0], id, false, new ArrayList<>()) : new ModuleResult(m[0], id, true, codes));
             s.close();

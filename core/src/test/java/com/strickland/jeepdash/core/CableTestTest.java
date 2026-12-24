@@ -89,4 +89,28 @@ public final class CableTestTest {
         for (int i = 0; i < p.length; i++) b[i] = (byte) Integer.parseInt(p[i], 16);
         return b;
     }
+
+    /** A cable that sends an old answer first (as the cluster seems to): each request must still get its own answer. */
+    public static void aReplyToAnotherRequestIsNotTakenForTheAnswer() throws Exception {
+        final java.util.ArrayDeque<byte[]> q = new java.util.ArrayDeque<>();
+        CableTest.Io io = new CableTest.Io() {
+            @Override public void write(byte[] f) {
+                q.add(hexBytes("03 82 00 00"));                                      // a stray frame arrives first
+                q.add(hexBytes("1b 82 61 04 06 64 8a 25 00 00 25 00 00 25 00 00 25 01 f3 25 01 f5 25 01 f9 25 01 a0"));
+            }
+            @Override public byte[] readFrame(int ms) { return q.poll(); }
+        };
+        byte[] ok = CableTest.exchange(io, hexBytes("03 82 21 04"), 500, null);
+        T.ok(ok != null && (ok[3] & 0xff) == 4, "the group 04 answer is found behind the stray frame");
+        q.clear();
+        byte[] none = CableTest.exchange(io, hexBytes("03 82 21 05"), 500, null);
+        T.ok(none == null, "an answer for group 04 is not an answer for group 05");
+    }
+
+    public static void aVehicleNumberIsMaskedInReports() {
+        byte[] f = hexBytes("17 82 61 51 5f 28 41 42 43 44 45 46 31 32 33 34 35 36 37 38 39 30 31 20 56");   // a made-up 17-character number
+        String h = CableTest.hexMasked(f);
+        T.ok(!h.contains("41 42 43 44 45 46"), "the number's bytes are gone: " + h);
+        T.ok(h.contains("58 58 58 58 58"), "masked with X");
+    }
 }

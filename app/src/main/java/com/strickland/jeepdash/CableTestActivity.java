@@ -47,6 +47,7 @@ public class CableTestActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private TextView out;
     private ScrollView scroll;
+    private android.net.Uri reportUri;                 // the saved file: shared as an attachment, so nothing is cut off
     private Button start, share;
     private final StringBuilder shown = new StringBuilder();
     private String report;
@@ -93,7 +94,7 @@ public class CableTestActivity extends Activity {
         share = new Button(this);
         share.setText("Share / save a copy");
         share.setEnabled(false);
-        share.setOnClickListener(v -> SaveCopy.share(this, null, report, reportName == null ? "cable-test.txt" : reportName, "Cable test"));
+        share.setOnClickListener(v -> SaveCopy.share(this, reportUri, report, reportName == null ? "cable-test.txt" : reportName, "Cable test"));
         link = new Button(this);
         link.setOnClickListener(v -> toggleLink());
         showLink();
@@ -281,6 +282,7 @@ public class CableTestActivity extends Activity {
         reportName = LogNames.named(Catalog.vehicle(), "cable-test-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date()) + ".txt");
         report = rep;
         android.net.Uri u = DriveLogStore.saveText(this, reportName, rep);
+        reportUri = u;
         main.post(() -> {
             show(u != null ? "Report saved: " + DriveLogStore.whereText(this) + "/" + reportName : "Could not save the report; tap Share to send it.");
             share.setEnabled(true);

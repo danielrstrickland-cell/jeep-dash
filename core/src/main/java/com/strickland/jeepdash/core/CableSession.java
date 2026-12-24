@@ -27,8 +27,7 @@ public final class CableSession {
     private byte[] ask(String frame, int timeoutMs) throws IOException {
         byte[] f = hex(frame);
         if (!CableTest.allowed(f)) throw new IllegalStateException("not on the allowed list: " + frame);
-        io.write(f);
-        return io.readFrame(timeoutMs);
+        return CableTest.exchange(io, f, timeoutMs, null);
     }
 
     /** The cable's own five identity queries; false when it does not answer (the stop rule: nothing else is tried). */
