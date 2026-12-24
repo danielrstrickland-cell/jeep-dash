@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -24,11 +24,8 @@ jobs:
         run: gradle :app:assembleDebug --no-daemon --stacktrace
       - name: Name the APK
         run: cp app/build/outputs/apk/debug/app-debug.apk side.apk
-      - name: Publish a pre-release (never the "latest" release)
-        uses: softprops/action-gh-release@v2
+      - name: Keep the APK as a build artifact (no release, no tag)
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: ${{ github.ref_name }}-${{ github.run_number }}
-          name: Side build ${{ github.ref_name }} (run ${{ github.run_number }})
-          prerelease: true
-          body: Test build that installs next to the real app under another package name. Not an update.
-          files: side.apk
+          name: side-apk
+          path: side.apk
