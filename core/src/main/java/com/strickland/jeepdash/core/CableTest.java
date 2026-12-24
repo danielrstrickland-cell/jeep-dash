@@ -1,0 +1,182 @@
+package com.strickland.jeepdash.core;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Read-only test of the Durametric USB cable (USB serial 0483:5740) from the Cayenne's head unit. It sends only what the
+ * Dec 23 captures show the cable and the car answering: the cable's own identity queries, the connect message to the
+ * instrument cluster (which also asks the cluster to identify itself), tester-present, the cluster's read-measured-group
+ * requests for groups 04 (battery volts) and 33 (boost count), and the closing message. Every frame is checked against
+ * that list before it is written; anything else throws and is never sent. It never sends the cable's 128-byte 01 41
+ * block query or its 06 06 setup command: if the cable does not answer without them, the test stops and says so.
+ * Nothing here clears, codes or writes anything in the car.
+ */
+public final class CableTest {
+    /** The wire: one write, one frame back (null on timeout). */
+    public interface Io {
+        void write(byte[] frame) throws IOException;
+        byte[] readFrame(int timeoutMs) throws IOException;
+    }
+
+    // what the captures show (hex, space separated)
+    static final String[] CABLE_IDENTITY = {"01 03", "02 40 00", "02 12 00", "01 02", "02 32 00"};
+    /** The cluster's connect message with its identity request inside, as Durametric sent it. */
+    static final String CLUSTER_CONNECT = "1b 81 06 00 00 00 00 00 00 02 97 61 f1 05 05 02 02 00 00 00 00 02 1a 9b 00 00 00 00";
+    static final String[] CONNECTS = {
+            "1a 81 06 00 00 00 00 00 00 01 10 10 f1 00 05 01 01 00 00 00 00 01 81 00 00 00 00",   // engine computer
+            CLUSTER_CONNECT,
+            "1a 81 06 00 00 00 00 00 00 02 02 1a f1 00 05 01 01 00 00 00 00 01 81 00 00 00 00"};   // Tiptronic
+    static final String ID_READ = "03 82 1a 9b", TESTER_PRESENT = "02 82 3e", STOP = "02 82 82";
+    static final int VOLTS_GROUP = 0x04, BOOST_GROUP = 0x33;
+
+    private static byte[] hex(String s) {
+        String[] p = s.split(" ");
+        byte[] b = new byte[p.length];
+        for (int i = 0; i < p.length; i++) b[i] = (byte) Integer.parseInt(p[i], 16);
+        return b;
+    }
+
+    public static String hexOf(byte[] b) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < b.length; i++) sb.append(i == 0 ? "" : " ").append(String.format(Locale.US, "%02x", b[i] & 0xff));
+        return sb.toString();
+    }
+
+    /** True when this frame is one the captures show and this test may send. */
+    public static boolean allowed(byte[] f) {
+        if (f == null || f.length == 0) return false;
+        String h = hexOf(f);
+        for (String s : CABLE_IDENTITY) if (s.equals(h)) return true;
+        for (String s : CONNECTS) if (s.equals(h)) return true;
+        if (ID_READ.equals(h) || TESTER_PRESENT.equals(h) || STOP.equals(h)) return true;
+        // read measured group: 03 82 21 gg, and only the two groups this test reads
+        return f.length == 4 && (f[0] & 0xff) == 3 && (f[1] & 0xff) == 0x82 && (f[2] & 0xff) == 0x21
+                && ((f[3] & 0xff) == VOLTS_GROUP || (f[3] & 0xff) == BOOST_GROUP);
+    }
+
+    public interface Listener { void line(String text); }
+
+    private final Io io;
+    private final Listener ui;
+    private final long t0 = System.currentTimeMillis();
+    private final List<String> raw = new ArrayList<>(), steps = new ArrayList<>();
+    private final List<Double> volts = new ArrayList<>(), boostBar = new ArrayList<>();
+    private boolean stopped;
+    private String stopReason;
+
+    public CableTest(Io io, Listener ui) { this.io = io; this.ui = ui; }
+
+    private void say(String s) { steps.add(s); if (ui != null) ui.line(s); }
+
+    private byte[] ask(String frameHex, int timeoutMs) throws IOException {
+        byte[] f = hex(frameHex);
+        if (!allowed(f)) throw new IllegalStateException("not on the allowed list: " + frameHex);
+        raw.add(String.format(Locale.US, "%6d ms  > %s", System.currentTimeMillis() - t0, frameHex));
+        io.write(f);
+        byte[] r = io.readFrame(timeoutMs);
+        raw.add(String.format(Locale.US, "%6d ms  < %s", System.currentTimeMillis() - t0, r == null ? "(no answer)" : hexOf(r)));
+        return r;
+    }
+
+    private boolean fail(String step, String why) {
+        stopped = true;
+        stopReason = step + ": " + why;
+        say("STOPPED at " + stopReason);
+        return false;
+    }
+
+    /** Runs every step; stops at the first refusal. Returns true when all steps passed. */
+    public boolean run() {
+        try {
+            return steps0();
+        } catch (IOException e) {
+            return fail("USB", String.valueOf(e.getMessage()));
+        }
+    }
+
+    private boolean steps0() throws IOException {
+        say("1. The cable's own identity (five short queries)");
+        for (String q : CABLE_IDENTITY) {
+            byte[] r = ask(q, 1500);
+            if (r == null) return fail("cable identity " + q, "the cable did not answer. Durametric also sends other start-up commands first (not sent here); the test stops instead of sending them");
+            say("   " + q + "  ->  " + hexOf(r));
+        }
+        say("2. Connect to the instrument cluster (asks it to identify itself)");
+        byte[] c = ask(CLUSTER_CONNECT, 6000);
+        if (c == null) return fail("cluster connect", "no answer within 6 s (cluster not reachable on this wire, or the cable wants its other start-up first)");
+        if (c.length < 3 || (c[1] & 0xff) != 0x81) return fail("cluster connect", "unexpected answer " + hexOf(c));
+        say("   answer: " + hexOf(c));
+        byte[] id = ask(ID_READ, 3000);
+        if (id == null) return fail("cluster identity", "no answer");
+        say("   cluster identity: " + hexOf(id));
+        say("3. Tester present");
+        byte[] tp = ask(TESTER_PRESENT, 2000);
+        if (tp == null || tp.length < 3 || (tp[2] & 0xff) != 0x7e) return fail("tester present", tp == null ? "no answer" : "answer " + hexOf(tp));
+        say("   ok");
+        say("4. Battery volts (cluster group 04), five reads");
+        for (int i = 0; i < 5; i++) {
+            byte[] r = ask("03 82 21 04", 2000);
+            Double v = voltsFrom(r);
+            if (v == null) return fail("battery volts", r == null ? "no answer" : "answer " + hexOf(r));
+            volts.add(v);
+        }
+        say("   " + fmtList(volts, "V", "%.1f"));
+        say("5. Boost (cluster group 33), five reads");
+        for (int i = 0; i < 5; i++) {
+            byte[] r = ask("03 82 21 33", 2000);
+            Double b = boostFrom(r);
+            if (b == null) return fail("boost", r == null ? "no answer" : "answer " + hexOf(r));
+            boostBar.add(b);
+        }
+        say("   " + fmtList(boostBar, "bar", "%.3f"));
+        say("6. Close the session");
+        byte[] s = ask(STOP, 2000);
+        say("   " + (s == null ? "no answer (the car times out by itself)" : hexOf(s)));
+        say("ALL STEPS PASSED");
+        return true;
+    }
+
+    private static String fmtList(List<Double> l, String unit, String fmt) {
+        StringBuilder sb = new StringBuilder();
+        for (double d : l) sb.append(String.format(Locale.US, fmt, d)).append(' ');
+        return sb.append(unit).toString();
+    }
+
+    /** Battery volts from a cluster group 04 reply: slot 0 is kind 6, a = 100, b = tenths of a volt. */
+    static Double voltsFrom(byte[] r) {
+        if (r == null || r.length < 7 || (r[1] & 0xff) != 0x82 || (r[2] & 0xff) != 0x61 || (r[3] & 0xff) != VOLTS_GROUP) return null;
+        if ((r[4] & 0xff) != 6) return null;
+        return (r[5] & 0xff) * (r[6] & 0xff) * 0.001;
+    }
+
+    /** Boost from a cluster group 33 reply: one slot of kind 0x53, b = count, 0.045 bar a count (matched to photos, not exact). */
+    static Double boostFrom(byte[] r) {
+        if (r == null || r.length < 7 || (r[1] & 0xff) != 0x82 || (r[2] & 0xff) != 0x61 || (r[3] & 0xff) != BOOST_GROUP) return null;
+        if ((r[4] & 0xff) != 0x53) return null;
+        return (r[6] & 0xff) * 0.045;
+    }
+
+    public boolean stopped() { return stopped; }
+
+    public String stopReason() { return stopReason; }
+
+    public List<Double> volts() { return volts; }
+
+    public List<Double> boostBar() { return boostBar; }
+
+    /** The whole result as text: steps, then every frame as sent and received. */
+    public String report(String deviceInfo) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("# Durametric cable test (read only), Cayenne head unit\n");
+        sb.append("# ").append(deviceInfo).append('\n');
+        sb.append("# result: ").append(stopped ? "STOPPED, " + stopReason : "all steps passed").append('\n');
+        sb.append("# not sent on purpose: the cable's 01 41 block query and its 06 06 setup command\n\n");
+        for (String s : steps) sb.append(s).append('\n');
+        sb.append("\n# every frame (hex), > to the cable, < from it\n");
+        for (String s : raw) sb.append(s).append('\n');
+        return sb.toString();
+    }
+}

@@ -53,6 +53,7 @@ public final class TestMain {
             MotionTest.class,
             OrbitViewTest.class,
             CayenneWatchTest.class,
+            CableTestTest.class,
             WatchLayoutTest.class,
             DriveSceneTest.class,
             DriveArtTest.class,

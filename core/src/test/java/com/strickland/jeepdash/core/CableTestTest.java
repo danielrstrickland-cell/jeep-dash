@@ -1,0 +1,82 @@
+package com.strickland.jeepdash.core;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+
+/** Replays the Dec 23 captures (cable start-up, cluster session) against the cable test. */
+public final class CableTestTest {
+    /** A cable that answers like the captured one; unknown requests get no answer. */
+    static final class Replay implements CableTest.Io {
+        final Map<String, String> answers = new HashMap<>();
+        final java.util.List<String> sent = new java.util.ArrayList<>();
+        String pending;
+        @Override public void write(byte[] f) { String h = CableTest.hexOf(f); sent.add(h); pending = answers.get(h); }
+        @Override public byte[] readFrame(int ms) throws IOException {
+            if (pending == null) return null;
+            String[] p = pending.split(" ");
+            byte[] b = new byte[p.length];
+            for (int i = 0; i < p.length; i++) b[i] = (byte) Integer.parseInt(p[i], 16);
+            return b;
+        }
+    }
+
+    static Replay captured() {
+        Replay r = new Replay();
+        r.answers.put("01 03", "09 03 1e 00 32 00 0d 50 4b 53");
+        r.answers.put("02 40 00", "05 40 50 45 37 41");
+        r.answers.put("02 12 00", "02 12 01");
+        r.answers.put("01 02", "09 02 32 34 2d 30 38 2d 31 36");
+        r.answers.put("02 32 00", "03 32 00 32");
+        r.answers.put(CableTest.CLUSTER_CONNECT, "31 81 5a 9b 37 4c 35 39 32 30 39 38 30 41 20 20 32 36 31 30 03 00 1c 2e 00 00 00 00 30 39 4b 4f 4d 42 49 49 4e 53 54 52 55 4d 45 4e 54 20 52 42 34 20");
+        r.answers.put("03 82 1a 9b", "31 82 5a 9b 37 4c 35 39 32 30 39 38 30 41 20 20 32 36 31 30 03 00 1c 2e 00 00 00 00 30 39 4b 4f 4d 42 49 49 4e 53 54 52 55 4d 45 4e 54 20 52 42 34 20");
+        r.answers.put("02 82 3e", "02 82 7e");
+        r.answers.put("03 82 21 04", "1b 82 61 04 06 64 8a 25 00 00 25 00 00 25 00 00 25 01 f3 25 01 f5 25 01 f9 25 01 a0");
+        r.answers.put("03 82 21 33", "06 82 61 33 53 00 0d");
+        r.answers.put("02 82 82", "02 82 c2");
+        return r;
+    }
+
+    public static void passesAgainstTheCapturedCable() {
+        Replay r = captured();
+        CableTest t = new CableTest(r, null);
+        T.ok(t.run(), "all steps pass: " + t.stopReason());
+        T.near(13.8, t.volts().get(0), 0.001, "cluster battery 13.8 V");
+        T.near(13 * 0.045, t.boostBar().get(0), 1e-9, "13 counts = 0.585 bar");
+        for (String s : r.sent) T.ok(CableTest.allowed(hexBytes(s)), "only allowed frames were sent: " + s);
+        T.ok(!r.sent.contains("01 41") && !r.sent.contains("06 06 00 f0 01 08 01"), "never sends the 01 41 block query or the 06 06 setup");
+        String rep = t.report("test");
+        T.ok(rep.contains("> 03 82 21 33") && rep.contains("< 06 82 61 33 53 00 0d"), "the report carries the raw bytes");
+    }
+
+    public static void stopsWhenTheCableDoesNotAnswer() {
+        Replay r = captured();
+        r.answers.remove("01 03");
+        CableTest t = new CableTest(r, null);
+        T.ok(!t.run() && t.stopped(), "stops at the first silent query");
+        T.ok(t.stopReason().startsWith("cable identity 01 03"), t.stopReason());
+        T.ok(r.sent.size() == 1, "sent nothing more after the refusal: " + r.sent);
+    }
+
+    public static void stopsWhenTheClusterDoesNotAnswer() {
+        Replay r = captured();
+        r.answers.remove(CableTest.CLUSTER_CONNECT);
+        CableTest t = new CableTest(r, null);
+        T.ok(!t.run(), "cluster silent: stop");
+        T.ok(t.stopReason().startsWith("cluster connect"), t.stopReason());
+    }
+
+    public static void everythingElseIsRefusedBeforeItIsWritten() {
+        String[] bad = {"01 41", "06 06 00 f0 01 08 01", "02 82 10 85", "04 82 31 01 00 00", "03 82 21 05", "03 82 14 ff", "03 82 2e 00", "02 82 11", "1a 81 06 00"};
+        for (String b : bad) T.ok(!CableTest.allowed(hexBytes(b)), "refused: " + b);
+        T.ok(CableTest.allowed(hexBytes("03 82 21 33")) && CableTest.allowed(hexBytes("03 82 21 04")), "the two group reads are allowed");
+        for (String c : CableTest.CONNECTS) T.ok(CableTest.allowed(hexBytes(c)), "captured connect is allowed");
+    }
+
+    private static byte[] hexBytes(String s) {
+        String[] p = s.split(" ");
+        byte[] b = new byte[p.length];
+        for (int i = 0; i < p.length; i++) b[i] = (byte) Integer.parseInt(p[i], 16);
+        return b;
+    }
+}
