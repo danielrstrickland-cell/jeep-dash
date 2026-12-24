@@ -56,7 +56,7 @@ public final class DurametricCodes {
     }
 
     /** P0xxx / P1xxx from an engine code number (number minus 16384, or minus 16408 from P1000 up); null outside those ranges. */
-    static String pcode(int n) {
+    public static String pcode(int n) {
         if (n >= 16384 && n < 17384) return String.format(java.util.Locale.US, "P%04d", n - 16384);
         if (n >= 17408 && n < 18408) return String.format(java.util.Locale.US, "P%04d", n - 16408);
         return null;

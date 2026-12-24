@@ -909,6 +909,44 @@ public class LinkService extends Service {
 
     public Uri flashCheckUri() { return flashUri; }
 
+    /** The cable link's engine tools: the code read (engine codes only), Lab reads and the value scan, all read only, on the cable thread. */
+    private final CableLink.Tools cableTools = new CableLink.Tools() {
+        @Override public boolean step(com.strickland.jeepdash.core.CableEngine e) throws IOException {
+            CodesJob job = codesJob;
+            if (job != null) {
+                codesJob = null;
+                if (job.clear) { answerCodes(job, null, SciCodes.Outcome.NOT_ANSWERING); return true; }      // clearing stays off on the cable
+                List<Integer> codes = e.readCodes();
+                codePlan.done(now(), codes != null);
+                CodeHistoryStore.record(LinkService.this, codes);
+                String m = MisfireCodes.first(codes, Catalog.vehicle());
+                if (m != null && misfire != null) misfire.trigger(now(), m);
+                answerCodes(job, codes, null);
+                return true;
+            }
+            ValueScan sc = scan;
+            if (scanOpen && sc != null) {
+                int id = sc.next();
+                if (id < 0) { endScan(sc); return true; }
+                if (sc.done() == 0) note("-- value scan (cable): every live-data id from 01, " + sc.total() + " reads");
+                sc.record(id, e.groupAsDongleFrame(id), false);
+                setStatus(Status.LIVE, "Scanning all values: " + sc.progress());
+                return true;
+            }
+            LabSource src = lab.next(now(), true);
+            if (src == null) return false;
+            lab.record(src, src.kind == LabSource.Kind.GROUP ? e.groupAsDongleFrame(src.addr) : null, now());
+            return true;
+        }
+
+        @Override public void lost() {
+            ValueScan sc = scan;
+            if (scanOpen && sc != null) endScan(sc);              // keep what was read
+            CodesJob waiting = codesJob;
+            if (waiting != null) { codesJob = null; answerCodes(waiting, null, waiting.clear ? SciCodes.Outcome.NOT_ANSWERING : null); }
+        }
+    };
+
     /** Link thread: the backup check, in place of a live-data read; false when none is wanted. */
     private boolean flashStep(Poller r) throws IOException {
         if (!flashWanted || !(r instanceof PollRunner)) return false;
@@ -939,7 +977,7 @@ public class LinkService extends Service {
     public LabQueue lab() { return lab; }
 
     /** True when Lab reads can run: the Jeep, with the dongle linked. */
-    public boolean labAvailable() { return (jeep() && runner instanceof PollRunner) || (Catalog.porsche() && runner instanceof KwpRunner); }
+    public boolean labAvailable() { return (jeep() && runner instanceof PollRunner) || (Catalog.porsche() && (runner instanceof KwpRunner || cableEngineLive())); }
 
     /** The link trace as text (what the Lab's trace viewer shows). */
     public String traceText() { return trace.snapshot(); }
@@ -1177,7 +1215,7 @@ public class LinkService extends Service {
     // ---------------- scan all values (Jeep) ----------------
 
     /** True when the value scan can run: the Jeep, with the dongle linked. */
-    public boolean scanAvailable() { return runner instanceof PollRunner || runner instanceof KwpRunner; }
+    public boolean scanAvailable() { return runner instanceof PollRunner || runner instanceof KwpRunner || (Catalog.porsche() && cableEngineLive()); }
 
     /** Starts a value scan between two live-data reads; false when it cannot run now. */
     public boolean startScan() {
@@ -1185,7 +1223,7 @@ public class LinkService extends Service {
         scanUri = null;
         scanName = null;
         scanCsv = null;
-        scan = runner instanceof KwpRunner ? ValueScan.cayenne() : new ValueScan();
+        scan = (runner instanceof KwpRunner || (Catalog.porsche() && cableEngineLive())) ? ValueScan.cayenne() : new ValueScan();
         scanOpen = true;
         return true;
     }
@@ -1263,7 +1301,7 @@ public class LinkService extends Service {
     synchronized void setCableLink(boolean on) {
         CableLink.setEnabled(this, on);
         if (on && Catalog.porsche()) {
-            if (cableLink == null) cableLink = new CableLink(this, values, this::dongleLive);
+            if (cableLink == null) { cableLink = new CableLink(this, values, this::dongleLive); cableLink.setTools(cableTools); }
             cableLink.setActive(active);
             cableLink.start();
         } else if (cableLink != null) {
@@ -1555,7 +1593,7 @@ public class LinkService extends Service {
 
     private void askCodes(CodesJob job) {
         // no link, or the Cayenne asked to clear (its codes can be read; clearing them stays off until the owner says go)
-        boolean kwpRead = runner instanceof KwpRunner && !job.clear;
+        boolean kwpRead = (runner instanceof KwpRunner || (Catalog.porsche() && cableEngineLive())) && !job.clear;
         if (!(runner instanceof PollRunner || runner instanceof com.strickland.jeepdash.core.SilveradoRunner || kwpRead)) {
             answerCodes(job, null, job.clear ? SciCodes.Outcome.NOT_ANSWERING : null);
             return;
@@ -1818,7 +1856,7 @@ public class LinkService extends Service {
         }
         lastUsefulMs = now();
         instance = this;
-        if (Catalog.porsche() && CableLink.enabled(this)) { cableLink = new CableLink(this, values, this::dongleLive); cableLink.setActive(active); cableLink.start(); }
+        if (Catalog.porsche() && CableLink.enabled(this)) { cableLink = new CableLink(this, values, this::dongleLive); cableLink.setTools(cableTools); cableLink.setActive(active); cableLink.start(); }
         KindleServer.get(this).startIfWanted();       // the Kindle board runs under this foreground service, so it keeps going with the screen off
         // the tablet's heat and battery: watched behind every screen, layout or not
         if (com.strickland.jeepdash.core.TabletWatch.wanted(Catalog.vehicle())) {

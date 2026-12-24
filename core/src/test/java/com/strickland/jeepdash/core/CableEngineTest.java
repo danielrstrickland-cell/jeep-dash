@@ -61,4 +61,26 @@ public final class CableEngineTest {
         CableEngine e = new CableEngine(new CableSession(r), new LiveValues(), () -> 1000L);
         T.ok(!e.connect(), "no answer to the connect message: the dongle stays the source");
     }
+
+    public static void lookAndScanReadsComeBackInTheDongleShape() throws Exception {
+        CableTestTest.Replay r = engine();
+        CableEngine e = new CableEngine(new CableSession(r), new LiveValues(), () -> 1000L);
+        T.ok(e.connect(), "connects");
+        byte[] f = e.groupAsDongleFrame(0x0a);
+        KwpBlocks.Block b = KwpBlocks.parse(0x0a, f);
+        T.ok(b != null, "KwpBlocks reads it as a dongle answer");
+        T.near(0xc8 * 0x17 * 0.2, b.v(0, KwpBlocks.RPM), 0.5, "same engine speed");
+        T.ok(e.groupAsDongleFrame(0x51) == null && !r.sent.contains("03 82 21 51"), "the vehicle-number group is not asked");
+        T.ok(e.groupAsDongleFrame(0x14) != null, "a refusal comes back as a frame too (the scan records it)");
+    }
+
+    public static void engineCodesComeBackAsTheAppsNumbers() throws Exception {
+        CableTestTest.Replay r = engine();
+        r.answers.put(CableTest.DTC_READ, "12 82 58 05 46 0d 64 46 05 21 45 fb 28 42 7e 21 46 02 68");
+        r.answers.put(CableTest.DTC_NEXT, "05 84 58 00 00 00");
+        CableEngine e = new CableEngine(new CableSession(r), new LiveValues(), () -> 1000L);
+        T.ok(e.connect(), "connects");
+        java.util.List<Integer> codes = e.readCodes();
+        T.ok(codes != null && codes.contains(0x1525) && codes.contains(0x0638) && codes.contains(0x1514) && codes.size() == 5, "P1525, P0638, P1514 among 5: " + codes);
+    }
 }

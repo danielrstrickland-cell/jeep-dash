@@ -218,7 +218,7 @@ public final class CableTest {
     private String lastCodes;
 
     /** Text groups (part numbers, the vehicle number, the immobilizer id): not read, they answer slowly and the app needs none of them. */
-    static boolean textGroup(int g) { return g >= 0x50 && g <= 0x52; }
+    public static boolean textGroup(int g) { return g >= 0x50 && g <= 0x52; }
 
     private void moduleSweep(String name, String connect, String idRead) throws IOException {
         // Engine, Tiptronic and electrical system: the order that worked on dash-373 (ID, tester present, codes, groups, close).

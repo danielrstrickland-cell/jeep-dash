@@ -35,6 +35,18 @@ final class CableLink {
     private static final String ACTION_PERM = "com.strickland.jeepdash.USB_PERMISSION_LINK";
     private static final long STALE_MS = 25_000, VISIT_EVERY_MS = 20_000, FIRST_VISIT_MS = 3_000, RETRY_MS = 6_000;
 
+    /** The app's engine tools (code read, Lab, value scan) run on this thread, between gauge reads, when the cable is the source. */
+    interface Tools {
+        /** One piece of tool work with the engine session open; false when there was none. */
+        boolean step(CableEngine engine) throws IOException;
+        /** The engine went away (key off, cable out): tools under way end. */
+        void lost();
+    }
+
+    private volatile Tools tools;
+
+    void setTools(Tools t) { tools = t; }
+
     interface CodesCallback { void done(CarCheck.Check check); }
 
     private final Context ctx;
@@ -202,11 +214,14 @@ final class CableLink {
                         else { engineLive = false; retryAt = System.currentTimeMillis() + RETRY_MS; status = "Engine computer not answering on the cable (key off?)"; }
                         continue;
                     }
+                    Tools tl = tools;
+                    if (tl != null && tl.step(eng)) continue;
                     CableEngine.Step st = eng.step();
                     if (st == CableEngine.Step.SILENT) {
                         engineLive = false;
                         retryAt = System.currentTimeMillis() + RETRY_MS;
                         status = "Engine stopped answering on the cable";
+                        if (tl != null) tl.lost();
                         try { s.close(); } catch (IOException ignored) { }
                     } else if (st == CableEngine.Step.IDLE) {
                         sleep(100);
@@ -221,6 +236,8 @@ final class CableLink {
                 engineLive = false;
                 cableOk = false;
                 engine = null;
+                Tools lt = tools;
+                if (lt != null) lt.lost();
                 if (cable != null) cable.close();
                 idle = true;                          // only now is the port really free for another screen
                 if (mine) port.release();

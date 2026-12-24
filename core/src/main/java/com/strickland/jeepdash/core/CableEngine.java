@@ -106,6 +106,39 @@ public final class CableEngine {
         return Step.SILENT;
     }
 
+    /** The engine's stored codes in the app's own numbering (0x1525 for P1525), read in the open session; null when it does not answer. */
+    public synchronized List<Integer> readCodes() throws IOException {
+        if (!up) return null;
+        List<DurametricCodes.Code> raw = session.codes(DurametricCodes.wordingKey(CableTest.MODULES[0][0]));
+        if (raw == null) return null;
+        List<Integer> out = new ArrayList<>();
+        for (DurametricCodes.Code c : raw) {
+            String p = DurametricCodes.pcode(c.number);
+            out.add(p == null ? c.number : Integer.parseInt(p.substring(1), 16));
+        }
+        return out;
+    }
+
+    /**
+     * One read of a measured-value group for the Lab and the value scan, handed back in the dongle's frame shape (8n f1 10 61 gg ... checksum)
+     * so the same screens read it; null when nothing came back. The vehicle-number groups (50-52) are not read.
+     */
+    public synchronized byte[] groupAsDongleFrame(int group) throws IOException {
+        if (!up || CableTest.textGroup(group)) return null;
+        byte[] r = session.rawGroup(group, group >= 0xc0 ? 1000 : READ_TIMEOUT_MS);
+        if (r == null || r.length < 5 || (r[1] & 0xff) != 0x82) return null;
+        int n = r.length - 2;
+        byte[] f = new byte[n + 4];
+        f[0] = (byte) (0x80 | n);
+        f[1] = (byte) 0xf1;
+        f[2] = 0x10;
+        System.arraycopy(r, 2, f, 3, n);
+        int sum = 0;
+        for (int i = 0; i < f.length - 1; i++) sum += f[i] & 0xff;
+        f[f.length - 1] = (byte) sum;
+        return f;
+    }
+
     /** Closes the engine session (before a visit to another module, or at the end). */
     public void leave() throws IOException {
         up = false;
