@@ -20,7 +20,7 @@
     <application
         android:name=".DashApp"
         android:allowBackup="false"
-        android:label="Jeep Dash"
+        android:label="Dash OLD 203"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity
             android:name=".SplashActivity"

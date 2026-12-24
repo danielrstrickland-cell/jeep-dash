@@ -57,6 +57,7 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.jeepdash
+            applicationIdSuffix '.old'                  // installs beside the real app: its own icon and its own settings
         }
     }
 
