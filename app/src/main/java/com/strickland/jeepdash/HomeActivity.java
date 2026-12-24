@@ -375,6 +375,9 @@ public class HomeActivity extends Activity implements ServiceConnection {
                 fillToolbar();
             }));
         }
+        if (!jeep() && Catalog.porsche()) {                                 // the Durametric cable plugged into this unit: one-tap read-only test
+            toolbar.addView(tool(Tool.RECORD, "USB cable test", false, v -> startActivity(new Intent(this, CableTestActivity.class))));
+        }
         toolbar.addView(tool(Tool.CODES, "Codes", false, v -> {
             if (service != null) CodesDialog.show(this, service);
             else HomeNav.open(this, HomeTiles.CODES);
