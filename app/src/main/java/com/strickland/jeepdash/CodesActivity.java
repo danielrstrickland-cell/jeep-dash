@@ -41,6 +41,9 @@ public class CodesActivity extends GlassActivity {
     private boolean firstRead;
 
     private final boolean jeep = Catalog.vehicle() == Vehicle.JEEP;
+    private final boolean porsche = Catalog.vehicle() == Vehicle.PORSCHE;
+    /** Code history (when each code was first and last seen) is kept for the Jeep and the Cayenne. */
+    private final boolean hist = jeep || porsche;
 
     @Override protected String screenTitle() { return "Codes"; }
 
@@ -100,12 +103,12 @@ public class CodesActivity extends GlassActivity {
 
     private boolean known(int code) {
         if (stored != null && stored.contains(code)) return true;
-        if (jeep) for (CodeHistory.Entry e : CodeHistoryStore.entries(this)) if (e.code == code) return true;
+        if (hist) for (CodeHistory.Entry e : CodeHistoryStore.entries(this)) if (e.code == code) return true;
         return false;
     }
 
     private int firstHistory() {
-        if (!jeep) return -1;
+        if (!hist) return -1;
         List<CodeHistory.Entry> h = CodeHistoryStore.entries(this);
         return h.isEmpty() ? -1 : h.get(0).code;
     }
@@ -134,6 +137,17 @@ public class CodesActivity extends GlassActivity {
     protected void buildBody(LinearLayout body) {
         body.addView(storedPanel(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout lower = new LinearLayout(this);
+        if (narrow()) {          // a phone held upright: history above details, each the full width
+            lower.setOrientation(LinearLayout.VERTICAL);
+            lower.addView(historyPanel(), lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+            LinearLayout.LayoutParams dp2 = lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+            dp2.topMargin = px(12);
+            lower.addView(detailPanel(), dp2);
+            LinearLayout.LayoutParams ln = lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+            ln.topMargin = px(12);
+            body.addView(lower, ln);
+            return;
+        }
         lower.setOrientation(LinearLayout.HORIZONTAL);
         lower.addView(historyPanel(), lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
         LinearLayout.LayoutParams dp2 = lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.8f);
@@ -146,24 +160,28 @@ public class CodesActivity extends GlassActivity {
         lower.setMinimumHeight(px(300));
     }
 
+    /** A phone held upright (under 600 dp wide): panels stack instead of sitting side by side. */
+    private boolean narrow() { return getResources().getConfiguration().screenWidthDp < 600; }
+
     private LinearLayout storedPanel() {
         boolean any = stored != null && !stored.isEmpty();
+        boolean narrow = narrow();
         LinearLayout p = glassPanel(any ? ink.bad : stored != null ? ink.good : 0, 0.1f, 1f, 0.9f);
-        p.setOrientation(LinearLayout.HORIZONTAL);
-        p.setGravity(Gravity.CENTER_VERTICAL);
+        p.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        p.setGravity(narrow ? Gravity.START : Gravity.CENTER_VERTICAL);
 
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
         left.addView(caps("Stored now"));
         String big = stored == null ? "—" : stored.isEmpty() ? "No codes" : stored.size() + (stored.size() == 1 ? " code" : " codes");
-        TextView n = HomeGlassUi.text(this, big, 56, ink.text, HomeGlassUi.THIN);
+        TextView n = HomeGlassUi.text(this, big, narrow ? 40 : 56, ink.text, HomeGlassUi.THIN);
         n.setPadding(0, px(12), 0, 0);
         left.addView(n);
         if (!note.isEmpty()) {
             TextView t = HomeGlassUi.text(this, note, 13, ink.dim, HomeGlassUi.REG);
             t.setSingleLine(false);
             t.setMaxLines(3);
-            t.setMaxWidth(px(260));
+            if (!narrow) t.setMaxWidth(px(260));
             t.setPadding(0, px(8), 0, 0);
             left.addView(t);
         }
@@ -172,24 +190,27 @@ public class CodesActivity extends GlassActivity {
         LinearLayout rows = new LinearLayout(this);
         rows.setOrientation(LinearLayout.VERTICAL);
         if (any) for (int code : stored) rows.addView(storedRow(code), rowLp());
-        LinearLayout.LayoutParams rp = lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        rp.leftMargin = px(28);
-        rp.rightMargin = px(24);
+        LinearLayout.LayoutParams rp = narrow ? lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0) : lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        if (narrow) rp.topMargin = px(12);
+        else { rp.leftMargin = px(28); rp.rightMargin = px(24); }
         p.addView(rows, rp);
 
         LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.VERTICAL);
+        btns.setOrientation(narrow ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         TextView read = pill("Read", PRIMARY);
         read.setOnClickListener(v -> read());
         TextView clear = pill("Clear", DANGER);
         clear.setOnClickListener(v -> clear());
+        if (porsche) clear.setVisibility(View.GONE);       // reading is on for the Cayenne; clearing its codes stays off until Dan says go
         read.setAlpha(busy ? 0.5f : 1f);
         clear.setAlpha(busy || !any ? 0.5f : 1f);
-        btns.addView(read, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cl.topMargin = px(12);
+        btns.addView(read, narrow ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams cl = narrow ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (narrow) cl.leftMargin = px(12); else cl.topMargin = px(12);
         btns.addView(clear, cl);
-        p.addView(btns, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams bp = narrow ? new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (narrow) bp.topMargin = px(16);
+        p.addView(btns, bp);
         return p;
     }
 
@@ -223,11 +244,11 @@ public class CodesActivity extends GlassActivity {
     }
 
     private LinearLayout historyPanel() {
-        List<CodeHistory.Entry> h = jeep ? CodeHistoryStore.entries(this) : Collections.<CodeHistory.Entry>emptyList();
+        List<CodeHistory.Entry> h = hist ? CodeHistoryStore.entries(this) : Collections.<CodeHistory.Entry>emptyList();
         LinearLayout p = glassPanel(0, 0, 0, 0);
-        p.addView(caps(jeep ? "History · " + h.size() : "History"));
-        if (!jeep || h.isEmpty()) {
-            TextView t = HomeGlassUi.text(this, !jeep ? "The dash keeps code history for the Jeep only." : "No code has been seen on record.", 15, ink.dim, HomeGlassUi.REG);
+        p.addView(caps(hist ? "History · " + h.size() : "History"));
+        if (!hist || h.isEmpty()) {
+            TextView t = HomeGlassUi.text(this, !hist ? "The dash keeps code history for the Jeep and the Cayenne only." : "No code has been seen on record.", 15, ink.dim, HomeGlassUi.REG);
             t.setSingleLine(false);
             t.setPadding(0, px(16), 0, 0);
             p.addView(t);
@@ -279,7 +300,7 @@ public class CodesActivity extends GlassActivity {
     private LinearLayout detailPanel() {
         LinearLayout p = glassPanel(ink.info, 0.75f, 0f, 0.8f);
         CodeHistory.Entry e = null;
-        if (jeep && hasSelection) for (CodeHistory.Entry x : CodeHistoryStore.entries(this)) if (x.code == selected) e = x;
+        if (hist && hasSelection) for (CodeHistory.Entry x : CodeHistoryStore.entries(this)) if (x.code == selected) e = x;
         boolean nowStored = hasSelection && stored != null && stored.contains(selected);
         if (!hasSelection) {
             p.addView(caps("Details"));
@@ -304,7 +325,12 @@ public class CodesActivity extends GlassActivity {
         if (figs.getChildCount() > 0) p.addView(figs);
         if (jeep) addDriveLink(p);
         if (jeep) addSnapshot(p);
-        else {
+        else if (porsche) {
+            TextView honest = HomeGlassUi.text(this, "The dash keeps when this code was first and last seen; it keeps no engine values from the moment it set.", 13, ink.faint, HomeGlassUi.REG);
+            honest.setSingleLine(false);
+            honest.setPadding(0, px(16), 0, px(16));
+            p.addView(honest);
+        } else {
             TextView honest = HomeGlassUi.text(this, "The dash keeps no history for this car; the code is shown while it is stored.", 13, ink.faint, HomeGlassUi.REG);
             honest.setSingleLine(false);
             honest.setPadding(0, px(16), 0, px(16));

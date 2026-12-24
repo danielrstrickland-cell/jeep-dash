@@ -229,6 +229,15 @@ public final class KwpRunner implements Poller {
         return exchange(KwpBlocks.request(group), true, readMs).data;
     }
 
+    /**
+     * One Lab read of a measured-value group (reads only, the same request as {@link #scanRead}): the whole answer, or null when none came back.
+     * Anything but a group source is refused.
+     */
+    public synchronized byte[] labRead(LabSource source) throws IOException {
+        if (source == null || source.kind != LabSource.Kind.GROUP) throw new IllegalStateException("not a Cayenne group: " + source);
+        return scanRead(source.addr);
+    }
+
     /** Orderly stop: turns the dongle's keep-alive off. Best effort. */
     public synchronized void leave() {
         up = false;

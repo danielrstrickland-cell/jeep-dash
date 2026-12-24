@@ -3,7 +3,7 @@ package com.strickland.jeepdash.core;
 import java.util.Locale;
 
 /**
- * One thing the Jeep Center's Lab tab can read from the engine computer, and the exact read frame for it. Every source maps
+ * One thing the Lab screen can read from the engine computer (the Jeep's SCI sources, or the Cayenne's KWP measured-value groups), and the exact read frame for it. Every source maps
  * to a frame {@link Protocols#allowedLab} accepts, and to nothing else: F4 ids 00 to ef, command 14 ids 01 to 69, commands 1A
  * and 22 parameters 01 to 04, a RAM byte ($8000 to $8A4B, SCI 26 bank 0F, docs/sci-decode-3.md section 3) or a flash byte
  * (SCI 26 bank 0 to 3). Reads only; constructing a source outside those ranges throws.
@@ -12,7 +12,9 @@ public final class LabSource {
     public enum Kind {
         F4("F4 live id", "f4", 0x00, 0xef), CMD14("Cmd 14 id", "14", 0x01, 0x69), CMD1A("Cmd 1A", "1a", 0x01, 0x04),
         CMD22("Cmd 22", "22", 0x01, 0x04), RAM("RAM $", "ram", Protocols.LAB_RAM_FIRST, Protocols.LAB_RAM_LAST),
-        FLASH("Flash 0-3FFFF", "flash", 0, 0x3FFFF);
+        FLASH("Flash 0-3FFFF", "flash", 0, 0x3FFFF),
+        /** The Cayenne's measured-value group (KWP2000 service 21): read-only, the same request live data sends. */
+        GROUP("KWP group", "g", 0x01, 0xff);
         public final String title, tag;
         public final int first, last;
         Kind(String title, String tag, int first, int last) { this.title = title; this.tag = tag; this.first = first; this.last = last; }
@@ -59,6 +61,7 @@ public final class LabSource {
             case F4: return Protocols.sciRequest(addr);
             case RAM: return new byte[]{0x61, 0x04, 0x00, 0x04, 0x26, 0x0F, (byte) (addr >> 8), (byte) addr, 0x01};
             case FLASH: return FlashCheck.request(addr);
+            case GROUP: return KwpBlocks.request(addr);
             default: return new byte[]{0x61, 0x04, 0x00, 0x02, (byte) Integer.parseInt(kind.tag, 16), (byte) addr, 0x01};
         }
     }

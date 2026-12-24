@@ -47,11 +47,17 @@ final class DriveTools {
         this.ctx = c.getApplicationContext();
         this.readListChanged = readListChanged;
         prefs = ctx.getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE);
-        power.setMassLb(prefs.getFloat(MASS_PREF, (float) PowerRun.DEFAULT_LB));
-        power.setAero(prefs.getBoolean(AERO_PREF, false));
-        power.setLast(PowerRun.Result.parse(prefs.getString(POWER_PREF, "")));
-        brake.setLast(BrakeTest.Result.parse(prefs.getString(BRAKE_PREF, "")));
+        power.setMassLb(prefs.getFloat(k(MASS_PREF), (float) defaultLb()));
+        power.setAero(prefs.getBoolean(k(AERO_PREF), false));
+        power.setLast(PowerRun.Result.parse(prefs.getString(k(POWER_PREF), "")));
+        brake.setLast(BrakeTest.Result.parse(prefs.getString(k(BRAKE_PREF), "")));
     }
+
+    /** Each car keeps its own weight, aero choice and last results (the Jeep's keys are unchanged). */
+    private static String k(String base) { return Catalog.vehicle().key(base); }
+
+    /** The Jeep's figure is the ZJ with a driver. The Cayenne Turbo: published curb weight 5,357 lb plus 250 lb for driver and tools (Dan); change it in the dialog. */
+    private static double defaultLb() { return Catalog.porsche() ? 5607 : PowerRun.DEFAULT_LB; }
 
     // ---------------- what the tools need ----------------
 
@@ -97,12 +103,12 @@ final class DriveTools {
 
     void setMassLb(double lb) {
         power.setMassLb(lb);
-        prefs.edit().putFloat(MASS_PREF, (float) power.massLb()).apply();
+        prefs.edit().putFloat(k(MASS_PREF), (float) power.massLb()).apply();
     }
 
     void setAero(boolean on) {
         power.setAero(on);
-        prefs.edit().putBoolean(AERO_PREF, on).apply();
+        prefs.edit().putBoolean(k(AERO_PREF), on).apply();
     }
 
     void setTrail(boolean on) {
@@ -180,7 +186,7 @@ final class DriveTools {
     }
 
     private void finishedPower(PowerRun.Result r) {
-        prefs.edit().putString(POWER_PREF, r.line()).apply();
+        prefs.edit().putString(k(POWER_PREF), r.line()).apply();
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
         String name = LogNames.named(Catalog.vehicle(), "power-run-" + stamp + ".csv");
         Uri u = DriveLogStore.saveText(ctx, name, r.csv(Catalog.vehicle()), "text/comma-separated-values");
@@ -191,7 +197,7 @@ final class DriveTools {
     }
 
     private void finishedBrake(BrakeTest.Result r) {
-        prefs.edit().putString(BRAKE_PREF, r.line()).apply();
+        prefs.edit().putString(k(BRAKE_PREF), r.line()).apply();
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date());
         String name = LogNames.named(Catalog.vehicle(), "brake-test-" + stamp + ".csv");
         Uri u = DriveLogStore.saveText(ctx, name, r.csv(Catalog.vehicle()), "text/comma-separated-values");

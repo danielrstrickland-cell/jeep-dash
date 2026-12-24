@@ -109,7 +109,9 @@ final class KindleRender {
         y = row(c, y, "Odometer", null, b.odoValue, 82);
         y = box(c, y + 16, b.codesLabel, true, b.codeLines);
         y = box(c, y + 16, b.driveLabel, false, b.driveLines);
-        box(c, y + 16, "Next up", false, b.nextLines);
+        // a stall takes Next up's place: the page is full
+        if (!b.alertLines.isEmpty()) box(c, y + 16, "STALL CAUGHT", true, b.alertLines);
+        else box(c, y + 16, "Next up", false, b.nextLines);
         Paint foot = paint(20, false, Color.BLACK);
         c.drawText(b.footerLeft, X + 2, H - 30, foot);
         foot.setTextAlign(Paint.Align.RIGHT);

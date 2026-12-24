@@ -183,4 +183,31 @@ public class EngineStopTest {
         T.eq(1, EngineStop.between(back, all.get(1).wallMs, all.get(1).wallMs).size(), "by time");
         T.eq(null, EngineStop.Event.parse("junk"), "junk");
     }
+
+    private static EngineStop.Event ev(long wall, EngineStop.Kind k, double restart, boolean quiet) {
+        return new EngineStop.Event(0, wall, k, 700, 0, restart, quiet, false);
+    }
+
+    public static void theKindleBoardShowsTheNewestStallNotAKeyOff() {
+        long now = 100_000_000L;
+        List<EngineStop.Event> l = new ArrayList<>();
+        l.add(ev(now - 60_000, EngineStop.Kind.KEY_OFF, Double.NaN, true));
+        l.add(ev(now - 3_600_000, EngineStop.Kind.STALL, 4, false));
+        List<String> a = EngineStop.boardAlert(l, now, ms -> "6:00 PM");
+        T.ok(a != null && a.get(0).equals("Stalled at 6:00 PM") && a.get(1).contains("restarted in 4 s"), "stall shown: " + a);
+        T.ok(EngineStop.boardAlert(l, now + EngineStop.ALERT_MS, ms -> "x") == null, "gone after 12 hours");
+        l.remove(1);
+        T.ok(EngineStop.boardAlert(l, now, ms -> "x") == null, "a key-off alone shows nothing");
+    }
+
+    public static void theCaptureOfAStopIsFoundByNameAndTime() {
+        long wall = 50_000_000L;
+        List<CenterLogs.Entry> files = new ArrayList<>();
+        files.add(new CenterLogs.Entry("Jeep Wed Dec 16 5.22pm, end stall 6.00pm.csv", "a", 10, wall + 33_000));
+        files.add(new CenterLogs.Entry("Jeep Wed Dec 16 5.22pm, end key off 6.01pm.csv", "b", 10, wall + 33_000));
+        files.add(new CenterLogs.Entry("Jeep Wed Dec 16 5.22pm, end stall 5.10pm.csv", "c", 10, wall - 3_600_000));
+        CenterLogs.Entry f = EngineStop.captureFor(files, ev(wall, EngineStop.Kind.STALL, 4, false));
+        T.ok(f != null && f.where.equals("a"), "the stall capture written 33 s after, not the key-off or the older one");
+        T.ok(EngineStop.captureFor(files, ev(wall + 9_000_000L, EngineStop.Kind.STALL, 4, false)) == null, "none for a stop with no file");
+    }
 }

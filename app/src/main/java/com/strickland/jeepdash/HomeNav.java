@@ -81,6 +81,7 @@ final class HomeNav {
         Intent i;
         switch (id) {
             case HomeTiles.DASH:
+                if (a instanceof HomeActivity && !resuming) { i = new Intent(a, FacePickerActivity.class); break; }     // the face picker; a face opens from there
                 i = new Intent(a, !bootShown && Catalog.vehicle() != Vehicle.SILVERADO ? SplashActivity.class : DashActivity.class);
                 if (i.getComponent().getClassName().endsWith("DashActivity")) i.putExtra("sweep", true);
                 break;
@@ -93,6 +94,7 @@ final class HomeNav {
             case HomeTiles.LAB: i = new Intent(a, LabActivity.class); break;
             case HomeTiles.MAINT: i = new Intent(a, MaintenanceActivity.class).putExtra("tab", 0); break;
             case HomeTiles.MANUAL: i = new Intent(a, MaintenanceActivity.class).putExtra("tab", 3); break;
+            case HomeTiles.TUNE: openTune(a); return;
             case HomeTiles.SETTINGS: i = new Intent(a, SettingsActivity.class); break;
             case HomeTiles.MAP: i = new Intent(a, MapActivity.class); break;
             default: {
@@ -104,14 +106,35 @@ final class HomeNav {
         a.startActivity(i.putExtra(FROM_HOME, true));
     }
 
+    /** Opens Jeep Tune (its own app) in one tap; says so when it is not installed. Sends nothing to the engine computer. */
+    static void openTune(Activity a) {
+        Intent i = a.getPackageManager().getLaunchIntentForPackage("com.strickland.jeeptune");
+        if (i == null) {
+            android.widget.Toast.makeText(a, "Jeep Tune is not installed on this tablet", android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        a.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
     /** Resumes the screen HomeResume picked, on top of Home so Back lands on Home. */
-    static void resume(Activity home, String id) { open(home, id); }
+    static void resume(Activity home, String id) {
+        resuming = true;
+        try { open(home, id); } finally { resuming = false; }
+    }
+
+    private static boolean resuming;
+
+    /** The Dash itself (its boot check first, once), from the face picker. */
+    static void openDash(Activity a) {
+        open(a, HomeTiles.DASH);
+    }
 
     /**
      * Back from a top-level screen. {@code always}: Dash and Visualizer always go Home; the others go Home only when they were
      * opened from Home (a screen opened from the Jeep Center goes back to the Jeep Center as before).
      */
     static void back(Activity a, boolean always) {
+        if (Catalog.vehicle() == Vehicle.PORSCHE) { a.finish(); return; }          // the Cayenne has no Home: the gauges are the first screen, as in the build that worked on the head unit
         if (!always && !a.getIntent().getBooleanExtra(FROM_HOME, false)) { a.finish(); return; }
         a.startActivity(new Intent(a, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         a.finish();

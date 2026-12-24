@@ -62,6 +62,8 @@ public final class KindleBoard {
         /** Not stored per drive today: stay null (shown as the dash) until a real source exists. */
         public Double lastDriveMaxCoolantF, lastDriveIdleStft;
         public List<Next> next = new ArrayList<>();
+        /** A stall (or a stop that was not plainly the key) in the last 12 hours, as board lines; null = none. Shown in place of Next up. */
+        public List<String> stallAlert;
         public int refreshSeconds = PARKED_REFRESH_S;
     }
 
@@ -75,6 +77,8 @@ public final class KindleBoard {
         public String driveLabel;
         public List<String> driveLines = new ArrayList<>();
         public List<String> nextLines = new ArrayList<>();
+        /** Non-empty = the box under the drive says STALL CAUGHT and these lines, and Next up gives way to it. */
+        public List<String> alertLines = new ArrayList<>();
         public String footerLeft, footerRight;
     }
 
@@ -278,6 +282,7 @@ public final class KindleBoard {
 
         if (d.next.isEmpty()) b.nextLines.add(DASH);
         else for (Next n : d.next) b.nextLines.add(n.name + " · " + n.label);
+        if (d.stallAlert != null) b.alertLines.addAll(d.stallAlert);
 
         b.footerLeft = "Updated " + clock(d.nowMs, d.tz);
         b.footerRight = "Refreshes every " + every(d.refreshSeconds);
@@ -342,8 +347,14 @@ public final class KindleBoard {
         lines(h, b.codeLines);
         h.append("</div>\n<div class=\"box\"><div class=\"lab\">").append(esc(b.driveLabel)).append("</div>");
         lines(h, b.driveLines);
-        h.append("</div>\n<div class=\"box\"><div class=\"lab\">Next up</div>");
-        lines(h, b.nextLines);
+        if (!b.alertLines.isEmpty()) {
+            h.append("</div>\n<div class=\"box\"><div class=\"lab\"><span class=\"inv\">STALL CAUGHT</span></div>");
+            lines(h, b.alertLines);
+        }
+        else {
+            h.append("</div>\n<div class=\"box\"><div class=\"lab\">Next up</div>");
+            lines(h, b.nextLines);
+        }
         h.append("</div>\n<table class=\"foot\"><tr><td>").append(esc(b.footerLeft)).append("</td><td style=\"text-align:right\">")
                 .append(esc(b.footerRight)).append("</td></tr></table>\n</div></body></html>\n");
         return h.toString();
@@ -410,6 +421,7 @@ public final class KindleBoard {
             nx.add(m);
         }
         o.put("nextUp", nx);
+        if (d.stallAlert != null) o.put("stallAlert", d.stallAlert);
         return Json.write(o);
     }
 }

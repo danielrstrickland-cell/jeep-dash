@@ -208,13 +208,13 @@ public final class SettingsModel {
 
         b.section("maint", "Maintenance", "⚙", 7);
         b.group("Maintenance");
-        if (jeep) {
-            b.value(MAINT_DUE, "Odometer and due list", "Your odometer, the severe schedule and reminders", "oil odometer miles schedule intervals reminders due");
+        if (jeep || porsche) {
+            b.value(MAINT_DUE, "Odometer and due list", jeep ? "Your odometer, the severe schedule and reminders" : "Your odometer, your service items and reminders", "oil odometer miles schedule intervals reminders due");
             b.value(MAINT_LOG, "Service log", "Every record; export a CSV", "history records csv");
             b.value(MAINT_ISSUES, "Issues", "Open and fixed problems with notes", "problems repairs");
-            b.value(MAINT_MANUAL, "Manuals", "Your PDFs, saved pages and search", "pdf search");
+            if (jeep) b.value(MAINT_MANUAL, "Manuals", "Your PDFs, saved pages and search", "pdf search");
         } else {
-            b.info(MAINT_JEEP_ONLY, "Maintenance", "The due list and service log are for the Jeep", "oil schedule");
+            b.info(MAINT_JEEP_ONLY, "Maintenance", "The due list and service log are for the Jeep and the Cayenne", "oil schedule");
         }
 
         b.section("about", "About and updates", "i", 8);

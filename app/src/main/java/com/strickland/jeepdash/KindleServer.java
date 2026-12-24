@@ -204,6 +204,9 @@ final class KindleServer {
         d.parkedVoltsAtMs = pd.lastWallMs();
         List<JeepDriveReport> drives = JeepDriveReport.parseAll(prefs.getString(LinkService.JEEP_DRIVE_REPORTS_PREF, ""));
         KindleBoard.fillDrive(d, drives);
+        d.stallAlert = com.strickland.jeepdash.core.EngineStop.boardAlert(
+                com.strickland.jeepdash.core.EngineStop.parseAll(prefs.getString(LinkService.ENGINE_STOPS_PREF, "")), System.currentTimeMillis(),
+                ms -> { java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("h:mm a", java.util.Locale.US); f.setTimeZone(d.tz); return f.format(new java.util.Date(ms)); });
         KindleBoard.fillMaint(d, MaintStore.get(app).m, java.time.LocalDate.now());
         CodeHistoryStore.fill(app, d);
         d.refreshSeconds = KindleBoard.refreshSeconds(live || d.running, prefs.getInt(REFRESH_RUNNING_PREF, 0), prefs.getInt(REFRESH_PARKED_PREF, 0));

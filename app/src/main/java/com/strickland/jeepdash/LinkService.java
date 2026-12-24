@@ -63,6 +63,7 @@ import com.strickland.jeepdash.core.LabSource;
 import com.strickland.jeepdash.core.Trace;
 import com.strickland.jeepdash.core.ActuatorTests;
 import com.strickland.jeepdash.core.ValueScan;
+import com.strickland.jeepdash.core.CrossCheck;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -177,6 +178,10 @@ public class LinkService extends Service {
     private final TimingPulled timing = new TimingPulled();        // the Jeep's "Timing pulled" gauge
     private volatile ValueScan scan;        // "Scan all values": the one under way, or the last one
     private volatile boolean scanOpen;      // a scan is under way: live data waits for it
+    private volatile CrossCheck cross;      // "Get cross-check data" (Cayenne): the one under way, or the last one
+    private volatile boolean crossOpen;     // it is under way (scanOpen is set too, so live data waits)
+    private volatile Uri crossUri;
+    private volatile String crossName, crossCsv;
     private volatile Uri scanUri;           // where the last scan was saved (null if it could not be)
     private volatile String scanName, scanCsv;
     private volatile SpeedVolume.Strength volumeStrength = SpeedVolume.Strength.OFF;   // volume follows speed
@@ -190,6 +195,8 @@ public class LinkService extends Service {
     static final String DRIVE_REPORTS_PREF = "drive_reports_p";
     /** The Jeep's last ten drives (see JeepDriveReport), one line each, newest first. */
     static final String JEEP_DRIVE_REPORTS_PREF = "drive_reports_j";
+    /** The tune label every Jeep drive is stamped with (set in the drive report), and the drives kept per label (see TuneCompare). */
+    static final String TUNE_LABEL_PREF = "tune_label_j", TUNE_DRIVES_PREF = "tune_drives_j";
     private com.strickland.jeepdash.core.JeepDriveReport.Recorder jeepRec = new com.strickland.jeepdash.core.JeepDriveReport.Recorder();
     private volatile java.util.List<com.strickland.jeepdash.core.JeepDriveReport> jeepDrives;
     private final com.strickland.jeepdash.core.CodeSnapshots.Ring codeRing = new com.strickland.jeepdash.core.CodeSnapshots.Ring();
@@ -301,7 +308,8 @@ public class LinkService extends Service {
             if (j != null) {
                 android.content.SharedPreferences jp = getSharedPreferences(DashApp.PREFS, MODE_PRIVATE);
                 String text = com.strickland.jeepdash.core.JeepDriveReport.add(jp.getString(JEEP_DRIVE_REPORTS_PREF, ""), j);
-                jp.edit().putString(JEEP_DRIVE_REPORTS_PREF, text).apply();
+                jp.edit().putString(JEEP_DRIVE_REPORTS_PREF, text)
+                        .putString(TUNE_DRIVES_PREF, com.strickland.jeepdash.core.TuneCompare.add(jp.getString(TUNE_DRIVES_PREF, ""), j)).apply();
                 jeepDrives = com.strickland.jeepdash.core.JeepDriveReport.parseAll(text);
             }
             return;
@@ -453,6 +461,7 @@ public class LinkService extends Service {
         if (c != null) { note("-- warning: " + c); jeepAlerts.raise(c, dashFront); }
 
         // release 2: the drive report, the key-on check and the panel gauges (all from readings already taken)
+        if (!jeepRec.started()) jeepRec.tune(getSharedPreferences(DashApp.PREFS, MODE_PRIVATE).getString(TUNE_LABEL_PREF, com.strickland.jeepdash.core.TuneCompare.STOCK));
         jeepRec.tick(System.currentTimeMillis(), t, values);
         codeRing.add(com.strickland.jeepdash.core.CodeSnapshots.sample(values, t, System.currentTimeMillis()));     // the last minute, in memory, for a code that sets
         String k = keyOn.sample(values, t);
@@ -511,6 +520,8 @@ public class LinkService extends Service {
         long now = now();
         putIf("g_accel", carMotion.gAccel(now), now);
         putIf("zero_sixty", carMotion.zeroSixty(now), now);
+        putIf("quarter_mile", carMotion.quarterMile(now), now);
+        putIf("quarter_trap", carMotion.quarterTrap(now), now);
         Double fromComputer = Catalog.silverado() ? values.get(com.strickland.jeepdash.core.SilveradoCatalog.GEAR_FROM_COMPUTER, now) : null;
         if (fromComputer != null && fromComputer >= 1 && fromComputer <= 4) values.put("gear", fromComputer, now);   // the computer's own gear (mode 22 199A) wins
         else putIf("gear", gears.gear(now), now);
@@ -721,7 +732,7 @@ public class LinkService extends Service {
         Double mph = values.get("speed", now);
         if (mph != null && oilTickAt >= 0 && c.add(mph, (now - oilTickAt) / 1000.0)) saveOilCountdown();
         oilTickAt = now;
-        values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, c.milesLeft(), now);
+        if (MaintStore.get(this).oilLeft() == null) values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, c.milesLeft(), now);   // the Maintenance tracker's oil item wins once the odometer is set
     }
 
     // ---------------- Home's trip and ten-minute graph ----------------
@@ -749,7 +760,7 @@ public class LinkService extends Service {
 
     /** Ticker thread: road speed (already speed-corrected) adds miles to the Maintenance odometer; the Oil due gauge follows. */
     private void watchMaint() {
-        if (!jeep()) return;
+        if (!jeep() && !Catalog.porsche()) return;
         long now = now();
         MaintStore s = MaintStore.get(this);
         Double mph = values.get("speed", now);
@@ -757,7 +768,7 @@ public class LinkService extends Service {
         maintTickAt = now;
         Double left = s.oilLeft();
         if (left != null) values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, left, now);
-        else values.remove(com.strickland.jeepdash.core.ServiceCountdown.GAUGE);
+        else if (jeep()) values.remove(com.strickland.jeepdash.core.ServiceCountdown.GAUGE);      // the Cayenne falls back to its own oil countdown (watchCayenne)
     }
 
     // ---------------- timing pulled (Jeep) ----------------
@@ -889,7 +900,7 @@ public class LinkService extends Service {
     public LabQueue lab() { return lab; }
 
     /** True when Lab reads can run: the Jeep, with the dongle linked. */
-    public boolean labAvailable() { return jeep() && runner instanceof PollRunner; }
+    public boolean labAvailable() { return (jeep() && runner instanceof PollRunner) || (Catalog.porsche() && runner instanceof KwpRunner); }
 
     /** The link trace as text (what the Lab's trace viewer shows). */
     public String traceText() { return trace.snapshot(); }
@@ -907,6 +918,12 @@ public class LinkService extends Service {
 
     /** Link thread: one Lab read between two live-data reads when one is due (1 to 2 a second at most); false when none. */
     private boolean labStep(Poller r) throws IOException {
+        if (r instanceof KwpRunner) {                      // the Cayenne: measured-value groups, read one by one between live-data reads
+            LabSource src = lab.next(now(), true);
+            if (src == null) return false;
+            lab.record(src, ((KwpRunner) r).labRead(src), now());
+            return true;
+        }
         if (!(r instanceof PollRunner)) return false;
         PollRunner p = (PollRunner) r;
         LabSource src = lab.next(now(), !p.onGenericLine());
@@ -1007,6 +1024,115 @@ public class LinkService extends Service {
         sniff.record(src, com.strickland.jeepdash.core.LabDecode.data(src, reply), t, values.get("rpm", t), values.get("speed", t),
                 values.get("throttle", t), values.get("map_kpa", t), values.get("coolant", t));
         return true;
+    }
+
+    // ---------------- cross-check data (Cayenne) ----------------
+
+    /** True when the cross-check can run: the Cayenne, with the dongle linked. */
+    public boolean crossAvailable() { return runner instanceof KwpRunner; }
+
+    /** Starts the guided cross-check recording; false when it cannot run now. */
+    public boolean startCross() { return startCross(false); }
+
+    /** idleOnly: no blips and no holds (the engine cannot be revved); two idle looks instead. */
+    public boolean startCross(boolean idleOnly) {
+        if (!crossAvailable() || scanOpen) return false;
+        crossUri = null;
+        crossName = null;
+        crossCsv = null;
+        cross = new CrossCheck(idleOnly);
+        crossOpen = true;
+        scanOpen = true;
+        return true;
+    }
+
+    public void cancelCross() {
+        CrossCheck c = cross;
+        if (c != null) c.cancel();
+    }
+
+    public CrossCheck cross() { return cross; }
+
+    /** The owner cannot do this step: skip it (noted in the file). */
+    public boolean crossSkip(String why) {
+        CrossCheck c = cross;
+        return crossOpen && c != null && c.skip(System.currentTimeMillis(), why);
+    }
+
+    /** A note stamped into the run ("could not hold the rpm"). */
+    public void crossNote(String text) {
+        CrossCheck c = cross;
+        if (crossOpen && c != null) c.note(System.currentTimeMillis(), text);
+    }
+
+    /**
+     * "Debug test": saves everything needed to diagnose the link in one text file (the link log with the Bluetooth snapshot,
+     * every connect try and the last frames, the status, the live values, the cross-check state) and, when the dongle is
+     * linked and nothing else is running, starts the read-only value scan too. Returns the file's name, or null if it could not be saved.
+     */
+    public String saveCrossDebug(String why) {
+        CrossCheck c = cross;
+        StringBuilder sb = new StringBuilder("Cayenne cross-check debug (" + why + ")\n");
+        sb.append("Linked for reads: ").append(crossAvailable()).append(", status ").append(status).append(' ').append(detail).append('\n');
+        if (c != null) sb.append("Cross-check: ").append(c.progress(System.currentTimeMillis())).append(", ").append(c.reads()).append(" reads, ").append(c.responders()).append(" groups answered\n");
+        try {
+            long now = System.currentTimeMillis();
+            sb.append("Live values now:");
+            for (com.strickland.jeepdash.core.Param p : com.strickland.jeepdash.core.PorscheCatalog.all()) {
+                Double v = values.get(p.id, now);
+                sb.append(' ').append(p.id).append('=').append(v == null ? "-" : String.format(java.util.Locale.US, "%.2f", v));
+            }
+            sb.append('\n');
+        } catch (RuntimeException ignored) {
+            // the values line is a bonus
+        }
+        sb.append("\n").append(linkLog());
+        String name = com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(), "cross-debug-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".txt");
+        Uri uri = DriveLogStore.saveText(this, name, sb.toString(), "text/plain");
+        if (uri != null) DriveShare.kick(this);
+        return uri == null ? null : name;
+    }
+
+    public boolean crossRunning() { return crossOpen; }
+
+    public Uri crossUri() { return crossUri; }
+
+    public String crossName() { return crossName; }
+
+    public String crossCsv() { return crossCsv; }
+
+    /** Link thread: one read of the cross-check under way, in place of a live-data read; false when there is none. */
+    private boolean crossStep(Poller r) throws IOException {
+        CrossCheck c = cross;
+        if (!crossOpen || c == null) return false;
+        long now = System.currentTimeMillis();
+        int g = c.next(now);
+        if (g < 0 || !(r instanceof KwpRunner)) {
+            endCross(c);
+            return true;
+        }
+        if (c.reads() == 0) note("-- cross-check: sweep of groups 01-ff, then the answering groups, " + CrossCheck.totalSeconds() + " s of steps");
+        byte[] a = ((KwpRunner) r).scanRead(g);
+        c.record(g, a, System.currentTimeMillis());
+        setStatus(Status.LIVE, "Cross-check: " + c.stepName(System.currentTimeMillis()));
+        return true;
+    }
+
+    private void endCross(CrossCheck c) {
+        if (!crossOpen) return;
+        c.cancel();                                 // does nothing to a finished run
+        String csv = c.csv(com.strickland.jeepdash.core.ValueScan.knownAsCayenne(), Catalog.vehicle());
+        String name = com.strickland.jeepdash.core.LogNames.named(Catalog.vehicle(), "cross-check-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".csv");
+        Uri uri = DriveLogStore.saveText(this, name, csv, "text/comma-separated-values");
+        if (uri != null) DriveShare.kick(this);     // goes to the Drive folder by itself when one is set up (retried when a network returns)
+        note("-- cross-check ended: " + c.progress(System.currentTimeMillis()) + (uri == null ? "; could not save the file" : "; saved as " + name));
+        saveCrossDebug(c.stoppedSilent() || c.reads() == 0 || c.responders() == 0 ? "run had trouble" : "run ended");
+        crossCsv = csv;
+        crossName = name;
+        crossUri = uri;
+        crossOpen = false;
+        scanOpen = false;
+        activeDirty = true;
     }
 
     // ---------------- scan all values (Jeep) ----------------
@@ -1373,7 +1499,9 @@ public class LinkService extends Service {
     public void clearCodes(CodesListener l) { askCodes(new CodesJob(true, l)); }
 
     private void askCodes(CodesJob job) {
-        if (!(runner instanceof PollRunner || runner instanceof com.strickland.jeepdash.core.SilveradoRunner)) {   // no link, or the Cayenne (unchanged)
+        // no link, or the Cayenne asked to clear (its codes can be read; clearing them stays off until the owner says go)
+        boolean kwpRead = runner instanceof KwpRunner && !job.clear;
+        if (!(runner instanceof PollRunner || runner instanceof com.strickland.jeepdash.core.SilveradoRunner || kwpRead)) {
             answerCodes(job, null, job.clear ? SciCodes.Outcome.NOT_ANSWERING : null);
             return;
         }
@@ -1398,9 +1526,9 @@ public class LinkService extends Service {
                 codePlan.done(now(), codes != null);
                 if (jeep() && codes != null && log != null)        // tie the read to the open drive log: its start and the time into it
                     CodeDriveStore.record(this, logStartWallMs, System.currentTimeMillis(), Math.max(0, now() - logStartMs), codes);
-                if (jeep()) {
+                if (jeep() || Catalog.porsche()) {
                     List<Integer> fresh = CodeHistoryStore.record(this, codes);
-                    if (!fresh.isEmpty()) {                 // a code newly set: keep the real values at this moment and the minute before
+                    if (jeep() && !fresh.isEmpty()) {                 // a code newly set: keep the real values at this moment and the minute before
                         long wall = System.currentTimeMillis();
                         com.strickland.jeepdash.core.CodeSnapshots.Sample at = com.strickland.jeepdash.core.CodeSnapshots.sample(values, now(), wall);
                         List<com.strickland.jeepdash.core.CodeSnapshots.Sample> before = codeRing.before(wall, com.strickland.jeepdash.core.CodeSnapshots.WINDOW_S * 1000L);
@@ -1582,10 +1710,23 @@ public class LinkService extends Service {
         note("Full truck test: " + o.summary());
     }
 
+    /** The screen this app runs on, for the link log: pixels, density and the dp size layouts see (learns a head unit's real resolution). */
+    private String screenLine() {
+        try {
+            android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+            android.content.res.Configuration c = getResources().getConfiguration();
+            return m.widthPixels + "x" + m.heightPixels + " px, " + m.densityDpi + " dpi (x" + String.format(java.util.Locale.US, "%.2f", m.density)
+                    + "), " + c.screenWidthDp + "x" + c.screenHeightDp + " dp, " + (c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? "landscape" : "portrait")
+                    + String.format(java.util.Locale.US, ", about %.1f in across", Math.hypot(m.widthPixels / m.xdpi, m.heightPixels / m.ydpi));
+        } catch (RuntimeException e) {
+            return "unknown (" + e + ")";
+        }
+    }
+
     /** Everything said to the dongle lately and what came back, for sharing when something misbehaves. */
     public String linkLog() {
         return "Jeep Dash link log\nAndroid " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + "), "
-                + Build.MANUFACTURER + " " + Build.MODEL + "\nStatus now: " + status + " " + detail
+                + Build.MANUFACTURER + " " + Build.MODEL + "\nScreen: " + screenLine() + "\nStatus now: " + status + " " + detail
                 + "\nReading: " + active + "\nFast refresh: " + fastRefresh() + ", " + readsPerSec + " readings/s"
                 + "\nUSB: " + usbDevices() + "\n\n" + trace.snapshot();
     }
@@ -2218,6 +2359,7 @@ public class LinkService extends Service {
         try {
             note("DEBUG round " + failures + ": " + Catalog.vehicle().id + ", Android " + Build.VERSION.RELEASE + " (API "
                     + Build.VERSION.SDK_INT + "), " + Build.MANUFACTURER + " " + Build.MODEL + ", " + Build.DEVICE);
+            note("DEBUG screen: " + screenLine());
             if (Build.VERSION.SDK_INT >= 31)
                 note("DEBUG permissions: CONNECT=" + (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)
                         + " SCAN=" + (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED));
@@ -2355,6 +2497,10 @@ public class LinkService extends Service {
                     live = true;
                     continue;
                 }
+                if (crossStep(r)) {
+                    live = true;
+                    continue;
+                }
                 if (scanStep(r)) {
                     live = true;
                     continue;
@@ -2382,7 +2528,9 @@ public class LinkService extends Service {
         } finally {
             if (runner == r) runner = null;
             ValueScan s2 = scan;
-            if (scanOpen && s2 != null) endScan(s2);     // the link went mid-scan: keep what was read
+            CrossCheck c2 = cross;
+            if (crossOpen && c2 != null) endCross(c2);   // the link went mid-run: keep what was read
+            else if (scanOpen && s2 != null) endScan(s2);     // the link went mid-scan: keep what was read
             synchronized (this) { testQueue.clear(); }    // queued tests never outlive the link
             CodesJob waiting = codesJob;            // asked just as the link went away
             if (waiting != null) {
@@ -2409,6 +2557,7 @@ public class LinkService extends Service {
     }
 
     private void tick() {
+        if (status == Status.LIVE) TuneFeed.send(this, values, now());
         if (!listeners.isEmpty()) {
             main.post(() -> {
                 for (Listener l : listeners) l.onValues(values);

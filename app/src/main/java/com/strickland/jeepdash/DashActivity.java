@@ -333,6 +333,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
 
     @Override
     protected void onStop() {
+        if (!HoloFace.isHolo(look) && "gauges".equals(view.chrome.tab)) FacePreviews.save(this, FacePreviews.keyFor(look), view);   // for the face picker
         if (frameWatch != null) frameWatch.stop();
         started = false;
         sceneLive(false);
@@ -1380,7 +1381,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         s.recordAll = service != null && service.recordAll();
         s.stallAvailable = service != null && service.stallWatchAvailable();
         s.stallOn = service != null && service.stallWatchOn();
-        if (service != null && s.vehicle == Vehicle.JEEP) {
+        if (service != null && (s.vehicle == Vehicle.JEEP || s.vehicle == Vehicle.PORSCHE)) {
             DriveTools dt = service.tools();
             s.powerLine = dt.powerArmed() ? "Power run: ARMED (tap for weight, or to disarm)"
                     : String.format(java.util.Locale.US, "Power run (flat road, %.0f to %.0f mph; weight %,.0f lb; tap to set and arm)",
@@ -1482,6 +1483,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case DashMenu.SPEED_CORRECTION: chooseSpeedCorrection(); break;
             case DashMenu.SERVICE: chooseService(); break;
             case DashMenu.MAINT: startActivity(new Intent(this, MaintenanceActivity.class)); break;
+            case DashMenu.LAB_SCREEN: startActivity(new Intent(this, LabActivity.class)); break;
+            case DashMenu.SETTINGS_SCREEN: startActivity(new Intent(this, SettingsActivity.class)); break;
             case DashMenu.BLUETOOTH: openBluetoothSettings(); break;
             case DashMenu.LINK_LOG: shareLinkLog(); break;
             case DashMenu.EDIT: onDashAction("edit"); break;
@@ -1521,6 +1524,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case DashMenu.LOGS: showLogs(); break;
             case DashMenu.NORMAL: NormalDialog.show(this, gaugeUnits(), this::refreshNotice); break;
             case DashMenu.SCAN: if (service != null) ScanDialog.show(this, service); break;
+            case DashMenu.CROSS: if (service != null) CrossCheckDialog.show(this, service); break;
             case DashMenu.FLASH_CHECK: if (service != null) FlashCheckDialog.show(this, service); break;
             case DashMenu.POWER_RUN:
                 if (service != null) DriveToolsDialog.power(this, service.tools(), this::toolsChanged);

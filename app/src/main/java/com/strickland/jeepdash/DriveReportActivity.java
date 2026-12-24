@@ -98,10 +98,12 @@ public class DriveReportActivity extends GlassActivity {
         body.addView(banner(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout cols = new LinearLayout(this);
         List<CenterLogs.Entry> all = logs == null ? new ArrayList<CenterLogs.Entry>() : logs;
-        cols.addView(column("Power runs", CenterLogs.only(all, CenterLogs.Kind.POWER), 0xFFFFB340, 0.9f, 1f), lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
-        cols.addView(column("Brake tests", CenterLogs.only(all, CenterLogs.Kind.BRAKE), 0xFFFF5A4E, 0.1f, 1f), colLp());
-        cols.addView(column("Trail logs", CenterLogs.only(all, CenterLogs.Kind.TRAIL), 0xFF3DDC84, 0.9f, 0f), colLp());
-        cols.setMinimumHeight(px(320));
+        boolean narrow = getResources().getConfiguration().screenWidthDp < 600;       // a phone held upright: the three lists stack
+        cols.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        cols.addView(column("Power runs", CenterLogs.only(all, CenterLogs.Kind.POWER), 0xFFFFB340, 0.9f, 1f), narrow ? stackLp(false) : lp(0, ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        cols.addView(column("Brake tests", CenterLogs.only(all, CenterLogs.Kind.BRAKE), 0xFFFF5A4E, 0.1f, 1f), narrow ? stackLp(true) : colLp());
+        cols.addView(column("Trail logs", CenterLogs.only(all, CenterLogs.Kind.TRAIL), 0xFF3DDC84, 0.9f, 0f), narrow ? stackLp(true) : colLp());
+        if (!narrow) cols.setMinimumHeight(px(320));
         LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cl.topMargin = px(16);
         body.addView(cols, cl);
@@ -110,6 +112,12 @@ public class DriveReportActivity extends GlassActivity {
         note.setSingleLine(false);
         note.setPadding(px(8), px(12), 0, 0);
         body.addView(note);
+    }
+
+    private LinearLayout.LayoutParams stackLp(boolean gap) {
+        LinearLayout.LayoutParams l = lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0);
+        if (gap) l.topMargin = px(12);
+        return l;
     }
 
     private LinearLayout.LayoutParams colLp() {

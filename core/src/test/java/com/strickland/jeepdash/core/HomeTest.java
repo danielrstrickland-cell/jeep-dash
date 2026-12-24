@@ -10,7 +10,7 @@ public class HomeTest {
 
     public static void jeepGetsEveryMenuSectionOneToOne() {
         List<String> j = ids(HomeTiles.forVehicle(Vehicle.JEEP, false));
-        for (String id : new String[]{"dash", "visualizer", "sound", "center", "codes", "tests", "reports", "maint", "manual", "lab", "logs", "settings"})
+        for (String id : new String[]{"dash", "visualizer", "sound", "center", "codes", "tests", "reports", "maint", "manual", "lab", "logs", "tune", "settings"})
             T.ok(j.contains(id), "jeep has " + id);
         T.ok(j.contains("map"), "the Jeep has the Map tile (its own screen)");
         T.ok(!ids(HomeTiles.forVehicle(Vehicle.SILVERADO, false)).contains("map"), "no map tile where there is no map");
@@ -24,9 +24,9 @@ public class HomeTest {
     public static void silveradoHidesJeepOnlyTiles() {
         List<String> s = ids(HomeTiles.forVehicle(Vehicle.SILVERADO, false));
         T.ok(s.contains("dash") && s.contains("center") && s.contains("codes") && s.contains("logs") && s.contains("settings"), "truck basics");
-        for (String id : new String[]{"sound", "tests", "reports", "maint", "manual", "lab"}) T.ok(!s.contains(id), "truck has no " + id);
+        for (String id : new String[]{"sound", "tests", "reports", "maint", "manual", "lab", "tune"}) T.ok(!s.contains(id), "truck has no " + id);
         List<String> p = ids(HomeTiles.forVehicle(Vehicle.PORSCHE, false));
-        T.ok(p.contains("sound") && p.contains("reports") && !p.contains("tests") && !p.contains("maint"), "cayenne set");
+        T.ok(p.contains("sound") && p.contains("reports") && !p.contains("tests") && p.contains("maint") && p.contains("lab") && !p.contains("tune"), "cayenne set");
     }
 
     public static void savedOrderIsKeptAndNewTilesGoLast() {

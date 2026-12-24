@@ -221,4 +221,42 @@ public final class EngineStop {
         if (k == Kind.UNCLEAR && !quiet && Double.isNaN(restartS) && lowReads >= 10) k = Kind.STALL;
         return new Event(stopAt, stopWall, k, stopRpm, stopMph, restartS, quiet, false);
     }
+
+    /** How long a stall stays on the Kindle board. */
+    public static final long ALERT_MS = 12L * 3600_000L;
+
+    /**
+     * The newest stall or unclear stop in the last {@link #ALERT_MS} for the Kindle board, as board lines; null when
+     * there is none (a key-off, or one the driver corrected to a key-off, never shows). {@code at} formats a time of day.
+     */
+    public static List<String> boardAlert(List<Event> newestFirst, long nowMs, java.util.function.LongFunction<String> at) {
+        for (Event e : newestFirst) {
+            if (nowMs - e.wallMs > ALERT_MS) break;
+            if (e.kind == Kind.KEY_OFF) continue;
+            List<String> l = new ArrayList<>();
+            l.add((e.kind == Kind.STALL ? "Stalled at " : "Engine stopped at ") + at.apply(e.wallMs));
+            l.add(e.why());
+            return l;
+        }
+        return null;
+    }
+
+    /**
+     * The saved capture for a stop: a file whose name is a capture of that call ("end stall", "end key off" or "end engine
+     * stopped") written within two and a half minutes after the stop (the capture keeps 30 s after it), the one closest to
+     * 32 s after. Null when none is found.
+     */
+    public static CenterLogs.Entry captureFor(List<CenterLogs.Entry> files, Event e) {
+        String key = "end " + LogNames.reasonWords(e.reason());
+        CenterLogs.Entry best = null;
+        long bestGap = Long.MAX_VALUE;
+        for (CenterLogs.Entry f : files) {
+            if (!f.name.toLowerCase(Locale.US).contains(key)) continue;
+            long d = f.timeMs - e.wallMs;
+            if (d < -5000 || d > 150_000) continue;
+            long gap = Math.abs(d - 32_000);
+            if (gap < bestGap) { bestGap = gap; best = f; }
+        }
+        return best;
+    }
 }

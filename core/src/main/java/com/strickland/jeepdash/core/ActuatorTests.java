@@ -103,14 +103,23 @@ public final class ActuatorTests {
      * value's complement when refused.
      */
     public static Answer answer(Test t, boolean release, byte[] r) {
-        if (r == null || r.length < 3 || (r[0] & 0xff) != t.command) return Answer.NO_ANSWER;
+        if (r == null || r.length < 3) return Answer.NO_ANSWER;
+        if (t.command == 0x25 && (r[0] & 0xff) != t.command) {
+            // The real PCM answers 25 commands as item, value, value, value with no 25 in front
+            // (12/17 captures: 05 02 02 02 taken, 05 00 00 00 released).
+            byte[] with = new byte[r.length + 1];
+            with[0] = 0x25;
+            System.arraycopy(r, 0, with, 1, r.length);
+            r = with;
+        }
+        if ((r[0] & 0xff) != t.command) return Answer.NO_ANSWER;
         if (t.command == 0x13) {
             int mode = r[1] & 0xff, echo = r[2] & 0xff;
             if (release) return mode == 0 ? Answer.RELEASED : Answer.NO_ANSWER;
             return mode == t.item && echo == t.item ? Answer.RUNNING : Answer.REFUSED;
         }
         if (r.length < 4 || (r[1] & 0xff) != t.item) return Answer.NO_ANSWER;
-        int want = release ? 0 : t.value, got = r[3] & 0xff;
+        int want = release ? 0 : t.value, got = r[r.length - 1] & 0xff;
         if (got == want) return release ? Answer.RELEASED : Answer.RUNNING;
         return Answer.REFUSED;
     }

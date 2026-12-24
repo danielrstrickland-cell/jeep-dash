@@ -15,7 +15,7 @@ public final class HomeTiles {
     private HomeTiles() { }
 
     public static final String DASH = "dash", MAP = "map", VISUALIZER = "visualizer", SOUND = "sound", CENTER = "center", CODES = "codes",
-            TESTS = "tests", REPORTS = "reports", MAINT = "maint", MANUAL = "manual", LAB = "lab", LOGS = "logs", SETTINGS = "settings";
+            TESTS = "tests", REPORTS = "reports", MAINT = "maint", MANUAL = "manual", LAB = "lab", LOGS = "logs", TUNE = "tune", SETTINGS = "settings";
 
     public static final class Tile {
         public final String id, title, hint;
@@ -37,6 +37,7 @@ public final class HomeTiles {
             new Tile(MANUAL, "Manual", "service manual", 8),
             new Tile(LAB, "Lab", "decode & explore", 3),
             new Tile(LOGS, "Logs", "share & debug", 8),
+            new Tile(TUNE, "Jeep Tune", "tables & simulator", 5),
             new Tile(SETTINGS, "Settings", "looks, link, car", 8),
     };
 
@@ -49,7 +50,7 @@ public final class HomeTiles {
     public static String centerTitle(Vehicle v) { return DashMenu.centerTitle(v); }
 
     /**
-     * The tiles this car has, in the default order. Codes and Logs are every car's; Lab, Maintenance and Manual are the Jeep's;
+     * The tiles this car has, in the default order. Codes and Logs are every car's; Lab, Maintenance, Manual and the Jeep Tune link are the Jeep's;
      * the Sound hub is not the Silverado's; Engine tools are the Jeep's; Reports are the Jeep's and the Cayenne's.
      * The Map tile (its own screen, MapActivity) is the Jeep's, or any car's when {@code mapAvailable} is passed in.
      */
@@ -63,9 +64,10 @@ public final class HomeTiles {
                 case TESTS: keep = v == Vehicle.JEEP; break;
                 case REPORTS: keep = v != Vehicle.SILVERADO; break;
                 case CODES: keep = true; break;
-                case LAB: keep = v == Vehicle.JEEP; break;
+                case LAB: keep = v == Vehicle.JEEP || v == Vehicle.PORSCHE; break;
                 case LOGS: keep = true; break;
-                case MAINT: keep = v == Vehicle.JEEP; break;
+                case TUNE: keep = v == Vehicle.JEEP; break;
+                case MAINT: keep = v == Vehicle.JEEP || v == Vehicle.PORSCHE; break;
                 case MANUAL: keep = v == Vehicle.JEEP; break;
                 default: keep = true;
             }

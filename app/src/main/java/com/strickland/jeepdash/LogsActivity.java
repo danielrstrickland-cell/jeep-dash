@@ -79,9 +79,11 @@ public class LogsActivity extends GlassActivity {
         refresh.setOnClickListener(v -> reload());
         TextView downloads = pill("Downloads", PLAIN);
         downloads.setOnClickListener(v -> startActivity(new android.content.Intent(this, DownloadsActivity.class)));
+        boolean narrow = getResources().getConfiguration().screenWidthDp < 600;       // a phone held upright: one button under another
+        bar.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         for (View b : new View[]{all, bundle, save, refresh, downloads}) {
-            LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            l.rightMargin = px(12);
+            LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(narrow ? ViewGroup.LayoutParams.MATCH_PARENT : ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (narrow) l.bottomMargin = px(8); else l.rightMargin = px(12);
             bar.addView(b, l);
         }
         top.addView(bar);
