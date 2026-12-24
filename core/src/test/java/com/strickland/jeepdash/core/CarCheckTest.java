@@ -48,4 +48,8 @@ public final class CarCheckTest {
         T.ok(CarCheck.encode(d).equals(CarCheck.encode(c)), "encodes the same");
         T.ok(CarCheck.decode("rubbish") == null, "rubbish is not a check");
     }
+
+    static void checkAgainst(CableTest.Io io) throws Exception {
+        CarCheck.run(new CableSession(io), 1L, null);
+    }
 }

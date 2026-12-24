@@ -198,11 +198,11 @@ final class CableLink {
                 status = "Cable error: " + e.getMessage();
                 sleep(3000);
             } finally {
-                idle = true;
                 engineLive = false;
                 cableOk = false;
                 engine = null;
                 if (cable != null) cable.close();
+                idle = true;                          // only now is the port really free for another screen
             }
         }
         idle = true;

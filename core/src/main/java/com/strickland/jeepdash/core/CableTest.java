@@ -100,6 +100,8 @@ public final class CableTest {
     static String hexMasked(byte[] f) {
         byte[] g = f.clone();
         maskVin(g);
+        if (g.length > 6 && (g[1] & 0xff) == 0x82 && (g[2] & 0xff) == 0x61 && (g[3] & 0xff) >= 0x50 && (g[3] & 0xff) <= 0x52)
+            for (int i = 6; i < g.length; i++) g[i] = 0x58;          // the engine's text groups hold the vehicle number and the immobilizer id
         return hexOf(g);
     }
 
@@ -177,21 +179,60 @@ public final class CableTest {
         return true;
     }
 
-    private long lastAskMs;
+    /** Pauses between sessions, ms (tests set them to 0). */
+    static int GAP_MS = 300, RETRY_GAP_MS = 1500;
+
+    private static void gap(int ms) {
+        if (ms <= 0) return;
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    }
+
+    /** Connects; when the first try gets no answer, waits and tries once more (and says so). Null when neither is answered. */
+    private byte[] connectOnce(String name, String connect) throws IOException {
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            byte[] c = ask(connect, 6000);
+            if (c != null && c.length >= 3 && (c[1] & 0xff) == 0x81) return c;
+            if (attempt == 1) {
+                say("   " + name + ": no connect answer; closing, waiting " + RETRY_GAP_MS + " ms and trying once more");
+                ask(STOP, 800);
+                ask("02 32 00", 500);
+                gap(RETRY_GAP_MS);
+            } else {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    /** Close a session the way Durametric does: stop, then one cable status query, then a short pause. */
+    private byte[] closeSession() throws IOException {
+        byte[] st = ask(STOP, 2000);
+        ask("02 32 00", 500);
+        gap(GAP_MS);
+        return st;
+    }
 
     private void moduleSweep(String name, String connect, String idRead) throws IOException {
+        // Engine, Tiptronic and electrical system: the order that worked on dash-373 (ID, tester present, codes, groups, close).
+        // The cluster stops answering group reads once its codes were read in the same session, so it goes the way Durametric does:
+        // groups first, close, and the codes in a session of their own.
+        boolean groupsFirst = name.startsWith("Instrument");
         long t1 = System.currentTimeMillis();
-        byte[] c = ask(connect, 6000);
+        byte[] c = connectOnce(name, connect);
         long connectMs = System.currentTimeMillis() - t1;
         if (c == null || c.length < 3 || (c[1] & 0xff) != 0x81) {
-            String why = c == null ? "no answer within 6 s" : "answer " + hexMasked(c);
+            String why = c == null ? "no answer within 6 s, twice" : "answer " + hexMasked(c);
             say("   did not connect (" + why + "); skipped, nothing else sent to it");
             summary.add(name + ": not connected (" + why + ")");
             attention.add(name + ": did not connect (" + why + ")");
             return;
         }
         say("   connected: " + hexMasked(c) + "  (" + connectMs + " ms)");
-        // Durametric reads the groups first, in the session the connect opened, and reads the codes in a session of their own: same order here
+        byte[] id = null;
+        if (!groupsFirst) {
+            id = identityAndTester(idRead);
+            readCodes();
+        }
         int answered = 0, silent = 0, silentTotal = 0;
         long answeredMs = 0;
         StringBuilder groups = new StringBuilder();
@@ -215,22 +256,25 @@ public final class CableTest {
                 groups.append(hex2(g)).append(' ');
                 if (name.startsWith("Instrument") && g == VOLTS_GROUP) { Double v = voltsFrom(r); if (v != null) volts.add(v); }
                 if (name.startsWith("Instrument") && g == BOOST_GROUP) { Double b = boostFrom(r); if (b != null) boostBar.add(b); }
-            } else if (answered == 0 && silentTotal < 3) {
-                say("   group " + hex2(g) + " got a different kind of answer: " + hexMasked(r));
             }
         }
         say("   groups that answered (" + answered + "): " + groups.toString().trim());
-        byte[] id = ask(idRead, 3000);
-        say("   identity: " + (id == null ? "(no answer)" : hexMasked(id) + "  \"" + ascii(id) + "\""));
-        byte[] tp = ask(TESTER_PRESENT, 2000);
-        if (tp == null || tp.length < 3 || (tp[2] & 0xff) != 0x7e) {
-            say("   tester present: " + (tp == null ? "no answer" : hexOf(tp)));
-        }
+        if (groupsFirst) id = identityAndTester(idRead);
         long t3 = System.currentTimeMillis();
-        byte[] st = ask(STOP, 2000);
-        ask("02 32 00", 500);                              // Durametric asks the cable's status once after every close
+        byte[] st = closeSession();
         long closeMs = System.currentTimeMillis() - t3;
         say("   closed: " + (st == null ? "no answer" : hexOf(st)) + "  (" + closeMs + " ms)");
+        if (groupsFirst) {                                   // the codes, in a session of their own
+            byte[] c2 = connectOnce(name, connect);
+            if (c2 == null || c2.length < 3 || (c2[1] & 0xff) != 0x81) {
+                say("   codes: the module did not connect a second time");
+                summary.add("  codes: not read");
+                attention.add(name + ": codes not read");
+            } else {
+                readCodes();
+                closeSession();
+            }
+        }
         if (answered == 0) attention.add(name + ": connected but no group answered (see the frames below)");
         if (id == null) attention.add(name + ": connected but gave no identity");
         if (st == null) attention.add(name + ": did not answer the close");
@@ -239,12 +283,14 @@ public final class CableTest {
                 answered, answeredMs / answered, answered * 1000.0 / Math.max(1, answeredMs));
         summary.add("  timing: connect " + connectMs + " ms, " + rate + ", close " + closeMs + " ms");
         say("   timing: connect " + connectMs + " ms, " + rate + ", close " + closeMs + " ms");
-        // the codes, in a session of their own
-        byte[] c2 = ask(connect, 6000);
-        if (c2 == null || c2.length < 3 || (c2[1] & 0xff) != 0x81) { say("   codes: the module did not connect a second time"); summary.add("  codes: not read"); attention.add(name + ": codes not read"); return; }
-        readCodes();
-        ask(STOP, 2000);
-        ask("02 32 00", 500);
+    }
+
+    private byte[] identityAndTester(String idRead) throws IOException {
+        byte[] id = ask(idRead, 3000);
+        say("   identity: " + (id == null ? "(no answer)" : hexMasked(id) + "  \"" + ascii(id) + "\""));
+        byte[] tp = ask(TESTER_PRESENT, 2000);
+        if (tp == null || tp.length < 3 || (tp[2] & 0xff) != 0x7e) say("   tester present: " + (tp == null ? "no answer" : hexOf(tp)));
+        return id;
     }
 
     /** Stored fault codes as raw records: the reply holds a count and the first code(s); the cable hands over the rest one by one. */

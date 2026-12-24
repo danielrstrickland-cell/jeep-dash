@@ -164,6 +164,7 @@ public class LinkService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
     private final LiveValues values = new LiveValues();
+    private volatile boolean dongleHold;
     private boolean countedViaCable;
     private CableLink cableLink;               // the Durametric cable as a second way in on the Cayenne (off unless switched on)
     private final Trace trace = new Trace(2000);
@@ -415,6 +416,9 @@ public class LinkService extends Service {
         CableLink cl = cableLink;
         if (cl != null) cl.setActive(active);
     }
+
+    /** The cable test runs: the dongle stays off the car's plug until it is over. */
+    void holdDongle(boolean on) { dongleHold = on; }
 
     /** The dongle is reading the engine right now (the cable then leaves the engine alone). */
     private boolean dongleLive() {
@@ -2118,6 +2122,11 @@ public class LinkService extends Service {
                     pause(500);
                     continue;
                 }
+                if (dongleHold) {                 // the cable test has the car's plug to itself
+                    setStatus(Status.PAUSED, "Paused \u2014 cable test running");
+                    pause(500);
+                    continue;
+                }
                 if (cableEngineLive()) {          // the Durametric cable is reading the engine: it has the line, the dongle waits
                     setStatus(Status.LIVE, "Source: Durametric cable");
                     pause(500);
@@ -2534,7 +2543,7 @@ public class LinkService extends Service {
         try {
             while (alive(gen)) {
                 if (GATE.isPaused()) break;         // Jeep Tune wants the dongle: leave() below, then the socket closes
-                if (cableEngineLive()) break;       // the cable took the engine: let go of the line
+                if (cableEngineLive() || dongleHold) break;       // the cable took the engine (or the cable test runs): let go of the line
                 if ((probeWanted || gmWanted || fullWanted) && Catalog.silverado()) break;      // Find truck link, Scan GM values or the Full truck test wants the dongle
                 if (activeDirty) {
                     activeDirty = false;

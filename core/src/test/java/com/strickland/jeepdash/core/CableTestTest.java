@@ -125,4 +125,41 @@ public final class CableTestTest {
         T.ok(CableTest.exchange(io, hexBytes("03 82 21 01"), 2000, null) == null, "status frame is not an answer");
         T.ok(System.currentTimeMillis() - t < 500, "and it does not wait out the timeout");
     }
+
+    /** A cable like the real one: one module session at a time, a connect while one is open gets no answer. */
+    static final class OneSessionCable implements CableTest.Io {
+        final Map<String, String> answers;
+        boolean open;
+        int refused, connects, maxOpen;
+        byte[] pending;
+        final java.util.List<String> log = new java.util.ArrayList<>();
+        OneSessionCable(Map<String, String> answers) { this.answers = answers; }
+        @Override public void write(byte[] f) {
+            String h = CableTest.hexOf(f);
+            log.add(h);
+            pending = null;
+            boolean isConnect = f.length > 20 && (f[1] & 0xff) == 0x81;
+            if (isConnect) {
+                if (open) { refused++; return; }                    // a session is open: the connect is ignored
+                open = true; connects++;
+            }
+            if (h.equals(CableTest.STOP)) { open = false; pending = hexBytes("02 82 c2"); return; }
+            String a = answers.get(h);
+            if (a != null) pending = hexBytes(a);
+        }
+        @Override public byte[] readFrame(int ms) { byte[] p = pending; pending = null; return p; }
+    }
+
+    /** Every module's connect must find the cable with no session open: each session is closed before the next module. */
+    public static void everySessionIsClosedBeforeTheNextModule() throws Exception {
+        CableTest.GAP_MS = 0; CableTest.RETRY_GAP_MS = 0;
+        OneSessionCable cable = new OneSessionCable(captured().answers);
+        CableTest t = new CableTest(cable, null);
+        T.ok(t.run(), "the test runs");
+        T.ok(cable.refused == 0, "no connect was ignored because a session was still open: " + cable.refused);
+        T.ok(!cable.open, "nothing is left open at the end");
+        T.ok(t.report("x").indexOf("NEEDS ATTENTION") < 0, "every module connected");
+        CarCheckTest.checkAgainst(cable);
+        T.ok(cable.refused == 0 && !cable.open, "the whole-car check closes its sessions too");
+    }
 }

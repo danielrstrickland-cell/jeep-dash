@@ -183,6 +183,7 @@ public class CableTestActivity extends Activity {
     private void run(UsbDevice d) {
         LinkService ls = LinkService.current();
         final CableLink held = ls == null ? null : ls.cableLink();
+        if (ls != null) ls.holdDongle(true);                 // the test has the car's plug to itself: no dongle, no cable link
         if (held != null) held.pause();
         running = true;
         start.setEnabled(false);
@@ -275,6 +276,7 @@ public class CableTestActivity extends Activity {
         saveReport(rep, info);
         main.post(() -> { running = false; start.setEnabled(true); });
         LinkService ls = LinkService.current();
+        if (ls != null) ls.holdDongle(false);
         if (ls != null && ls.cableLink() != null) ls.cableLink().resume();
     }
 

@@ -42,7 +42,14 @@ public final class CableSession {
         for (String[] m : CableTest.MODULES) {
             if (!m[0].equals(moduleName)) continue;
             byte[] r = ask(m[1], 6000);
-            if (r == null || r.length < 3 || (r[1] & 0xff) != 0x81) return false;
+            if (r == null || r.length < 3 || (r[1] & 0xff) != 0x81) {            // one more try after a pause, clean slate first
+                ask(CableTest.STOP, 800);
+                ask("02 32 00", 500);
+                pause(CableTest.RETRY_GAP_MS);
+                r = ask(m[1], 6000);
+                if (r == null || r.length < 3 || (r[1] & 0xff) != 0x81) return false;
+                retries++;
+            }
             open = true;
             module = moduleName;
             return true;
@@ -102,5 +109,16 @@ public final class CableSession {
         open = false;
         ask(CableTest.STOP, 2000);
         ask("02 32 00", 500);                       // the cable's status query Durametric sends after every close
+        pause(CableTest.GAP_MS);
+    }
+
+    /** How many connects needed their second try (for the log). */
+    public int retries() { return retries; }
+
+    private int retries;
+
+    private static void pause(int ms) {
+        if (ms <= 0) return;
+        try { Thread.sleep(ms); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 }
