@@ -134,6 +134,7 @@ final class HomeNav {
      * opened from Home (a screen opened from the Jeep Center goes back to the Jeep Center as before).
      */
     static void back(Activity a, boolean always) {
+        if (Catalog.vehicle() == Vehicle.PORSCHE) { a.finish(); return; }          // the Cayenne has no Home: the gauges are the first screen, as in the build that worked on the head unit
         if (!always && !a.getIntent().getBooleanExtra(FROM_HOME, false)) { a.finish(); return; }
         a.startActivity(new Intent(a, HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         a.finish();

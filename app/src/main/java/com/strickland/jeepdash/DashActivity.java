@@ -1483,6 +1483,8 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case DashMenu.SPEED_CORRECTION: chooseSpeedCorrection(); break;
             case DashMenu.SERVICE: chooseService(); break;
             case DashMenu.MAINT: startActivity(new Intent(this, MaintenanceActivity.class)); break;
+            case DashMenu.LAB_SCREEN: startActivity(new Intent(this, LabActivity.class)); break;
+            case DashMenu.SETTINGS_SCREEN: startActivity(new Intent(this, SettingsActivity.class)); break;
             case DashMenu.BLUETOOTH: openBluetoothSettings(); break;
             case DashMenu.LINK_LOG: shareLinkLog(); break;
             case DashMenu.EDIT: onDashAction("edit"); break;

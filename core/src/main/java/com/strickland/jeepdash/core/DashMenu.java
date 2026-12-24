@@ -20,7 +20,7 @@ public final class DashMenu {
             SWITCH_LOOK = "switch_look", XP_SCHEME = "xp_scheme", XP_MODE = "xp_mode", JEEP_BACKLIGHT = "jeep_backlight",
             MUSIC_BUTTON = "music_button", VOLUME = "volume", VISUALIZER = "visualizer", SOUND = "sound", PLAYER = "player",
             FUEL = "fuel",
-            CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan", CROSS = "cross", SCAN_GM = "scan_gm", FULL_TEST = "full_test", FLASH_CHECK = "flash_check", POWER_RUN = "power_run", BRAKE_TEST = "brake_test", TRAIL = "trail", FIND_LINK = "find_link", TESTS = "tests",
+            CODES = "codes", LOGS = "logs", NORMAL = "normal", SCAN = "scan", CROSS = "cross", LAB_SCREEN = "lab_screen", SETTINGS_SCREEN = "settings_screen", SCAN_GM = "scan_gm", FULL_TEST = "full_test", FLASH_CHECK = "flash_check", POWER_RUN = "power_run", BRAKE_TEST = "brake_test", TRAIL = "trail", FIND_LINK = "find_link", TESTS = "tests",
             AUTO_START = "auto_start", DRIVE_REPORT = "drive_report", UPDATE = "update", LISTEN = "listen", PROBE = "probe", TUNE_LOG = "tune_log",
             TRUCK = "truck", ADD_TRUCK = "add_truck", QUALITY = "quality", FPS = "fps", PROFILE = "profile", GFX_TOGGLES = "gfx_toggles", GFX_SCALE = "gfx_scale", RES = "res", MODEL_DETAIL = "model_detail", EFFECTS = "effects", CALM = "calm",
             HEAT = "heat", CRASH = "crash", JEEP_CENTER = "jeep_center", KINDLE = "kindle";
@@ -92,6 +92,8 @@ public final class DashMenu {
         if (s.vehicle == Vehicle.JEEP) car.add(new Entry(MAINT, "Maintenance" + (s.maintLine == null ? "" : ": " + s.maintLine)
                 + " (due list, service log, issues, manuals)"));
         if (s.vehicle == Vehicle.PORSCHE) car.add(new Entry(MAINT, "Maintenance (odometer, service items, service log, issues)"));
+        if (s.vehicle == Vehicle.PORSCHE) car.add(new Entry(LAB_SCREEN, "Lab (read-only explorer of the engine computer's measured-value groups)"));
+        if (s.vehicle == Vehicle.PORSCHE) car.add(new Entry(SETTINGS_SCREEN, "Settings"));
         car.add(new Entry(BLUETOOTH, "Android Bluetooth settings (to pair the dongle)"));
         if (s.vehicle == Vehicle.PORSCHE) car.add(new Entry(LINK_REPORT, "Link report (photo pages: connection, values, notes)"));
         car.add(new Entry(LINK_LOG, "Share link log (for troubleshooting)"));
