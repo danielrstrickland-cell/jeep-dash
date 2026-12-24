@@ -56,6 +56,7 @@ public final class TestMain {
             CableTestTest.class,
             DurametricTest.class,
             CableEngineTest.class,
+            CarCheckTest.class,
             WatchLayoutTest.class,
             DriveSceneTest.class,
             DriveArtTest.class,

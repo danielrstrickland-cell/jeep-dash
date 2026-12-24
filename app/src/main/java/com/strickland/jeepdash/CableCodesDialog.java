@@ -7,6 +7,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.strickland.jeepdash.core.Catalog;
+import com.strickland.jeepdash.core.CarCheck;
 import com.strickland.jeepdash.core.LogNames;
 
 import java.text.SimpleDateFormat;
@@ -14,7 +15,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Fault codes per module through the Durametric cable (cluster, Tiptronic, vehicle electrical system). Read only: there is no clear here.
+ * The whole-car check through the Durametric cable: the stored codes of every module with a known connect message (engine, cluster, Tiptronic, vehicle electrical system, more as they are added), saved with date and mileage and compared with the check before. Read only: there is no clear here.
  * Durametric's wording is used only for codes seen on its screen; others show their number.
  */
 final class CableCodesDialog {
@@ -29,7 +30,7 @@ final class CableCodesDialog {
         t.setPadding(pad, pad, pad, pad);
         ScrollView sv = new ScrollView(a);
         sv.addView(t);
-        AlertDialog d = new AlertDialog.Builder(a).setTitle("Codes through the Durametric cable (read only)").setView(sv)
+        AlertDialog d = new AlertDialog.Builder(a).setTitle("Whole-car check (Durametric cable, read only)").setView(sv)
                 .setPositiveButton("Close", null).setNeutralButton("Share / save a copy", null).create();
         d.show();
         final String[] report = {null};
@@ -43,11 +44,21 @@ final class CableCodesDialog {
             t.setText("The cable link is not running. Turn it on in USB cable test (Use the cable for gauges and codes), with the cable plugged in.");
             return;
         }
-        t.setText("Reading each module through the cable (about a minute)…\n\n" + link.status());
-        link.readCodes(rep -> {
+        t.setText("Whole-car check: reading every module through the cable (about a minute)…");
+        android.content.SharedPreferences prefs = a.getSharedPreferences("carcheck", Activity.MODE_PRIVATE);
+        link.readCodes(chk -> {
+            CarCheck.Check prev = CarCheck.decode(prefs.getString("last", null));
+            String rep = CarCheck.report(chk, prev);
+            prefs.edit().putString("last", CarCheck.encode(chk)).apply();          // the next check compares with this one
             report[0] = rep;
-            t.setText(rep.isEmpty() ? "No answer." : rep + "Nothing was cleared or changed.");
+            String name = LogNames.named(Catalog.vehicle(), "car-check-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date(chk.timeMs)) + ".txt");
+            DriveLogStore.saveText(a, name, rep);
+            t.setText(rep + "Saved as " + name + ".");
             d.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
         });
+        final CableLink l = link;
+        final Runnable[] tick = new Runnable[1];
+        tick[0] = () -> { if (report[0] == null && d.isShowing()) { t.setText("Whole-car check: " + l.status()); t.postDelayed(tick[0], 500); } };
+        t.postDelayed(tick[0], 500);
     }
 }

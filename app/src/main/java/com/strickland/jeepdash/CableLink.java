@@ -12,15 +12,13 @@ import android.os.Looper;
 import com.strickland.jeepdash.core.CableEngine;
 import com.strickland.jeepdash.core.CableSession;
 import com.strickland.jeepdash.core.CableTest;
-import com.strickland.jeepdash.core.DurametricCodes;
+import com.strickland.jeepdash.core.CarCheck;
 import com.strickland.jeepdash.core.DurametricMap;
 import com.strickland.jeepdash.core.LiveValues;
 
 import java.io.IOException;
 import java.util.Collection;
 import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
@@ -37,7 +35,7 @@ final class CableLink {
     private static final String ACTION_PERM = "com.strickland.jeepdash.USB_PERMISSION_LINK";
     private static final long STALE_MS = 25_000, VISIT_EVERY_MS = 20_000, FIRST_VISIT_MS = 3_000, RETRY_MS = 6_000;
 
-    interface CodesCallback { void done(String report); }
+    interface CodesCallback { void done(CarCheck.Check check); }
 
     private final Context ctx;
     private final LiveValues values;
@@ -46,7 +44,7 @@ final class CableLink {
     private volatile String status = "Cable link off";
     private volatile CodesCallback codesWanted;
     private volatile Set<String> active = new LinkedHashSet<>();
-    private volatile boolean activeDirty = true, engineLive;
+    private volatile boolean activeDirty = true, engineLive, cableOk;
     private volatile long lastVisitMs;
     private volatile CableEngine engine;
     private final BooleanSupplier dongleLive;
@@ -102,6 +100,9 @@ final class CableLink {
     }
 
     /** True while the engine computer is being read over the cable: the dongle stays out of its way. */
+    /** The cable is plugged in and answered its identity queries (the whole-car check can run). */
+    boolean cableReady() { return running && cableOk; }
+
     boolean engineLive() { return running && engineLive; }
 
     /** Readings taken from the engine over the cable so far (the caller turns this into reads per second). */
@@ -150,6 +151,7 @@ final class CableLink {
                     break;
                 }
                 status = "Cable connected";
+                cableOk = true;
                 CableEngine eng = new CableEngine(s, values, System::currentTimeMillis);
                 engine = eng;
                 long nextVisit = System.currentTimeMillis() + FIRST_VISIT_MS, retryAt = 0;
@@ -158,8 +160,8 @@ final class CableLink {
                     if (cb != null) {
                         codesWanted = null;
                         if (eng.up()) eng.leave();
-                        String rep = codesReport(s);
-                        main.post(() -> cb.done(rep));
+                        CarCheck.Check chk = check(s);
+                        main.post(() -> cb.done(chk));
                     }
                     if (activeDirty) {
                         activeDirty = false;
@@ -198,6 +200,7 @@ final class CableLink {
             } finally {
                 idle = true;
                 engineLive = false;
+                cableOk = false;
                 engine = null;
                 if (cable != null) cable.close();
             }
@@ -236,29 +239,9 @@ final class CableLink {
         s.close();
     }
 
-    /** Stored codes for every module known, as text (read only; nothing is cleared). Runs on the link thread. */
-    private String codesReport(CableSession s) throws IOException {
-        StringBuilder sb = new StringBuilder();
-        String[][] mods = {{CableTest.MODULES[1][0], DurametricMap.CLUSTER}, {CableTest.MODULES[2][0], DurametricMap.TIPTRONIC},
-                {CableTest.MODULES[3][0], DurametricCodes.ELECTRICAL}};
-        for (String[] m : mods) {
-            sb.append(m[1]).append('\n');
-            if (!s.connect(m[0])) { sb.append("  did not answer\n\n"); continue; }
-            String id = s.identityText();
-            if (id != null) sb.append("  ").append(id).append('\n');
-            List<DurametricCodes.Code> codes = s.codes(m[1]);
-            if (codes == null) sb.append("  codes: no answer\n");
-            else if (codes.isEmpty()) sb.append("  no stored codes\n");
-            else for (DurametricCodes.Code c : codes) sb.append("  ").append(c).append('\n');
-            if (m[1].equals(DurametricCodes.ELECTRICAL)) {         // live values of this module are not understood yet: raw only
-                for (int g : new int[]{0x02, 0x07}) {
-                    byte[] r = s.group(g);
-                    sb.append(String.format(Locale.US, "  raw group %02x (not understood yet): %s\n", g, r == null ? "no answer" : CableTest.hexOf(r)));
-                }
-            }
-            s.close();
-            sb.append('\n');
-        }
-        return sb.toString();
+    /** The whole-car check (stored codes of every module with a connect message). Runs on the link thread, read only. */
+    private CarCheck.Check check(CableSession s) throws IOException {
+        status = "Whole-car check";
+        return CarCheck.run(s, System.currentTimeMillis(), t -> status = t);
     }
 }

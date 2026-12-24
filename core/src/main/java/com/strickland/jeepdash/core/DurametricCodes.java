@@ -44,6 +44,14 @@ public final class DurametricCodes {
         }
     }
 
+    /** The key Durametric's wording is filed under, from a module's name in CableTest.MODULES. */
+    public static String wordingKey(String moduleName) {
+        if (moduleName.startsWith(ELECTRICAL)) return ELECTRICAL;
+        if (moduleName.startsWith("Tiptronic")) return DurametricMap.TIPTRONIC;
+        if (moduleName.startsWith("Instrument cluster")) return DurametricMap.CLUSTER;
+        return moduleName;
+    }
+
     public static Code make(String module, int hi, int lo, int status) {
         int n = (hi & 0xff) * 256 + (lo & 0xff);
         return new Code(n, status & 0xff, TEXT.get(module + "|" + n));
