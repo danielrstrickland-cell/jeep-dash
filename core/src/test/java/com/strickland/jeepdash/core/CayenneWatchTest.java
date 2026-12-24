@@ -40,6 +40,21 @@ public final class CayenneWatchTest {
         T.ok(w.notice(0.0) == null && w.coolDownSeconds() < 0.01, "an absolute target of one atmosphere is not a boost request");
     }
 
+    public static void theWatchAsksForOutsidePressureWithTheBoostPair() {
+        java.util.Set<String> in = CayenneWatch.withInputs(new java.util.LinkedHashSet<>(), false);
+        T.ok(in.contains("boost_c") && in.contains("boost_set") && in.contains("baro"), "baro is read whenever the boost pair is: " + in);
+        T.ok(PorscheCatalog.byId("baro") != null, "baro is a catalog value");
+        // without outside pressure the boost check stays quiet rather than guess
+        CayenneWatch w = new CayenneWatch();
+        LiveValues v = new LiveValues();
+        for (long t = 0; t < 20_000; t += 100) {
+            v.put("speed", 60.0, t); v.put("rpm", 4500.0, t); v.put("oil_temp", 200.0, t);
+            v.put("boost_c", 0.0, t); v.put("boost_set", 29.0, t);
+            w.tick(v, t);
+        }
+        T.ok(w.notice(60.0) == null, "no outside pressure, no boost notice");
+    }
+
     public static void boostBuildsCoolDownAndIdlingRunsItDown() {
         CayenneWatch w = new CayenneWatch();
         LiveValues v = new LiveValues();
