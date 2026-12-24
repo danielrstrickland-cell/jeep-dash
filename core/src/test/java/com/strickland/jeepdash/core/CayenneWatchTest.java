@@ -5,7 +5,8 @@ public final class CayenneWatchTest {
         v.put("speed", mph, t);
         v.put("rpm", rpm, t);
         v.put("boost_c", boost, t);
-        v.put("boost_set", target, t);
+        v.put("baro", 14.5, t);
+        v.put("boost_set", target + 14.5, t);               // the target is absolute, like the engine computer sends it
         v.put("oil_temp", oil, t);
         w.tick(v, t);
     }
@@ -25,6 +26,18 @@ public final class CayenneWatchTest {
         for (int i = 0; i < 60; i++, t += 100) feed(ok, v, t, 60, 4500, 12.5, 13, 200);
         for (int i = 0; i < 5; i++, t += 100) feed(ok, v, t, 60, 2000, 0, 2, 200);
         T.ok(ok.notice(60.0) == null, "half a psi under target is normal");
+    }
+
+    public static void absoluteTargetIsNotBoostWhenEngineIsOff() {
+        // Dec 24 drive log: engine off, target 14.5038 psi absolute (1000 mbar), combined boost -0.145: nothing short, no cool-down
+        CayenneWatch w = new CayenneWatch();
+        LiveValues v = new LiveValues();
+        for (long t = 0; t < 10_000; t += 100) {
+            v.put("speed", 0.0, t); v.put("rpm", 3000.0, t); v.put("oil_temp", 200.0, t);
+            v.put("boost_c", -0.145038, t); v.put("boost_set", 14.5038, t); v.put("baro", 14.5038, t);
+            w.tick(v, t);
+        }
+        T.ok(w.notice(0.0) == null && w.coolDownSeconds() < 0.01, "an absolute target of one atmosphere is not a boost request");
     }
 
     public static void boostBuildsCoolDownAndIdlingRunsItDown() {

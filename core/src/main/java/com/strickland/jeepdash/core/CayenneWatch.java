@@ -73,6 +73,7 @@ public final class CayenneWatch {
         out.add("oil_temp");
         out.add("boost_c");
         out.add("boost_set");
+        out.add("baro");                  // the target is an absolute pressure: outside air pressure is taken off it
         out.add("coolant");               // the drive report's warm-up times and cold-start figures
         out.add("trim_1");
         out.add("trim_2");
@@ -93,7 +94,10 @@ public final class CayenneWatch {
         double dt = last < 0 ? 0 : Math.min(0.5, (now - last) / 1000.0);
         last = now;
         Double mph = fresh(v, "speed", now), rpm = fresh(v, "rpm", now), oil = fresh(v, "oil_temp", now);
-        Double boost = fresh(v, "boost_c", now), target = fresh(v, "boost_set", now);
+        Double boost = fresh(v, "boost_c", now), absTarget = fresh(v, "boost_set", now), baro = fresh(v, "baro", now);
+        // the engine computer's boost target is an absolute pressure (1000 mbar = 14.5 psi at idle), the combined boost is
+        // above outside air: take the outside air pressure off the target so both are on the same scale; without it, no check
+        Double target = absTarget == null || baro == null ? null : absTarget - baro;
 
         // oil warm-up
         oilFrac = oil == null ? null : Math.max(0, Math.min(1, (oil - 60) / (OIL_WARM_F - 60)));
