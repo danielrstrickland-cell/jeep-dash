@@ -91,16 +91,18 @@ public class HomeActivity extends Activity implements ServiceConnection {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (Catalog.vehicle() == Vehicle.PORSCHE) {            // the Cayenne starts on its gauges (boot check, then the dash), nothing of Home is built
-            startActivity(new Intent(this, SplashActivity.class));
-            finish();
-            return;
-        }
         prefs = getSharedPreferences(DashApp.PREFS, MODE_PRIVATE);
         dp = getResources().getDisplayMetrics().density;
         music = new MusicSession(this, this::refreshMusic);
         layout = HomeLayout.parse(prefs.getString(LAYOUT_PREF, null));
-        build();
+        try {
+            build();
+        } catch (RuntimeException | LinkageError e) {      // the Cayenne's way back: if Home cannot be built, the gauges open instead
+            if (Catalog.vehicle() != Vehicle.PORSCHE) throw e;
+            startActivity(new Intent(this, SplashActivity.class));
+            finish();
+            return;
+        }
         if (b == null && Intent.ACTION_MAIN.equals(getIntent().getAction())) {
             String again = HomeNav.resumeTarget(this);
             if (again != null) main.post(() -> HomeNav.resume(this, again));
@@ -1216,7 +1218,6 @@ public class HomeActivity extends Activity implements ServiceConnection {
     @Override
     protected void onStart() {
         super.onStart();
-        if (prefs == null) return;                  // the Cayenne skipped building Home
         started = true;
         try {
             startService(new Intent(this, LinkService.class));          // the link connects from the moment the app opens
@@ -1233,14 +1234,12 @@ public class HomeActivity extends Activity implements ServiceConnection {
     @Override
     protected void onResume() {
         super.onResume();
-        if (prefs == null) return;
         HomeLayout now = HomeLayout.parse(prefs.getString(LAYOUT_PREF, null));
         if (!now.format().equals(layout.format()) || ink.day != dayNow()) { layout = now; build(); }
     }
 
     @Override
     protected void onStop() {
-        if (prefs == null) { super.onStop(); return; }
         main.removeCallbacksAndMessages(null);
         music.stop();
         night.stop();
