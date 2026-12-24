@@ -73,7 +73,7 @@ final class CodesDialog {
 
     /** The History section (Jeep only): every code ever read, first and last seen, in how many reads. Clearing does not erase it. */
     private void showHistory() {
-        String h = Catalog.vehicle() == Vehicle.JEEP ? CodeHistoryStore.text(activity) : null;
+        String h = Catalog.vehicle() == Vehicle.JEEP || Catalog.vehicle() == Vehicle.PORSCHE ? CodeHistoryStore.text(activity) : null;
         history.setVisibility(h == null ? android.view.View.GONE : android.view.View.VISIBLE);
         if (h != null) history.setText("History\n" + h);
     }

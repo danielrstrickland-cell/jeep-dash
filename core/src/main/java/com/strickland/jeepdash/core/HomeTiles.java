@@ -64,10 +64,10 @@ public final class HomeTiles {
                 case TESTS: keep = v == Vehicle.JEEP; break;
                 case REPORTS: keep = v != Vehicle.SILVERADO; break;
                 case CODES: keep = true; break;
-                case LAB: keep = v == Vehicle.JEEP; break;
+                case LAB: keep = v == Vehicle.JEEP || v == Vehicle.PORSCHE; break;
                 case LOGS: keep = true; break;
                 case TUNE: keep = v == Vehicle.JEEP; break;
-                case MAINT: keep = v == Vehicle.JEEP; break;
+                case MAINT: keep = v == Vehicle.JEEP || v == Vehicle.PORSCHE; break;
                 case MANUAL: keep = v == Vehicle.JEEP; break;
                 default: keep = true;
             }

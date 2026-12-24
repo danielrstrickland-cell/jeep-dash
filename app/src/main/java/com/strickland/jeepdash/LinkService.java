@@ -732,7 +732,7 @@ public class LinkService extends Service {
         Double mph = values.get("speed", now);
         if (mph != null && oilTickAt >= 0 && c.add(mph, (now - oilTickAt) / 1000.0)) saveOilCountdown();
         oilTickAt = now;
-        values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, c.milesLeft(), now);
+        if (MaintStore.get(this).oilLeft() == null) values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, c.milesLeft(), now);   // the Maintenance tracker's oil item wins once the odometer is set
     }
 
     // ---------------- Home's trip and ten-minute graph ----------------
@@ -760,7 +760,7 @@ public class LinkService extends Service {
 
     /** Ticker thread: road speed (already speed-corrected) adds miles to the Maintenance odometer; the Oil due gauge follows. */
     private void watchMaint() {
-        if (!jeep()) return;
+        if (!jeep() && !Catalog.porsche()) return;
         long now = now();
         MaintStore s = MaintStore.get(this);
         Double mph = values.get("speed", now);
@@ -768,7 +768,7 @@ public class LinkService extends Service {
         maintTickAt = now;
         Double left = s.oilLeft();
         if (left != null) values.put(com.strickland.jeepdash.core.ServiceCountdown.GAUGE, left, now);
-        else values.remove(com.strickland.jeepdash.core.ServiceCountdown.GAUGE);
+        else if (jeep()) values.remove(com.strickland.jeepdash.core.ServiceCountdown.GAUGE);      // the Cayenne falls back to its own oil countdown (watchCayenne)
     }
 
     // ---------------- timing pulled (Jeep) ----------------
@@ -900,7 +900,7 @@ public class LinkService extends Service {
     public LabQueue lab() { return lab; }
 
     /** True when Lab reads can run: the Jeep, with the dongle linked. */
-    public boolean labAvailable() { return jeep() && runner instanceof PollRunner; }
+    public boolean labAvailable() { return (jeep() && runner instanceof PollRunner) || (Catalog.porsche() && runner instanceof KwpRunner); }
 
     /** The link trace as text (what the Lab's trace viewer shows). */
     public String traceText() { return trace.snapshot(); }
@@ -918,6 +918,12 @@ public class LinkService extends Service {
 
     /** Link thread: one Lab read between two live-data reads when one is due (1 to 2 a second at most); false when none. */
     private boolean labStep(Poller r) throws IOException {
+        if (r instanceof KwpRunner) {                      // the Cayenne: measured-value groups, read one by one between live-data reads
+            LabSource src = lab.next(now(), true);
+            if (src == null) return false;
+            lab.record(src, ((KwpRunner) r).labRead(src), now());
+            return true;
+        }
         if (!(r instanceof PollRunner)) return false;
         PollRunner p = (PollRunner) r;
         LabSource src = lab.next(now(), !p.onGenericLine());
@@ -1493,7 +1499,9 @@ public class LinkService extends Service {
     public void clearCodes(CodesListener l) { askCodes(new CodesJob(true, l)); }
 
     private void askCodes(CodesJob job) {
-        if (!(runner instanceof PollRunner || runner instanceof com.strickland.jeepdash.core.SilveradoRunner)) {   // no link, or the Cayenne (unchanged)
+        // no link, or the Cayenne asked to clear (its codes can be read; clearing them stays off until the owner says go)
+        boolean kwpRead = runner instanceof KwpRunner && !job.clear;
+        if (!(runner instanceof PollRunner || runner instanceof com.strickland.jeepdash.core.SilveradoRunner || kwpRead)) {
             answerCodes(job, null, job.clear ? SciCodes.Outcome.NOT_ANSWERING : null);
             return;
         }
@@ -1518,9 +1526,9 @@ public class LinkService extends Service {
                 codePlan.done(now(), codes != null);
                 if (jeep() && codes != null && log != null)        // tie the read to the open drive log: its start and the time into it
                     CodeDriveStore.record(this, logStartWallMs, System.currentTimeMillis(), Math.max(0, now() - logStartMs), codes);
-                if (jeep()) {
+                if (jeep() || Catalog.porsche()) {
                     List<Integer> fresh = CodeHistoryStore.record(this, codes);
-                    if (!fresh.isEmpty()) {                 // a code newly set: keep the real values at this moment and the minute before
+                    if (jeep() && !fresh.isEmpty()) {                 // a code newly set: keep the real values at this moment and the minute before
                         long wall = System.currentTimeMillis();
                         com.strickland.jeepdash.core.CodeSnapshots.Sample at = com.strickland.jeepdash.core.CodeSnapshots.sample(values, now(), wall);
                         List<com.strickland.jeepdash.core.CodeSnapshots.Sample> before = codeRing.before(wall, com.strickland.jeepdash.core.CodeSnapshots.WINDOW_S * 1000L);
@@ -1702,10 +1710,23 @@ public class LinkService extends Service {
         note("Full truck test: " + o.summary());
     }
 
+    /** The screen this app runs on, for the link log: pixels, density and the dp size layouts see (learns a head unit's real resolution). */
+    private String screenLine() {
+        try {
+            android.util.DisplayMetrics m = getResources().getDisplayMetrics();
+            android.content.res.Configuration c = getResources().getConfiguration();
+            return m.widthPixels + "x" + m.heightPixels + " px, " + m.densityDpi + " dpi (x" + String.format(java.util.Locale.US, "%.2f", m.density)
+                    + "), " + c.screenWidthDp + "x" + c.screenHeightDp + " dp, " + (c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ? "landscape" : "portrait")
+                    + String.format(java.util.Locale.US, ", about %.1f in across", Math.hypot(m.widthPixels / m.xdpi, m.heightPixels / m.ydpi));
+        } catch (RuntimeException e) {
+            return "unknown (" + e + ")";
+        }
+    }
+
     /** Everything said to the dongle lately and what came back, for sharing when something misbehaves. */
     public String linkLog() {
         return "Jeep Dash link log\nAndroid " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + "), "
-                + Build.MANUFACTURER + " " + Build.MODEL + "\nStatus now: " + status + " " + detail
+                + Build.MANUFACTURER + " " + Build.MODEL + "\nScreen: " + screenLine() + "\nStatus now: " + status + " " + detail
                 + "\nReading: " + active + "\nFast refresh: " + fastRefresh() + ", " + readsPerSec + " readings/s"
                 + "\nUSB: " + usbDevices() + "\n\n" + trace.snapshot();
     }
@@ -2338,6 +2359,7 @@ public class LinkService extends Service {
         try {
             note("DEBUG round " + failures + ": " + Catalog.vehicle().id + ", Android " + Build.VERSION.RELEASE + " (API "
                     + Build.VERSION.SDK_INT + "), " + Build.MANUFACTURER + " " + Build.MODEL + ", " + Build.DEVICE);
+            note("DEBUG screen: " + screenLine());
             if (Build.VERSION.SDK_INT >= 31)
                 note("DEBUG permissions: CONNECT=" + (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED)
                         + " SCAN=" + (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED));

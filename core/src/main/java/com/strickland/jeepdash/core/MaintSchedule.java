@@ -66,7 +66,22 @@ public final class MaintSchedule {
     public final List<Issue> issues = new ArrayList<>();
     private int nextId = 1;
 
-    public MaintSchedule() { items.addAll(defaults()); }
+    private final Vehicle vehicle;
+
+    public MaintSchedule() { this(Vehicle.JEEP); }
+
+    /** The Jeep starts with the factory severe schedule; any other car starts with oil only and the owner adds the rest (no factory numbers are assumed for it). */
+    public MaintSchedule(Vehicle v) {
+        vehicle = v == null ? Vehicle.JEEP : v;
+        items.addAll(defaults(vehicle));
+    }
+
+    static List<Item> defaults(Vehicle v) {
+        if (v == null || v == Vehicle.JEEP) return defaults();
+        List<Item> d = new ArrayList<>();
+        d.add(new Item(OIL, "Oil and filter", ServiceCountdown.INTERVALS[1], 0, "", ""));     // the dash's own default oil interval (5,000 mi); change it with Edit
+        return d;
+    }
 
     static String link(String bucket) { return CHARM + bucket.replace(" ", "%20") + "/"; }
 
@@ -334,8 +349,10 @@ public final class MaintSchedule {
     }
 
     /** Reads the saved text; a damaged line is skipped, a damaged whole starts fresh with the factory items. */
-    public static MaintSchedule parse(String text) {
-        MaintSchedule m = new MaintSchedule();
+    public static MaintSchedule parse(String text) { return parse(text, Vehicle.JEEP); }
+
+    public static MaintSchedule parse(String text, Vehicle v) {
+        MaintSchedule m = new MaintSchedule(v);
         if (text == null || !text.startsWith("v1\n")) return m;
         for (String line : text.split("\n")) {
             String[] f = line.split("\t", -1);
@@ -351,7 +368,7 @@ public final class MaintSchedule {
                         if (it == null) { it = new Item(id, "", 0, 0, "", ""); m.items.add(it); }
                         it.name = unesc(f[2]); it.miles = Integer.parseInt(f[3]); it.months = Integer.parseInt(f[4]);
                         it.hidden = "1".equals(f[5]); it.note = unesc(f[6]); it.howTo = unesc(f[7]);
-                        if (!"1".equals(f[10]) && oldHowTo(it.howTo))
+                        if (m.vehicle == Vehicle.JEEP && !"1".equals(f[10]) && oldHowTo(it.howTo))
                             for (Item def : defaults()) if (def.id.equals(id)) it.howTo = def.howTo;
                         it.snoozeTo = Double.parseDouble(f[8]); it.alerted = "1".equals(f[9]); it.custom = "1".equals(f[10]);
                         break;

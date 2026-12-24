@@ -77,7 +77,15 @@ public class LinkReportActivity extends Activity implements ServiceConnection {
         bar.addView(tab3);
         bar.addView(button("Prev", dp, false, v -> turn(-1)));
         bar.addView(button("Next", dp, false, v -> turn(1)));
-        root.addView(bar);
+        if (getResources().getConfiguration().screenWidthDp < 600) {          // a phone held upright: the buttons slide sideways
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.addView(bar);
+            counter.setPadding(Math.round(12 * dp), 0, Math.round(12 * dp), 0);
+            bar.removeView(counter);
+            bar.addView(counter, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            root.addView(hs);
+        } else root.addView(bar);
 
         pageBox = new LinearLayout(this);
         pageBox.setOrientation(LinearLayout.VERTICAL);

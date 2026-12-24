@@ -19,6 +19,9 @@ public final class KwpBlocks {
 
         Block(byte[] d) { this.d = d; }
 
+        /** The slots as sent: kind, a, b for each (a copy). */
+        public byte[] raw() { return d.clone(); }
+
         /** The reading in slot index, or NaN when the slot is missing or is not of the expected kind. */
         public double v(int index, int kind) {
             int at = index * 3;
