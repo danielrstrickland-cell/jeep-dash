@@ -39,6 +39,19 @@ final class DriveLogStore {
     /** The drive log being written now (not finished, so not for sharing yet); null when none. */
     static String openName() { return openName; }
 
+    /** False on Android 9 and older while the storage permission is not granted (logs then go to the app's own folder). */
+    static boolean storageOk(Context c) {
+        return Build.VERSION.SDK_INT >= 29 || Build.VERSION.SDK_INT < 23
+                || c.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Where saved files are, for screen text. */
+    static String whereText(Context c) {
+        return Build.VERSION.SDK_INT < 29 ? LegacyLogs.where(c) : "Downloads/JeepDash";
+    }
+
+    static void setOpen(String n, Uri u) { openName = n; openUri = u; }
+
     static void closed() { openName = null; openUri = null; }
 
     /** The drive log being written, or null. */
@@ -46,7 +59,8 @@ final class DriveLogStore {
 
     /** Gives a saved file a new display name; false when Android refuses (the old name stays). */
     static boolean rename(Context c, Uri uri, String newName) {
-        if (uri == null || Build.VERSION.SDK_INT < 29) return false;
+        if (uri == null) return false;
+        if (Build.VERSION.SDK_INT < 29) return LegacyLogs.rename(c, uri, newName);
         try {
             ContentValues cv = new ContentValues();
             cv.put(MediaStore.MediaColumns.DISPLAY_NAME, newName);
@@ -64,10 +78,10 @@ final class DriveLogStore {
         return null;
     }
 
-    /** Starts a new CSV named "Jeep drive-YYYYMMDD-HHMM.csv" (vehicle first; renamed to a readable name when the drive ends); null on Android 9 and older (no shared Downloads API). */
+    /** Starts a new CSV named "Jeep drive-YYYYMMDD-HHMM.csv" (vehicle first; renamed to a readable name when the drive ends); on Android 9 and older a plain file in Downloads/JeepDash. */
     static DriveLogWriter open(Context c, List<String> ids) throws IOException {
-        if (Build.VERSION.SDK_INT < 29) return null;
         String name = LogNames.named(Catalog.vehicle(), "drive-" + new SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(new Date()) + ".csv");
+        if (Build.VERSION.SDK_INT < 29) return LegacyLogs.open(c, name, ids);
         ContentValues cv = new ContentValues();
         cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         cv.put(MediaStore.MediaColumns.MIME_TYPE, "text/comma-separated-values");
@@ -89,7 +103,7 @@ final class DriveLogStore {
 
     /** Creates an empty CSV with this exact name next to the drive logs; null on Android 9 and older. */
     static Uri createCsv(Context c, String name) throws IOException {
-        if (Build.VERSION.SDK_INT < 29) return null;
+        if (Build.VERSION.SDK_INT < 29) return LegacyLogs.create(c, name);
         ContentValues cv = new ContentValues();
         cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
         cv.put(MediaStore.MediaColumns.MIME_TYPE, "text/csv");
@@ -110,7 +124,7 @@ final class DriveLogStore {
     /** This app's drive logs, newest first. */
     static List<Uri> list(Context c) {
         List<Uri> out = new ArrayList<>();
-        if (Build.VERSION.SDK_INT < 29) return out;
+        if (Build.VERSION.SDK_INT < 29) return LegacyLogs.list(c, "drive-%", "%, %.csv", "% drive-%");
         String[] cols = {MediaStore.MediaColumns._ID};
         String where = MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? AND " + "(" + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? OR "
                 + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ? OR " + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?)";
@@ -129,7 +143,7 @@ final class DriveLogStore {
     /** Every file in Downloads/JeepDash (what the Jeep Center's Logs tab lists), with its size and time; the handle is the content address. */
     static List<com.strickland.jeepdash.core.CenterLogs.Entry> listAll(Context c) {
         List<com.strickland.jeepdash.core.CenterLogs.Entry> out = new ArrayList<>();
-        if (Build.VERSION.SDK_INT < 29) return out;
+        if (Build.VERSION.SDK_INT < 29) return LegacyLogs.listAll(c);
         String[] cols = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE,
                 MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.DATE_MODIFIED};
         try (Cursor cur = c.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cols,
@@ -150,7 +164,7 @@ final class DriveLogStore {
 
     /** Saves a binary file (the debug bundle's zip) next to the drive logs; null on Android 9 and older or on failure. */
     static Uri saveBytes(Context c, String name, byte[] data, String mime) {
-        if (Build.VERSION.SDK_INT < 29) return null;
+        if (Build.VERSION.SDK_INT < 29) return LegacyLogs.save(c, name, data);
         try {
             ContentValues cv = new ContentValues();
             cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
@@ -172,7 +186,7 @@ final class DriveLogStore {
     /** Saved text files (graphics and performance logs) whose names match, e.g. "jeepdash-%". */
     static List<Uri> listNamed(Context c, String like) {
         List<Uri> out = new ArrayList<>();
-        if (Build.VERSION.SDK_INT < 29) return out;
+        if (Build.VERSION.SDK_INT < 29) return LegacyLogs.list(c, like);
         String where = MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? AND " + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?";
         try (Cursor cur = c.getContentResolver().query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
                 new String[]{MediaStore.MediaColumns._ID}, where, new String[]{FOLDER + "%", like},
@@ -211,7 +225,7 @@ final class DriveLogStore {
 
     /** The same with its own type ("text/comma-separated-values" for a CSV, as the drive logs have). */
     static Uri saveText(Context c, String name, String text, String mime) {
-        if (Build.VERSION.SDK_INT < 29) return null;
+        if (Build.VERSION.SDK_INT < 29) return LegacyLogs.saveText(c, name, text);
         try {
             ContentValues cv = new ContentValues();
             cv.put(MediaStore.MediaColumns.DISPLAY_NAME, name);

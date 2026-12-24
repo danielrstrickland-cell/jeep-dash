@@ -53,6 +53,13 @@ final class CrossCheckDialog {
     }
 
     private void confirm() {
+        if (!DriveLogStore.storageOk(activity)) {            // Android 9 and older: ask first, the file is saved to Downloads/JeepDash
+            activity.requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 77);
+            new AlertDialog.Builder(activity).setTitle("Allow storage")
+                    .setMessage("Tap Allow on the next box so the result can be saved to Downloads/JeepDash. If you tap Deny it is still saved, in the app's own folder: " + DriveLogStore.whereText(activity) + ".\n\nThen tap Get cross-check data again.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
         if (!service.crossAvailable()) {
             new AlertDialog.Builder(activity).setTitle("Get cross-check data")
                     .setMessage("The dongle is not connected to the car yet. Check the dongle is plugged in and the car is on, then try again. If it still will not connect, tap Debug test: it saves the whole connection log for Dan.")
@@ -143,9 +150,9 @@ final class CrossCheckDialog {
         } else {
             step.setText(c.stoppedSilent() || c.cancelled() ? "Stopped" : "Done");
             text.setText(c.progress(now));
-            small.setText((service.crossUri() != null ? "Saved in Downloads/JeepDash as " + service.crossName() + " (and a cross-debug file with the connection log).\n" : "Could not save the file.\n")
+            small.setText((service.crossUri() != null ? "Saved in " + DriveLogStore.whereText(activity) + " as " + service.crossName() + " (and a cross-debug file with the connection log).\n" : "Could not save the file.\n")
                     + (DriveShare.on(activity) ? "Sending to the Drive folder now; it retries by itself when the internet is back."
-                    : "No Drive folder is set up on this device. Tap Share to send it, or take it from Downloads/JeepDash."));
+                    : "No Drive folder is set up on this device. Tap Share to send it, or use Save to USB / other, or take it from " + DriveLogStore.whereText(activity) + "."));
             neutral.setText("Share");
             neutral.setEnabled(service.crossCsv() != null);
             skipBtn.setEnabled(false);
@@ -155,19 +162,7 @@ final class CrossCheckDialog {
     }
 
     private void share() {
-        try {
-            if (service.crossUri() != null) {
-                DriveLogStore.share(activity, service.crossUri(), "Cayenne cross-check");
-            } else if (service.crossCsv() != null) {
-                Intent i = new Intent(Intent.ACTION_SEND);
-                i.setType("text/plain");
-                i.putExtra(Intent.EXTRA_TEXT, service.crossCsv());
-                activity.startActivity(Intent.createChooser(i, "Cayenne cross-check"));
-            }
-        } catch (RuntimeException e) {
-            new AlertDialog.Builder(activity).setTitle("Cross-check")
-                    .setMessage("Could not open the share sheet. The file is in Downloads/JeepDash.")
-                    .setPositiveButton("OK", null).show();
-        }
+        String name = service.crossName() != null ? service.crossName() : "cross-check.csv";
+        SaveCopy.share(activity, service.crossUri(), service.crossCsv(), name, "Cayenne cross-check");
     }
 }

@@ -288,6 +288,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         if (!hasBluetooth()) need.add(Manifest.permission.BLUETOOTH_CONNECT);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             need.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (!DriveLogStore.storageOk(this)) need.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);     // Android 9 and older: logs are files in Downloads/JeepDash
         if (need.isEmpty()) return;
         asking = true;
         requestPermissions(need.toArray(new String[0]), 1);
@@ -883,6 +884,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (SaveCopy.onResult(this, request, result, data)) return;
         if (request == DriveShare.REQ_PICK) {
             if (result == RESULT_OK) {
                 DriveShare.picked(this, data);

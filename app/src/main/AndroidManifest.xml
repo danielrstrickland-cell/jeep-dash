@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 9 and older only: logs are plain files in Downloads/JeepDash -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -202,6 +205,12 @@
             android:name=".DriveLogProvider"
             android:authorities="com.strickland.jeepdash.logs"
             android:exported="true" />
+        <!-- Log files on Android 9 and older, shared by content address (grants only) -->
+        <provider
+            android:name=".LegacyLogs"
+            android:authorities="com.strickland.jeepdash.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <!-- Jeep Tune (com.strickland.jeeptune) says when it is reading through the dongle; the dash lets go meanwhile. -->
         <receiver
             android:name=".BusyReceiver"
