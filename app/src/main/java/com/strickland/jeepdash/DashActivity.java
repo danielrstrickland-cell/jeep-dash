@@ -698,6 +698,11 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             stage.setMode(q);
             boolean drive = prefs.getBoolean(HoloSettingsDialog.DRIVE, false);
             holoState.dashCam = prefs.getBoolean(HoloSettingsDialog.DASH_CAM, false);
+            int timeChoice = prefs.getInt(HoloSettingsDialog.HIGHWAY_TIME, 0);
+            if (timeChoice != holoState.timeChoice) {
+                holoState.timeChoice = timeChoice;
+                scene.requestFrame();
+            }
             boolean demo = prefs.getBoolean(HoloSettingsDialog.ROAD_DEMO, false);
             if (demo != holoState.roadDemo) {
                 holoState.roadDemo = demo;

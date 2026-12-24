@@ -17,6 +17,7 @@ import com.google.android.filament.TextureSampler;
 import com.google.android.filament.TransformManager;
 import com.google.android.filament.VertexBuffer;
 import com.google.android.filament.android.TextureHelper;
+import com.strickland.jeepdash.core.DayLight;
 import com.strickland.jeepdash.core.DriveArt;
 import com.strickland.jeepdash.core.DriveScene;
 import com.strickland.jeepdash.core.Mat4;
@@ -37,8 +38,7 @@ import java.util.Map;
  * slide and swap between smear lengths as the road goes by.
  */
 final class Backdrop {
-    /** The haze the far road fades into (linear colour), and where it starts and how far it takes (scene units). */
-    private static final float[] HAZE = {0.72f, 0.58f, 0.42f};
+    /** Where the haze the far road fades into starts and how far it takes (scene units); its colour is the look's. */
     private static final float HAZE_FROM = (float) (90 * DriveScene.UNIT), HAZE_OVER = (float) (420 * DriveScene.UNIT);
 
     private static final class Piece {
@@ -64,6 +64,9 @@ final class Backdrop {
     private final List<Piece> shadows = new ArrayList<>();
     private final double[] placed;
     private double shadowAt;
+    /** The time of day the highway is painted under (DayLight), and whether lamp light was on the road last frame. */
+    private DayLight.Look look = DayLight.look(DayLight.DUSK);
+    private boolean lampsLit;
     private int loaded, showing;
 
     Backdrop(Context c, Engine e, Scene s, double yawRad) throws IOException {
@@ -114,8 +117,10 @@ final class Backdrop {
             p.instance.setParameter("blend", 0f);
             p.instance.setParameter("uvOffset", 0f, 0f);
             p.instance.setParameter("tint", 1f, 1f, 1f, 1f);
-            p.instance.setParameter("haze", HAZE[0], HAZE[1], HAZE[2], sheet.hazy ? 1f : 0f);
+            setHaze(p);
             p.instance.setParameter("hazeRange", HAZE_FROM, HAZE_OVER);
+            p.instance.setParameter("lampPos", 0f, 0f, 0f, 0f);
+            p.instance.setParameter("lampDir", 0f, 1f, 0f, (float) (1 / DriveScene.UNIT));
             p.entity = EntityManager.get().create();
             new RenderableManager.Builder(1)
                     .boundingBox(new Box(0, 0, 0, 400, 400, 400))
@@ -131,6 +136,32 @@ final class Backdrop {
             if (DriveArt.TV.equals(sheet.name)) tv = p;
             if (DriveArt.isShadow(sheet.name)) shadows.add(p);
             pieces.add(p);
+        }
+    }
+
+    private void setHaze(Piece p) {
+        p.instance.setParameter("haze", (float) look.haze[0], (float) look.haze[1], (float) look.haze[2], p.sheet.hazy ? 1f : 0f);
+    }
+
+    private static boolean isSky(Piece p) { return "hw_sky".equals(p.sheet.picture); }
+
+    private String pictureFor(Piece p) { return isSky(p) ? "hw_sky_" + look.name : p.sheet.picture; }
+
+    /**
+     * The highway's time of day: the scenery's tint, the haze and the sky's picture change; the painted trees and
+     * road stay. Called while the picture is dark (the highway is not on screen), so nothing visibly jumps.
+     */
+    void setLook(DayLight.Look l) {
+        if (l == look) return;
+        look = l;
+        for (Piece p : pieces) {
+            if ((p.sheet.where & DriveArt.HIGHWAY) == 0) continue;
+            setHaze(p);
+            if (isSky(p) && p.level >= 0) {
+                Texture t = picture(pictureFor(p));
+                p.instance.setParameter("near", t, p.sampler);
+                p.instance.setParameter("far", t, p.sampler);
+            }
         }
     }
 
@@ -199,7 +230,7 @@ final class Backdrop {
                 for (int i = 0; i < DriveScene.LEVELS.length; i++) picture(p.sheet.picture + "_" + i);
                 p.level = -2;                   // set by the first update
             } else {
-                Texture t = picture(p.sheet.picture);
+                Texture t = picture(pictureFor(p));
                 p.instance.setParameter("near", t, p.sampler);
                 p.instance.setParameter("far", t, p.sampler);
                 p.level = 0;
@@ -223,7 +254,7 @@ final class Backdrop {
     }
 
     /** One frame: the road slid along and smeared for its speed; every sheet as bright as the picture is (0..1 and up). */
-    void update(DriveScene d, float gain) {
+    void update(DriveScene d, float gain, double truckYawRad, float glossFade, float tail) {
         double at = d.offset();
         if (at != shadowAt) {
             shadowAt = at;
@@ -234,9 +265,25 @@ final class Backdrop {
         double blur = d.blur();
         int level = DriveScene.level(blur);
         float blend = (float) DriveScene.blend(blur);
+        // the truck's lamps on the road (the highway at night): where it is, which way it faces, how bright
+        boolean lamps = look.lamps && showing == DriveArt.HIGHWAY;
+        float nx = (float) Math.sin(truckYawRad), nz = (float) Math.cos(truckYawRad);
+        float head = lamps ? (float) (DayLight.HEAD_GAIN * look.lampGain) * gain : 0f,
+                back = lamps ? (float) (DayLight.TAIL_GAIN * look.lampGain) * gain * tail : 0f;
+        double ahead = DayLight.HEAD_Z * DriveScene.UNIT + at * DriveScene.UNIT;
+        boolean setLamps = lamps || lampsLit;
+        lampsLit = lamps;
         for (Piece p : pieces) {
             if (!p.inScene) continue;
-            p.instance.setParameter("tint", gain, gain, gain, 1f);
+            if ((p.sheet.where & DriveArt.HIGHWAY) != 0 && !isSky(p)) {
+                p.instance.setParameter("tint", gain * (float) look.tint[0], gain * (float) look.tint[1], gain * (float) look.tint[2], 1f);
+                if (setLamps) {
+                    p.instance.setParameter("lampPos", (float) (nx * ahead), (float) (DayLight.HEAD_Y * DriveScene.UNIT), (float) (nz * ahead), head);
+                    p.instance.setParameter("lampDir", nx, nz, back, (float) (1 / DriveScene.UNIT));
+                }
+            } else {
+                p.instance.setParameter("tint", gain, gain, gain, "g_gloss".equals(p.sheet.name) ? glossFade : 1f);
+            }
             if (!p.sheet.smeared) continue;
             if (p.level != level) {
                 p.instance.setParameter("near", picture(p.sheet.picture + "_" + level), p.sampler);

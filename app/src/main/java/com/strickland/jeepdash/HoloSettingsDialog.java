@@ -30,7 +30,7 @@ final class HoloSettingsDialog {
     private HoloSettingsDialog() { }
 
     static final String MOTION = "truck_motion", LIGHT = "truck_ev", QUALITY = "holo_quality", EFFECTS = "holo_effects",
-            CALM = "holo_calm", DRIVE = "holo_trail", DASH_CAM = "holo_dashcam", ROAD_DEMO = "holo_road_demo",
+            CALM = "holo_calm", DRIVE = "holo_trail", DASH_CAM = "holo_dashcam", ROAD_DEMO = "holo_road_demo", HIGHWAY_TIME = "holo_time",
             MAP_GROUND = GroundData.PREF;
     static final String[] SCENES = {"Projector room", "Drive: garage parked, highway moving"};
     static final String[] GAUGE_LOOKS = {"Cinematic", "Dash cam"};
@@ -118,6 +118,13 @@ final class HoloSettingsDialog {
         lookSpin.setAdapter(la);
         lookSpin.setSelection(prefs.getBoolean(DASH_CAM, false) ? 1 : 0);
         box.addView(lookSpin);
+        box.addView(text(a, "Highway time of day", 13));
+        Spinner timeSpin = new Spinner(a);
+        ArrayAdapter<String> ta = new ArrayAdapter<>(a, android.R.layout.simple_spinner_item, com.strickland.jeepdash.core.DayLight.CHOICES);
+        ta.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        timeSpin.setAdapter(ta);
+        timeSpin.setSelection(Math.max(0, Math.min(com.strickland.jeepdash.core.DayLight.CHOICES.length - 1, prefs.getInt(HIGHWAY_TIME, 0))));
+        box.addView(timeSpin);
         CheckBox demo = check(a, "Highway demo (show the highway while parked, as if at 55 mph)", prefs.getBoolean(ROAD_DEMO, false));
         box.addView(demo);
         CheckBox mapGround = check(a, "Map ground (Drive scene: the truck on the satellite picture and terrain of where the Jeep is)",
@@ -165,6 +172,7 @@ final class HoloSettingsDialog {
                     .putBoolean(DRIVE, sceneSpin.getSelectedItemPosition() == 1)
                     .putBoolean(DASH_CAM, lookSpin.getSelectedItemPosition() == 1)
                     .putBoolean(ROAD_DEMO, demo.isChecked())
+                    .putInt(HIGHWAY_TIME, timeSpin.getSelectedItemPosition())
                     .putBoolean(MAP_GROUND, mapGround.isChecked())
                     .apply();
             act.settingsChanged();
@@ -189,6 +197,7 @@ final class HoloSettingsDialog {
         quality.setOnItemSelectedListener(picked);
         sceneSpin.setOnItemSelectedListener(picked);
         lookSpin.setOnItemSelectedListener(picked);
+        timeSpin.setOnItemSelectedListener(picked);
         for (CheckBox c : new CheckBox[]{effects, calm, heat, demo}) c.setOnCheckedChangeListener((b, on) -> save.run());
         mapGround.setOnCheckedChangeListener((b, on) -> {
             // it needs the GPS position: ask for location the first time it is switched on

@@ -15,7 +15,7 @@ from PIL import Image, ImageFilter
 
 W_M, L_M = 9.0, 11.0                    # DriveArt.GLOSS_W, GLOSS_L
 PX = 40                                 # texels per metre before the blur
-STRENGTH = 0.34                         # how much of the truck a clean sealed floor gives back at this angle
+STRENGTH = 0.62                         # how much of the truck a sealed floor gives back at this angle
 # preview.html's camera: 38 degrees tall, yaw 45, 5 degrees up, 10.3 m from a point 1.07 m over the truck's middle
 FOV, YAW, EL, DIST, AIM_Y = 38.0, 45.0, 5.0, 10.3, 1.07
 

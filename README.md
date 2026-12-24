@@ -225,7 +225,11 @@ streak more the faster you go; a few seconds after stopping it cuts back to the 
 readings are things in the room: the wall TV shows speed and rpm, a battery tender shows volts, a shop gauge shows
 coolant and a scan tool shows fuel trims. On the highway choose the gauge look: Cinematic (a clean strip along the
 bottom) or Dash cam (readings round the edge with a REC mark). Highway demo shows the highway while parked, with
-the road moving and the wheels turning as if at 55 mph; the gauges keep showing the real readings.
+the road moving and the wheels turning as if at 55 mph; the gauges keep showing the real readings. The truck's
+paint, chrome and glass now mirror the actual garage tubes and the highway's sky and trees, and a faint reflection of
+the truck sits on the garage floor. The highway follows the time of day where you are (dawn, day, dusk, night, picked
+from the sun's height): at night the road is dark and the headlamps and tail lamps light it. Holo settings > Highway
+time of day holds one look instead (Dawn, Day, Dusk or Night) to see them all from the driveway.
 
 **Map ground (Setup > Look > 3D truck, Jeep only).** A switch in the Holo settings, off by default, for the Drive scene: instead of the painted
 garage and highway, the truck stands on the real ground where the Jeep is. The ground is the satellite picture you downloaded

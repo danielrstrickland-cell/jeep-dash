@@ -73,7 +73,9 @@ public final class HoloStage implements Stage {
     static final double DRIVE_YAW_DEG = -45;
     /** The Drive scene's lens (wider than the projector room's, so the camera rides closer), zoom and lower camera. */
     static final double DRIVE_FOV_DEG = 38, DRIVE_ZOOM = 0.8, DRIVE_PITCH_DEG = -7;
-    static final float GARAGE_IBL_LUX = 35_000, HIGHWAY_IBL_LUX = 20_000, GARAGE_KEY_LUX = 15_000, SUN_LUX = 60_000;
+    static final float GARAGE_IBL_LUX = 35_000, GARAGE_KEY_LUX = 15_000;
+    /** The garage floor's reflection is gone by this far (degrees) from the camera it was painted for. */
+    static final double GLOSS_FADE_DEG = 14;
     private int width = 1, height = 1;
     private float exposureEv;
 
@@ -209,7 +211,9 @@ public final class HoloStage implements Stage {
             backdrop = null;
         }
         garageIbl = light("scene/garage_ibl.ktx", GARAGE_IBL_LUX);
-        highwayIbl = light("scene/highway_ibl.ktx", HIGHWAY_IBL_LUX);
+        highwayIbl = null;                      // the time of day's map loads when the highway first shows (place)
+        iblLook = -1;
+        lookWant = pickLook(0);
         // no hologram cyan here: the film curve alone
         plain = new ColorGrading.Builder().toneMapper(new ToneMapper.Filmic()).build(e);
         host.filamentView.setColorGrading(plain);
@@ -255,13 +259,43 @@ public final class HoloStage implements Stage {
         place = 0;
     }
 
+    /** The highway's time of day (DayLight): what the clock and place say, or the Holo setting's choice. */
+    private int pickLook(long nowMs) {
+        double lat = com.strickland.jeepdash.core.DayLight.HOME_LAT, lon = com.strickland.jeepdash.core.DayLight.HOME_LON;
+        if (groundSource != null && nowMs != 0 && groundSource.fix(nowMs, lookFix)) {
+            lat = lookFix.lat;
+            lon = lookFix.lon;
+        }
+        return com.strickland.jeepdash.core.DayLight.chosen(state.timeChoice, lat, lon, System.currentTimeMillis());
+    }
+
+    private final GroundSource.Fix lookFix = new GroundSource.Fix();
+    /** The look in force on the highway, the one the clock now asks for (taken up at the next dip to black), the one the loaded map is for. */
+    private int lookNow = com.strickland.jeepdash.core.DayLight.DUSK, lookWant = lookNow, iblLook = -1, lastChoice;
+
     /** Swaps the scenery and the truck's light to the garage, the highway or the Map ground (lit like the highway). */
     private void place(int where) {
         place = where;
         boolean road = where != com.strickland.jeepdash.core.DriveArt.GARAGE;
+        if (road) {
+            lookNow = lookWant;
+            if (backdrop != null) backdrop.setLook(com.strickland.jeepdash.core.DayLight.look(lookNow));
+        }
         if (backdrop != null) backdrop.show(where == MAP ? 0 : where);
         if (ground != null) ground.show(where == MAP);
         lastYaw = Double.NaN;                   // the camera differs between the places
+        if (road && iblLook != lookNow) {
+            // the map for this time of day: loaded, set, and only then the old one let go
+            Ibl old = highwayIbl;
+            highwayIbl = light("scene/highway_" + com.strickland.jeepdash.core.DayLight.NAMES[lookNow] + "_ibl.ktx",
+                    (float) com.strickland.jeepdash.core.DayLight.look(lookNow).iblLux);
+            iblLook = lookNow;
+            if (highwayIbl != null) host.scene.setIndirectLight(highwayIbl.light);
+            if (old != null) {
+                host.scene.setIndirectLight(highwayIbl == null ? null : highwayIbl.light);
+                old.destroy(host.engine);
+            }
+        }
         Ibl l = road ? highwayIbl : garageIbl;
         if (l == null) l = ibl;
         host.scene.setIndirectLight(l == null ? null : l.light);
@@ -270,8 +304,10 @@ public final class HoloStage implements Stage {
         if (k != 0) {
             if (road) {
                 // the low sun the road was painted under: from ahead and to the Jeep's left
-                double yaw = Math.toRadians(DRIVE_YAW_DEG), x = -8, y = -6, z = -7, n = Math.sqrt(x * x + y * y + z * z);
-                lm.setColor(k, 1.0f, 0.86f, 0.70f);
+                com.strickland.jeepdash.core.DayLight.Look look = com.strickland.jeepdash.core.DayLight.look(lookNow);
+                double yaw = Math.toRadians(DRIVE_YAW_DEG), x = look.sunDir[0], y = look.sunDir[1], z = look.sunDir[2],
+                        n = Math.sqrt(x * x + y * y + z * z);
+                lm.setColor(k, (float) look.sunColor[0], (float) look.sunColor[1], (float) look.sunColor[2]);
                 lm.setDirection(k, (float) ((x * Math.cos(yaw) + z * Math.sin(yaw)) / n), (float) (y / n),
                         (float) ((-x * Math.sin(yaw) + z * Math.cos(yaw)) / n));
             } else {
@@ -287,8 +323,9 @@ public final class HoloStage implements Stage {
         boolean road = place != com.strickland.jeepdash.core.DriveArt.GARAGE;
         LightManager lm = host.engine.getLightManager();
         int k = lm.getInstance(key);
-        if (k != 0) lm.setIntensity(k, (road ? SUN_LUX : GARAGE_KEY_LUX) * light);
-        if (road && highwayIbl != null) highwayIbl.light.setIntensity(HIGHWAY_IBL_LUX * light);
+        com.strickland.jeepdash.core.DayLight.Look look = com.strickland.jeepdash.core.DayLight.look(lookNow);
+        if (k != 0) lm.setIntensity(k, (road ? (float) look.sunLux : GARAGE_KEY_LUX) * light);
+        if (road && highwayIbl != null) highwayIbl.light.setIntensity((float) look.iblLux * light);
         else if (!road && garageIbl != null) garageIbl.light.setIntensity(GARAGE_IBL_LUX * light);
         else if (ibl != null) ibl.light.setIntensity(IBL_LUX * light);
     }
@@ -449,7 +486,7 @@ public final class HoloStage implements Stage {
     /** Brake lamps from the speed falling; running lights and headlamps by the clock (7 pm to 7 am) while rolling. */
     private final com.strickland.jeepdash.core.LampLogic lamps = new com.strickland.jeepdash.core.LampLogic();
     private boolean night;
-    private long nightCheckedMs;
+    private long nightCheckedMs, lookCheckedMs;
 
     @Override
     public void resize(int w, int h) {
@@ -474,6 +511,19 @@ public final class HoloStage implements Stage {
             night = com.strickland.jeepdash.core.NightHours.dark(com.strickland.jeepdash.core.NightHours.AUTO,
                     java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY));
         }
+        // the highway's time of day: the clock's look is taken up at the next dip to black; a change in Holo settings at once
+        if (drive) {
+            boolean chosen = state.timeChoice != lastChoice;
+            if (chosen || nowMs - lookCheckedMs > 30_000) {
+                lookCheckedMs = nowMs;
+                lastChoice = state.timeChoice;
+                lookWant = pickLook(nowMs);
+                if (chosen && lookWant != lookNow && place != 0 && place != com.strickland.jeepdash.core.DriveArt.GARAGE) {
+                    place(place);
+                    lastLight = -1;
+                }
+            }
+        }
         // Map ground: only with a real position and stored imagery for it; the highway demo keeps the painted highway
         boolean map = drive && ground != null && groundSource != null && !state.roadDemo && ground.frame(nowMs, dt, groundSource);
         if (drive) {
@@ -482,7 +532,14 @@ public final class HoloStage implements Stage {
             if (where != place) place(where);
             // no dip to black on the Map ground: the truck is where it is
             float light = map ? (night ? MAP_NIGHT : 1f) : (float) world.light();
-            if (backdrop != null && !map) backdrop.update(world, light * (float) Math.pow(2, exposureEv));
+            if (backdrop != null && !map) {
+                // the floor's reflection was painted for the usual camera: it fades as the view swings away from it
+                double away = Math.hypot(feed.parallax.yawDeg() + orbit.yawDeg(), orbit.pitchWith(feed.parallax.pitchDeg()));
+                float glossFade = (float) Math.max(0, 1 - away / GLOSS_FADE_DEG);
+                float tail = (float) (0.35 + 0.65 * lamps.brake());
+                backdrop.update(world, light * (float) Math.pow(2, exposureEv), Math.toRadians(DRIVE_YAW_DEG) + Math.toRadians(spin.value()),
+                        glossFade, tail);
+            }
             if (light != lastLight) {
                 dim(light);
                 lastLight = light;
@@ -530,7 +587,7 @@ public final class HoloStage implements Stage {
             double yaw = map ? mapYaw : Math.toRadians((drive ? DRIVE_YAW_DEG : BASE_YAW_DEG) + spin.value());
             double open = Math.toRadians(hood.value());
             boolean hoodPart = truck.rig.hood.length > 0;
-            boolean lightsOn = night && speed > 0.5;
+            boolean lightsOn = (drive ? com.strickland.jeepdash.core.DayLight.look(lookNow).lamps : night) && speed > 0.5;
             truck.setLamps(com.strickland.jeepdash.core.LampLogic.tail(lamps.brake(), lightsOn), com.strickland.jeepdash.core.LampLogic.head(lightsOn));
             truck.pose(yaw, feed.motion.rollDeg(), feed.motion.pitchDeg(), Math.toRadians(feed.motion.steerDeg()), wheel,
                     hoodPart ? open : 0, hoodPart ? 0 : open, along * com.strickland.jeepdash.core.DriveScene.UNIT, onGround);
