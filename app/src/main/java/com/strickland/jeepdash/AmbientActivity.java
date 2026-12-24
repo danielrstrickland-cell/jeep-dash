@@ -58,8 +58,11 @@ public class AmbientActivity extends Activity implements ServiceConnection {
     private int stateColor = NOLINK;
     private android.view.GestureDetector swipes;
 
-    private static final String[] CHIP_IDS = {"rpm", "coolant", "batt_v", "map_kpa", "iat"};
-    private static final String[] CHIP_UNITS = {"rpm", "°F coolant", "volts", "inHg", "°F air"};
+    private static final String[] CHIP_IDS_JEEP = {"rpm", "coolant", "batt_v", "map_kpa", "iat"};
+    private static final String[] CHIP_UNITS_JEEP = {"rpm", "°F coolant", "volts", "inHg", "°F air"};
+    /** The Cayenne has no manifold pressure: its boost (combined) takes the place. */
+    private final String[] CHIP_IDS = Catalog.porsche() ? new String[]{"rpm", "coolant", "batt_v", "boost_c", "iat"} : CHIP_IDS_JEEP;
+    private final String[] CHIP_UNITS = Catalog.porsche() ? new String[]{"rpm", "°F coolant", "volts", "psi boost", "°F air"} : CHIP_UNITS_JEEP;
 
     @Override
     protected void onCreate(Bundle b) {

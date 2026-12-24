@@ -596,7 +596,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         TextView[] rpm = row(rows, ink.info, "Engine", "rpm", 17);
         TextView[] cool = row(rows, ink.good, "Coolant", "°F", 17);
         TextView[] batt = row(rows, ink.good, "Battery", "V", 17);
-        TextView[] trim = row(rows, ink.warn, "Long trim", "%", 17);
+        TextView[] trim = row(rows, ink.warn, jeep() ? "Long trim" : "Fuel trim", "%", 17);
 
         Runnable graph = () -> { };
         if (!small) {                       // the 10 minute graph needs height a head unit does not have
@@ -624,7 +624,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         c.update = () -> {
             set(c.right, service != null && service.status() == LinkService.Status.LIVE ? "live" : "");
             color(c.right, ink.good);
-            Double mph = val("speed"), r = val("rpm"), t = val("coolant"), v = val("batt_v", "dongle_v"), lt = val("ltft", "ltft_b1");
+            Double mph = val("speed"), r = val("rpm"), t = val("coolant"), v = val("batt_v", "dongle_v"), lt = trimNow();
             set(speed, mph == null ? "--" : String.valueOf(Math.round(mph)));
             set(rpm[0], r == null ? "--" : String.valueOf(Math.round(r)));
             set(cool[0], t == null ? "--" : String.valueOf(Math.round(t)));
@@ -738,7 +738,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
             Integer n = codeCount();
             set(codes[0], n == null ? "--" : n == 0 ? "none" : n + " stored");
             color(codes[0], n != null && n > 0 ? ink.bad : ink.text);
-            Double t = val("coolant"), r = val("rpm"), v = val("batt_v", "dongle_v"), lt = val("ltft", "ltft_b1");
+            Double t = val("coolant"), r = val("rpm"), v = val("batt_v", "dongle_v"), lt = trimNow();
             set(cool[0], t == null ? "--" : t >= HomeStrip.OVERHEAT_F ? "hot" : t < 160 && r != null && r > 300 ? "warming" : "normal");
             color(cool[0], t != null && t >= HomeStrip.OVERHEAT_F ? ink.bad : ink.text);
             boolean running = r != null && r > 500;
@@ -1295,7 +1295,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
     @Override
     public void onServiceConnected(ComponentName name, IBinder binder) {
         service = ((LinkService.LocalBinder) binder).service();
-        Set<String> want = new LinkedHashSet<>(Arrays.asList("speed", "rpm", "coolant", "batt_v", "ltft", "ltft_b1"));
+        Set<String> want = new LinkedHashSet<>(Arrays.asList("speed", "rpm", "coolant", "batt_v", "ltft", "ltft_b1", "trim_1", "trim_2"));
         for (HomeLayout.Widget w : layout.all()) if (w.param != null) want.add(w.param);
         service.setActiveParams(want);
         fillToolbar();
@@ -1306,6 +1306,13 @@ public class HomeActivity extends Activity implements ServiceConnection {
     public void onServiceDisconnected(ComponentName name) { service = null; }
 
     // ---------------- values ----------------
+
+    /** The fuel trim shown: the Jeep's long-term trim, or the Cayenne's two banks averaged. */
+    private Double trimNow() {
+        if (!Catalog.porsche()) return val("ltft", "ltft_b1");
+        Double a = val("trim_1"), b = val("trim_2");
+        return a == null ? b : b == null ? a : (a + b) / 2;
+    }
 
     private Double val(String... ids) {
         if (service == null) return null;

@@ -44,7 +44,7 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
     private static final long TICK_MS = 250;
 
     /** id, title, unit shown, decimals, thousands separator, accent, bar from/to (in the shown unit), size class (0 hero, 1 medium, 2 small). */
-    private static final Object[][] TILES = {
+    private static final Object[][] JEEP_TILES = {
             {"speed", "Speed", "mph", 0, false, BLUE, 0.0, 120.0, 0},
             {"rpm", "Engine speed", "rpm", 0, true, PURPLE, 0.0, 5200.0, 0},
             {"coolant", "Coolant", "°F", 0, false, GREEN, 100.0, 260.0, 1},
@@ -55,6 +55,20 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
             {"throttle", "Throttle", "%", 0, false, BLUE, 0.0, 100.0, 3},
             {"load", "Engine load", "%", 0, false, PURPLE, 0.0, 100.0, 3},
     };
+
+    /** The Cayenne has no manifold pressure or long-term trim of the Jeep's kind: boost (combined) and the bank 1 trim take their places. */
+    private static Object[][] tiles() {
+        if (!Catalog.porsche()) return JEEP_TILES;
+        Object[][] t = new Object[JEEP_TILES.length][];
+        for (int i = 0; i < t.length; i++) {
+            Object[] o = JEEP_TILES[i].clone();
+            if ("map_kpa".equals(o[0])) { o[0] = "boost_c"; o[1] = "Boost"; o[2] = "psi"; o[6] = -15.0; o[7] = 20.0; }
+            else if ("ltft".equals(o[0])) { o[0] = "trim_1"; o[1] = "Fuel trim bank 1"; }
+            t[i] = o;
+        }
+        return t;
+    }
+    private final Object[][] TILES = tiles();
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final List<Tile> tiles = new ArrayList<>();
@@ -216,7 +230,7 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
         void update() {
             Double v = read();
             String s = v == null ? "–" : String.format(Locale.US, thousands ? "%,." + fmt.substring(2, 3) + "f" : fmt, v);
-            if (v != null && fmt.equals("%.1f") && id.equals("ltft") && v > 0) s = "+" + s;
+            if (v != null && fmt.equals("%.1f") && (id.equals("ltft") || id.equals("trim_1")) && v > 0) s = "+" + s;
             if (!s.equals(shown)) { shown = s; value.setText(s); }
             bar.set(v == null ? 0 : (v - from) / (to - from));
         }

@@ -71,7 +71,7 @@ public final class HomeTiles {
                 case MANUAL: keep = v == Vehicle.JEEP; break;
                 default: keep = true;
             }
-            if (keep) out.add(t.id.equals(CENTER) ? new Tile(CENTER, centerTitle(v), t.hint, t.group) : t);
+            if (keep) out.add(t.id.equals(CENTER) ? new Tile(CENTER, v == Vehicle.PORSCHE ? "Center" : centerTitle(v), t.hint, t.group) : t);
         }
         return out;
     }

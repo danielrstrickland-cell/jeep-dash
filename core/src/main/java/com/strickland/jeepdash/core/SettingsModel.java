@@ -227,6 +227,10 @@ public final class SettingsModel {
         b.info(LIC_OSM, "OpenStreetMap", "Map data © OpenStreetMap contributors (ODbL); tiles by OpenFreeMap", "osm openfreemap attribution odbl map");
         b.info(LIC_MAPLIBRE, "MapLibre", "Map drawing library, BSD 2-clause", "maplibre license");
         b.info(LIC_FONTS, "Fonts", "Open fonts under the SIL Open Font License (OFL)", "ofl font license");
+        if (porsche) {                      // the 3D truck and the map are the Jeep's: the Cayenne's Settings leave them out
+            java.util.Iterator<Section> it = b.out.iterator();
+            while (it.hasNext()) { String id = it.next().id; if (id.equals("truck") || id.equals("map")) it.remove(); }
+        }
         return b.out;
     }
 
