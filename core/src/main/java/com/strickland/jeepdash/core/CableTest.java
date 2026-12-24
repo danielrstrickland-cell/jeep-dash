@@ -29,9 +29,13 @@ public final class CableTest {
      * The cluster's message already asks for its identity; the others only start the session.
      */
     static final String[][] MODULES = {
-            {"Engine computer (ME 7.1.1)", "1a 81 06 00 00 00 00 00 00 01 10 10 f1 00 05 01 01 00 00 00 00 01 81 00 00 00 00"},
-            {"Instrument cluster", "1b 81 06 00 00 00 00 00 00 02 97 61 f1 05 05 02 02 00 00 00 00 02 1a 9b 00 00 00 00"},
-            {"Tiptronic", "1a 81 06 00 00 00 00 00 00 02 02 1a f1 00 05 01 01 00 00 00 00 01 81 00 00 00 00"}};
+            {"Engine computer (ME 7.1.1)", "1a 81 06 00 00 00 00 00 00 01 10 10 f1 00 05 01 01 00 00 00 00 01 81 00 00 00 00", "03 82 1a 9b"},
+            {"Instrument cluster", "1b 81 06 00 00 00 00 00 00 02 97 61 f1 05 05 02 02 00 00 00 00 02 1a 9b 00 00 00 00", "03 82 1a 9b"},
+            {"Tiptronic", "1a 81 06 00 00 00 00 00 00 02 02 1a f1 00 05 01 01 00 00 00 00 01 81 00 00 00 00", "03 82 1a 9b"},
+            // seen in the Dec 24 capture; Durametric's photos name it (address byte 0x89 = 0x09 with its parity bit; not yet confirmed)
+            {"Module opened on connect type 03 (name from photos)", "1b 81 03 19 03 39 03 d0 02 01 89 a4 f1 05 00 02 02 00 19 c0 19 02 1a 87 00 00 00 00", "03 82 1a 87"}};
+    /** Read stored fault codes (service 18, all groups) and the cable's next-code fetch; both only read. */
+    static final String DTC_READ = "05 82 18 02 ff 00", DTC_NEXT = "02 84 00";
     static final String ID_READ = "03 82 1a 9b", TESTER_PRESENT = "02 82 3e", STOP = "02 82 82";
     static final int VOLTS_GROUP = 0x04, BOOST_GROUP = 0x33;
     /** Read-only sweep of the measured-value groups (service 21), each module. */
@@ -55,7 +59,8 @@ public final class CableTest {
         if (f == null || f.length == 0) return false;
         String h = hexOf(f);
         for (String s : CABLE_IDENTITY) if (s.equals(h)) return true;
-        for (String[] m : MODULES) if (m[1].equals(h)) return true;
+        for (String[] m : MODULES) if (m[1].equals(h) || m[2].equals(h)) return true;
+        if (DTC_READ.equals(h) || DTC_NEXT.equals(h)) return true;
         if (ID_READ.equals(h) || TESTER_PRESENT.equals(h) || STOP.equals(h)) return true;
         // read measured group: 03 82 21 gg (service 21 only reads)
         return f.length == 4 && (f[0] & 0xff) == 3 && (f[1] & 0xff) == 0x82 && (f[2] & 0xff) == 0x21 && (f[3] & 0xff) >= FIRST_GROUP;
@@ -113,14 +118,14 @@ public final class CableTest {
         int n = 2;
         for (String[] m : MODULES) {
             say(n++ + ". " + m[0]);
-            moduleSweep(m[0], m[1]);
+            moduleSweep(m[0], m[1], m[2]);
             if (stopped) return false;
         }
         say("ALL STEPS DONE");
         return true;
     }
 
-    private void moduleSweep(String name, String connect) throws IOException {
+    private void moduleSweep(String name, String connect, String idRead) throws IOException {
         byte[] c = ask(connect, 6000);
         if (c == null || c.length < 3 || (c[1] & 0xff) != 0x81) {
             String why = c == null ? "no answer within 6 s" : "answer " + hexOf(c);
@@ -129,12 +134,13 @@ public final class CableTest {
             return;
         }
         say("   connected: " + hexOf(c));
-        byte[] id = ask(ID_READ, 3000);
+        byte[] id = ask(idRead, 3000);
         say("   identity: " + (id == null ? "(no answer)" : hexOf(id) + "  \"" + ascii(id) + "\""));
         byte[] tp = ask(TESTER_PRESENT, 2000);
         if (tp == null || tp.length < 3 || (tp[2] & 0xff) != 0x7e) {
             say("   tester present: " + (tp == null ? "no answer" : hexOf(tp)) + " (carrying on with reads)");
         }
+        readCodes();
         int answered = 0, silent = 0, silentTotal = 0;
         StringBuilder groups = new StringBuilder();
         for (int g = FIRST_GROUP; g <= LAST_GROUP; g++) {
@@ -160,6 +166,25 @@ public final class CableTest {
         byte[] s = ask(STOP, 2000);
         say("   closed: " + (s == null ? "no answer" : hexOf(s)));
         summary.add(name + ": connected, " + answered + " groups answered" + (id == null ? "" : ", id " + ascii(id)));
+    }
+
+    /** Stored fault codes as raw records: the reply holds a count and the first code(s); the cable hands over the rest one by one. */
+    private void readCodes() throws IOException {
+        byte[] r = ask(DTC_READ, 3000);
+        if (r == null || r.length < 5 || (r[1] & 0xff) != 0x82 || (r[2] & 0xff) != 0x58) {
+            say("   fault codes: " + (r == null ? "no answer" : hexOf(r)));
+            return;
+        }
+        int count = r[3] & 0xff, inline = Math.max(0, (r.length - 4) / 3);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < inline; i++) sb.append(String.format(Locale.US, "%02x%02x/%02x ", r[4 + i * 3] & 0xff, r[5 + i * 3] & 0xff, r[6 + i * 3] & 0xff));
+        for (int i = inline; i < count && i < 40; i++) {
+            byte[] n = ask(DTC_NEXT, 2000);
+            if (n == null || n.length < 6 || (n[2] & 0xff) != 0x58) { sb.append("(next code unreadable) "); break; }
+            sb.append(String.format(Locale.US, "%02x%02x/%02x ", n[3] & 0xff, n[4] & 0xff, n[5] & 0xff));
+        }
+        say("   stored fault codes (" + count + ", code/status, raw): " + sb.toString().trim());
+        summary.add("  codes: " + sb.toString().trim());
     }
 
     private static String hex2(int g) { return String.format(Locale.US, "%02x", g); }
