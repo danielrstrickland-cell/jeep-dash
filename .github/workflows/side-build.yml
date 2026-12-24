@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -23,9 +23,18 @@ jobs:
       - name: Build
         run: gradle :app:assembleDebug --no-daemon --stacktrace
       - name: Name the APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk side.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk o.apk
       - name: Keep the APK as a build artifact (no release, no tag)
         uses: actions/upload-artifact@v4
         with:
           name: side-apk
-          path: side.apk
+          path: o.apk
+      - name: Publish a pre-release (never the "latest" release); Dan approved this one build
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: old
+          name: Dash OLD 203 (test build, not an update)
+          prerelease: true
+          make_latest: "false"
+          body: Test build of dash-203 that installs next to the real app under another package name.
+          files: o.apk
