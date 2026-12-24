@@ -347,7 +347,7 @@ final class LabView extends LinearLayout {
 
     private void readOnce() {
         LinkService s = svc.get();
-        if (s == null || !s.labAvailable()) { toast("Not linked to the car yet"); return; }
+        if (s == null || !s.labAvailable()) { toast(s == null ? "Not linked to the car yet" : s.noDongleWhy()); return; }
         LabSource src = parseSource();
         if (src == null) return;
         asked = sources(src);
@@ -461,7 +461,7 @@ final class LabView extends LinearLayout {
 
     private void sweep() {
         LinkService s = svc.get();
-        if (s == null || !s.labAvailable()) { toast("Not linked to the car yet"); return; }
+        if (s == null || !s.labAvailable()) { toast(s == null ? "Not linked to the car yet" : s.noDongleWhy()); return; }
         if (!s.startLabSweep()) { toast("A scan is already running"); return; }
         sweepPending = true;
         sweepNote = noteIn.getText().toString();

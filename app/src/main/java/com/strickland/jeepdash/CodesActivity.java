@@ -70,6 +70,12 @@ public class CodesActivity extends GlassActivity {
     private void read() {
         if (busy) return;
         if (service == null) { toast("Not linked yet"); return; }
+        if (com.strickland.jeepdash.core.Catalog.porsche() && service.cableLink() != null && service.cableLink().usable()) {
+            note = "The cable is the source: the whole-car check opened. (The dongle read below only works with the dongle connected.)";
+            rebuild();
+            CableCodesDialog.show(this, service);          // every module, with progress; waits for the cable if it is still coming up
+            return;
+        }
         Diag.info("CODES", "read");
         busy = true;
         note = "Reading the engine computer…";

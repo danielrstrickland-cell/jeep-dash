@@ -432,6 +432,13 @@ public class LinkService extends Service {
         return cl != null && cl.engineLive();
     }
 
+    /** Why a dongle-only tool (Lab, value scan, cross-check) can't run: the cable may be the source, or the dongle is not connected. */
+    public String noDongleWhy() {
+        return cableEngineLive()
+                ? "The Durametric cable is reading the engine right now, and this tool works through the dongle only. Unplug the cable or turn off Cable gauges and codes (USB cable test screen), then try again."
+                : "The dongle is not connected to the car yet.";
+    }
+
     /** Where the engine values come from right now: "Durametric cable", "dongle", or "" when nothing is live. */
     public String sourceName() {
         if (cableEngineLive()) return "Durametric cable";

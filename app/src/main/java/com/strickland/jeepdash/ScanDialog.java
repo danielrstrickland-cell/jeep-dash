@@ -38,7 +38,7 @@ final class ScanDialog {
     private void confirm() {
         if (!service.scanAvailable()) {
             new AlertDialog.Builder(activity).setTitle("Scan all values")
-                    .setMessage("The dongle is not connected to the car yet.").setPositiveButton("OK", null).show();
+                    .setMessage(service.noDongleWhy()).setPositiveButton("OK", null).show();
             return;
         }
         if (Catalog.porsche()) {

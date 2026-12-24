@@ -67,4 +67,14 @@ public final class DurametricTest {
         s.close();
         for (String f : r.sent) T.ok(CableTest.allowed(CableTestTest.hexBytes(f)), "sent only allowed: " + f);
     }
+
+    public static void engineCodesShowTheirConvertedPCode() {
+        String eng = CableTest.MODULES[0][0];
+        T.ok(DurametricCodes.make(eng, 0x46, 0x0d, 0x64).toString().contains("P1525 (converted"), "17933 is P1525");
+        T.ok(DurametricCodes.make(eng, 0x46, 0x05, 0x21).toString().contains("P1517"), "17925 is P1517");
+        T.ok(DurametricCodes.make(eng, 0x45, 0xfb, 0x28).toString().contains("P1507"), "17915 is P1507");
+        T.ok(DurametricCodes.make(eng, 0x42, 0x7e, 0x21).toString().contains("P0638"), "17022 is P0638");
+        T.ok(DurametricCodes.make(eng, 0x46, 0x02, 0x68).toString().contains("P1514"), "17922 is P1514");
+        T.ok(!DurametricCodes.make("Tiptronic", 0x46, 0x0d, 0x64).toString().contains("P1525"), "other modules are not converted");
+    }
 }

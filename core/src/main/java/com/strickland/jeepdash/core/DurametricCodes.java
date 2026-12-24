@@ -38,8 +38,11 @@ public final class DurametricCodes {
         public final String text;
         Code(int number, int status, String text) { this.number = number; this.status = status; this.text = text; }
         public boolean lightOn() { return (status & 0x80) != 0; }
+        /** The engine's P-code worked out from the number (VAG numbering), or null; not confirmed by Durametric. */
+        public String pcode;
+
         @Override public String toString() {
-            return number + (text == null ? " (no wording yet)" : " - " + text) + "  [status " + String.format(java.util.Locale.US, "%02x", status)
+            return number + (pcode == null ? "" : " = " + pcode + " (converted from the number, not confirmed)") + (text == null ? " (no wording yet)" : " - " + text) + "  [status " + String.format(java.util.Locale.US, "%02x", status)
                     + (lightOn() ? ", causing a warning light" : ", not causing a warning light") + "]";
         }
     }
@@ -52,8 +55,17 @@ public final class DurametricCodes {
         return moduleName;
     }
 
+    /** P0xxx / P1xxx from an engine code number (number minus 16384, or minus 16408 from P1000 up); null outside those ranges. */
+    static String pcode(int n) {
+        if (n >= 16384 && n < 17384) return String.format(java.util.Locale.US, "P%04d", n - 16384);
+        if (n >= 17408 && n < 18408) return String.format(java.util.Locale.US, "P%04d", n - 16408);
+        return null;
+    }
+
     public static Code make(String module, int hi, int lo, int status) {
         int n = (hi & 0xff) * 256 + (lo & 0xff);
-        return new Code(n, status & 0xff, TEXT.get(module + "|" + n));
+        Code c = new Code(n, status & 0xff, TEXT.get(module + "|" + n));
+        if (module.startsWith("Engine computer")) c.pcode = pcode(n);
+        return c;
     }
 }

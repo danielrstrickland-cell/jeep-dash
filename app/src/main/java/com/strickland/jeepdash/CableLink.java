@@ -107,6 +107,14 @@ final class CableLink {
         activeDirty = true;
     }
 
+    /** The link is running and the cable is there (ready, or just not up yet after a test or a plug-in): codes should wait for it, not fall back to the dongle. */
+    boolean usable() {
+        if (!running) return false;
+        if (cableOk) return true;
+        UsbManager usb = (UsbManager) ctx.getSystemService(Context.USB_SERVICE);
+        return CableUsb.find(usb) != null;
+    }
+
     /** The cable is plugged in and answered its identity queries (the whole-car check can run). */
     boolean cableReady() { return running && cableOk; }
 

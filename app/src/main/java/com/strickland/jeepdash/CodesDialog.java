@@ -38,7 +38,7 @@ final class CodesDialog {
     }
 
     static void show(Activity activity, LinkService service) {
-        if (Catalog.porsche() && service.cableLink() != null && service.cableLink().cableReady()) { CableCodesDialog.show(activity, service); return; }     // cable on: codes per module, read only
+        if (Catalog.porsche() && service.cableLink() != null && service.cableLink().usable()) { CableCodesDialog.show(activity, service); return; }     // cable on: codes per module, read only
         new CodesDialog(activity, service).open();
     }
 

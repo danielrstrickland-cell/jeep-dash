@@ -43,22 +43,40 @@ final class CableCodesDialog {
             t.setText("The cable link is not running. Turn it on in USB cable test (Use the cable for gauges and codes), with the cable plugged in.");
             return;
         }
-        t.setText("Whole-car check: reading every module through the cable (about a minute)…");
-        android.content.SharedPreferences prefs = a.getSharedPreferences("carcheck", Activity.MODE_PRIVATE);
-        link.readCodes(chk -> {
-            CarCheck.Check prev = CarCheck.decode(prefs.getString("last", null));
-            String rep = CarCheck.report(chk, prev);
-            prefs.edit().putString("last", CarCheck.encode(chk)).apply();          // the next check compares with this one
-            report[0] = rep;
-            String name = LogNames.named(Catalog.vehicle(), "car-check-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date(chk.timeMs)) + ".txt");
-            saved[0] = DriveLogStore.saveText(a, name, rep);
-            savedName[0] = name;
-            t.setText(rep + "Saved as " + name + ".");
-            d.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
-        });
         final CableLink l = link;
+        final android.content.SharedPreferences prefs = a.getSharedPreferences("carcheck", Activity.MODE_PRIVATE);
+        final boolean[] asked = {false};
+        final long[] since = {System.currentTimeMillis()};
         final Runnable[] tick = new Runnable[1];
-        tick[0] = () -> { if (report[0] == null && d.isShowing()) { t.setText("Whole-car check: " + l.status()); t.postDelayed(tick[0], 500); } };
-        t.postDelayed(tick[0], 500);
+        tick[0] = () -> {
+            if (report[0] != null || !d.isShowing()) return;
+            if (!asked[0]) {
+                if (l.cableReady()) {                              // the link is up (it takes a moment after a test or a plug-in)
+                    asked[0] = true;
+                    l.readCodes(chk -> {
+                        CarCheck.Check prev = CarCheck.decode(prefs.getString("last", null));
+                        String rep = CarCheck.report(chk, prev);
+                        prefs.edit().putString("last", CarCheck.encode(chk)).apply();          // the next check compares with this one
+                        report[0] = rep;
+                        String name = LogNames.named(Catalog.vehicle(), "car-check-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date(chk.timeMs)) + ".txt");
+                        saved[0] = DriveLogStore.saveText(a, name, rep);
+                        savedName[0] = name;
+                        t.setText(rep + "Saved as " + name + ".");
+                        d.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
+                    });
+                } else if (System.currentTimeMillis() - since[0] > 25_000) {
+                    report[0] = "";
+                    t.setText("The cable is not ready: " + l.status() + "\n\nNothing was read. Check the cable is plugged in and USB is allowed, then open this again.");
+                    return;
+                } else {
+                    t.setText("Whole-car check: waiting for the cable…\n" + l.status());
+                }
+            } else {
+                t.setText("Whole-car check, reading each module through the cable (about a minute)…\n" + l.status());
+            }
+            t.postDelayed(tick[0], 400);
+        };
+        t.setText("Whole-car check: starting…");
+        t.post(tick[0]);
     }
 }

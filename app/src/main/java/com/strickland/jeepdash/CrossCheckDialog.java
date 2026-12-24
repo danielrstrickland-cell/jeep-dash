@@ -62,7 +62,7 @@ final class CrossCheckDialog {
         }
         if (!service.crossAvailable()) {
             new AlertDialog.Builder(activity).setTitle("Get cross-check data")
-                    .setMessage("The dongle is not connected to the car yet. Check the dongle is plugged in and the car is on, then try again. If it still will not connect, tap Debug test: it saves the whole connection log for Dan.")
+                    .setMessage((service.noDongleWhy().startsWith("The Durametric") ? service.noDongleWhy() + " " : "The dongle is not connected to the car yet. ") + "Check the dongle is plugged in and the car is on, then try again. If it still will not connect, tap Debug test: it saves the whole connection log for Dan.")
                     .setPositiveButton("OK", null).setNegativeButton("Debug test", (d, w) -> debugTest()).show();
             return;
         }
