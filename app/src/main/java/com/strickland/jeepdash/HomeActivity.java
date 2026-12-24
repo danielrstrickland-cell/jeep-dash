@@ -95,17 +95,27 @@ public class HomeActivity extends Activity implements ServiceConnection {
         dp = getResources().getDisplayMetrics().density;
         music = new MusicSession(this, this::refreshMusic);
         layout = HomeLayout.parse(prefs.getString(LAYOUT_PREF, null));
-        try {
-            build();
-        } catch (RuntimeException | LinkageError e) {      // the Cayenne's way back: if Home cannot be built, the gauges open instead
-            if (Catalog.vehicle() != Vehicle.PORSCHE) throw e;
-            startActivity(new Intent(this, SplashActivity.class));
-            finish();
-            return;
-        }
+        if (!safeBuild()) return;
         if (b == null && Intent.ACTION_MAIN.equals(getIntent().getAction())) {
             String again = HomeNav.resumeTarget(this);
             if (again != null) main.post(() -> HomeNav.resume(this, again));
+        }
+    }
+
+    private boolean fellBack;
+
+    /** Builds Home. On the Cayenne, if that throws, the gauges open instead (and nothing else here runs); any other car keeps the crash. */
+    private boolean safeBuild() {
+        try {
+            build();
+            return true;
+        } catch (RuntimeException | LinkageError e) {
+            if (Catalog.vehicle() != Vehicle.PORSCHE) throw e;
+            Diag.info("Home", "could not build Home, opening the gauges: " + e);
+            fellBack = true;
+            startActivity(new Intent(this, SplashActivity.class));
+            finish();
+            return false;
         }
     }
 
@@ -1218,6 +1228,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
     @Override
     protected void onStart() {
         super.onStart();
+        if (fellBack) return;
         started = true;
         try {
             startService(new Intent(this, LinkService.class));          // the link connects from the moment the app opens
@@ -1234,12 +1245,14 @@ public class HomeActivity extends Activity implements ServiceConnection {
     @Override
     protected void onResume() {
         super.onResume();
+        if (fellBack) return;
         HomeLayout now = HomeLayout.parse(prefs.getString(LAYOUT_PREF, null));
-        if (!now.format().equals(layout.format()) || ink.day != dayNow()) { layout = now; build(); }
+        if (!now.format().equals(layout.format()) || ink.day != dayNow()) { layout = now; safeBuild(); }
     }
 
     @Override
     protected void onStop() {
+        if (fellBack) { super.onStop(); return; }
         main.removeCallbacksAndMessages(null);
         music.stop();
         night.stop();
