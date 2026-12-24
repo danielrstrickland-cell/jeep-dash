@@ -102,7 +102,14 @@ final class GpsFeed implements LocationListener {
             if (!locations.getAllProviders().contains(LocationManager.NETWORK_PROVIDER)) return;
             Location last = locations.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
             if (last != null) approx = last;
-            rough = l -> approx = l;
+            // a plain class, not a lambda: before Android 11 LocationListener has four abstract methods, and a lambda
+            // leaves three of them missing (AbstractMethodError the moment the provider is reported off)
+            rough = new LocationListener() {
+                @Override public void onLocationChanged(Location l) { approx = l; }
+                @Override public void onProviderEnabled(String provider) { }
+                @Override public void onProviderDisabled(String provider) { }
+                @Override @SuppressWarnings("deprecation") public void onStatusChanged(String provider, int status, Bundle extras) { }
+            };
             locations.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000, 0, rough, Looper.getMainLooper());
         } catch (RuntimeException e) {
             rough = null;       // no network location on this tablet: the GPS alone

@@ -24,6 +24,9 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Old Android guard (location listeners must work on API 28)
+        run: python3 tools/check_old_android.py
+
       - name: Test core and build the app
         run: |
           set -o pipefail
