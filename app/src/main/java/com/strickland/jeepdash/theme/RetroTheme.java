@@ -327,7 +327,7 @@ public final class RetroTheme implements Theme {
             if (s.nextLook != null) x = button(c, "switch", x, top, s.nextLook, false) - 8;
             x = button(c, "menu", x, top, "SETUP", false) - 8;
             x = button(c, "logs", x, top, "LOGS", false) - 8;
-            if (s.status == LinkService.Status.LIVE) {     // double size, growing upward, so it is easy to hit while driving
+            if (s.status == LinkService.Status.LIVE && !com.strickland.jeepdash.core.Catalog.porsche() && !com.strickland.jeepdash.core.Catalog.silverado()) {     // Jeep only; double size, growing upward, so it is easy to hit while driving
                 float keep = bh;
                 bh = keep * 2;
                 x = button(c, "mark", x, top - keep, "MARK", true) - 8;

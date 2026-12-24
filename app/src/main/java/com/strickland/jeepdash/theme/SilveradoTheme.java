@@ -235,7 +235,6 @@ public final class SilveradoTheme implements Theme {
         boolean live = s.status == LinkService.Status.LIVE;
         x = button(c, "menu", x, top, bh, term ? "MENU" : "≡", false, false) - 8;
         if (term) x = button(c, "switch", x, top, bh, "LOOK", false, false) - 8;
-        x = button(c, "mark", x, top, bh, "MARK", true, !live) - 8;
         if (s.music) x = button(c, "music", x, top, bh, term ? "MUSIC" : "♪", s.musicOpen, false) - 8;
         x = button(c, "codes", x, top, bh, "CODES", false, false) - 8;
 

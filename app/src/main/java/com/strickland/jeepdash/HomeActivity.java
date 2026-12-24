@@ -355,7 +355,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
             service.setRecordAll(!service.recordAll());
             fillToolbar();
         }));
-        toolbar.addView(tool(Tool.FLAG, "Mark", false, v -> {
+        if (jeep()) toolbar.addView(tool(Tool.FLAG, "Mark", false, v -> {          // Jeep only: the Cayenne and Silverado have no Mark button
             if (service == null) { Toast.makeText(this, "Not connected", Toast.LENGTH_SHORT).show(); return; }
             boolean ok = service.mark();
             Toast.makeText(this, ok ? "Marked: 30 s before and after are saved" : "Not marked: no live data yet", Toast.LENGTH_SHORT).show();
