@@ -189,7 +189,8 @@ public class CableTestActivity extends Activity {
         start.setEnabled(false);
         new Thread(() -> {
             String info = String.format(Locale.US, "device %04x:%04x, %s, Android %s (API %d)", d.getVendorId(), d.getProductId(),
-                    d.getProductName() == null ? "" : d.getProductName(), Build.VERSION.RELEASE, Build.VERSION.SDK_INT);
+                    d.getProductName() == null ? "" : d.getProductName(), Build.VERSION.RELEASE, Build.VERSION.SDK_INT)
+                    + "; cable gauges and codes were " + (held == null ? "OFF" : "ON (paused for this test)");
             UsbDeviceConnection conn = usb.openDevice(d);
             if (conn == null) {
                 post("Could not open the cable (Android refused).");

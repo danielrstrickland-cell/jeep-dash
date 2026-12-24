@@ -81,11 +81,19 @@ final class CableLink {
     /** Lets another screen (the cable test) have the cable; waits a moment for this link to let go. */
     void pause() {
         paused = true;
-        long end = System.currentTimeMillis() + 5000;
-        while (!idle && System.currentTimeMillis() < end) { try { Thread.sleep(50); } catch (InterruptedException e) { return; } }
+        try {
+            if (port.tryAcquire(8, java.util.concurrent.TimeUnit.SECONDS)) held = true;     // the link thread lets go of the cable first: exclusive
+        } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 
-    void resume() { paused = false; }
+    void resume() {
+        paused = false;
+        if (held) { held = false; port.release(); }
+    }
+
+    /** Whoever uses the cable holds this: the link thread while it has the cable open, a test or check through pause(). */
+    private final java.util.concurrent.Semaphore port = new java.util.concurrent.Semaphore(1);
+    private volatile boolean held;
 
     void readCodes(CodesCallback cb) { codesWanted = cb; }
 
@@ -99,10 +107,10 @@ final class CableLink {
         activeDirty = true;
     }
 
-    /** True while the engine computer is being read over the cable: the dongle stays out of its way. */
     /** The cable is plugged in and answered its identity queries (the whole-car check can run). */
     boolean cableReady() { return running && cableOk; }
 
+    /** True while the engine computer is being read over the cable: the dongle stays out of its way. */
     boolean engineLive() { return running && engineLive; }
 
     /** Readings taken from the engine over the cable so far (the caller turns this into reads per second). */
@@ -125,7 +133,11 @@ final class CableLink {
         while (running) {
             if (paused) { idle = true; engineLive = false; status = "Cable link paused (cable test is using it)"; sleep(300); continue; }
             CableUsb cable = null;
+            boolean mine = false;
             try {
+                try { mine = port.tryAcquire(300, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (InterruptedException e) { return; }
+                if (!mine) continue;                           // a test or check has the cable
+                if (paused) { port.release(); mine = false; continue; }
                 UsbDevice d = CableUsb.find(usb);
                 if (d == null) { idle = true; engineLive = false; status = "Durametric cable not plugged into this unit"; sleep(2000); continue; }
                 if (!usb.hasPermission(d)) {
@@ -203,6 +215,7 @@ final class CableLink {
                 engine = null;
                 if (cable != null) cable.close();
                 idle = true;                          // only now is the port really free for another screen
+                if (mine) port.release();
             }
         }
         idle = true;

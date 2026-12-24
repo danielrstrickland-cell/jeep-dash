@@ -212,6 +212,9 @@ public final class CableTest {
         return st;
     }
 
+    /** The groups the cluster answered on the car (dash-378 run): 01-11 (0a-0c and 12 may be silent), 32, 33, 3c, 3d, 4a, 4b. */
+    static final int[] CLUSTER_GROUPS = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x32, 0x33, 0x3c, 0x3d, 0x4a, 0x4b};
+
     private void moduleSweep(String name, String connect, String idRead) throws IOException {
         // Engine, Tiptronic and electrical system: the order that worked on dash-373 (ID, tester present, codes, groups, close).
         // The cluster stops answering group reads once its codes were read in the same session, so it goes the way Durametric does:
@@ -236,7 +239,9 @@ public final class CableTest {
         int answered = 0, silent = 0, silentTotal = 0;
         long answeredMs = 0;
         StringBuilder groups = new StringBuilder();
-        for (int g = FIRST_GROUP; g <= LAST_GROUP; g++) {
+        int[] list = groupsFirst ? CLUSTER_GROUPS : null;          // the cluster drops its session when a long run of groups goes unanswered
+        for (int gi = 0; list == null ? gi + FIRST_GROUP <= LAST_GROUP : gi < list.length; gi++) {
+            int g = list == null ? gi + FIRST_GROUP : list[gi];
             long t2 = System.currentTimeMillis();
             byte[] r = ask(String.format(Locale.US, "03 82 21 %02x", g), 400);
             if (r == null) {
