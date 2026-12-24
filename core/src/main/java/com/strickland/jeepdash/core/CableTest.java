@@ -9,7 +9,7 @@ import java.util.Locale;
  * Read-only test of the Durametric USB cable (USB serial 0483:5740) from the Cayenne's head unit. It sends only what the
  * Dec 23 captures show the cable and the car answering: the cable's own identity queries, the connect message to the
  * instrument cluster (which also asks the cluster to identify itself), tester-present, the cluster's read-measured-group
- * requests for groups 04 (battery volts) and 33 (boost count), and the closing message. Every frame is checked against
+ * requests for groups 01 to ff (services 21 only reads), and the closing message. Every frame is checked against
  * that list before it is written; anything else throws and is never sent. It never sends the cable's 128-byte 01 41
  * block query or its 06 06 setup command: if the cable does not answer without them, the test stops and says so.
  * Nothing here clears, codes or writes anything in the car.
@@ -23,14 +23,19 @@ public final class CableTest {
 
     // what the captures show (hex, space separated)
     static final String[] CABLE_IDENTITY = {"01 03", "02 40 00", "02 12 00", "01 02", "02 32 00"};
-    /** The cluster's connect message with its identity request inside, as Durametric sent it. */
-    static final String CLUSTER_CONNECT = "1b 81 06 00 00 00 00 00 00 02 97 61 f1 05 05 02 02 00 00 00 00 02 1a 9b 00 00 00 00";
-    static final String[] CONNECTS = {
-            "1a 81 06 00 00 00 00 00 00 01 10 10 f1 00 05 01 01 00 00 00 00 01 81 00 00 00 00",   // engine computer
-            CLUSTER_CONNECT,
-            "1a 81 06 00 00 00 00 00 00 02 02 1a f1 00 05 01 01 00 00 00 00 01 81 00 00 00 00"};   // Tiptronic
+    /**
+     * Modules whose connect message the captures show, as data: name, then the message exactly as Durametric sent it. To add a
+     * module from a new capture, add one line here (copy the 1a/1b 81 06 ... message from the capture, nothing guessed).
+     * The cluster's message already asks for its identity; the others only start the session.
+     */
+    static final String[][] MODULES = {
+            {"Engine computer (ME 7.1.1)", "1a 81 06 00 00 00 00 00 00 01 10 10 f1 00 05 01 01 00 00 00 00 01 81 00 00 00 00"},
+            {"Instrument cluster", "1b 81 06 00 00 00 00 00 00 02 97 61 f1 05 05 02 02 00 00 00 00 02 1a 9b 00 00 00 00"},
+            {"Tiptronic", "1a 81 06 00 00 00 00 00 00 02 02 1a f1 00 05 01 01 00 00 00 00 01 81 00 00 00 00"}};
     static final String ID_READ = "03 82 1a 9b", TESTER_PRESENT = "02 82 3e", STOP = "02 82 82";
     static final int VOLTS_GROUP = 0x04, BOOST_GROUP = 0x33;
+    /** Read-only sweep of the measured-value groups (service 21), each module. */
+    static final int FIRST_GROUP = 0x01, LAST_GROUP = 0xff, SILENT_LIMIT = 8;
 
     private static byte[] hex(String s) {
         String[] p = s.split(" ");
@@ -50,11 +55,10 @@ public final class CableTest {
         if (f == null || f.length == 0) return false;
         String h = hexOf(f);
         for (String s : CABLE_IDENTITY) if (s.equals(h)) return true;
-        for (String s : CONNECTS) if (s.equals(h)) return true;
+        for (String[] m : MODULES) if (m[1].equals(h)) return true;
         if (ID_READ.equals(h) || TESTER_PRESENT.equals(h) || STOP.equals(h)) return true;
-        // read measured group: 03 82 21 gg, and only the two groups this test reads
-        return f.length == 4 && (f[0] & 0xff) == 3 && (f[1] & 0xff) == 0x82 && (f[2] & 0xff) == 0x21
-                && ((f[3] & 0xff) == VOLTS_GROUP || (f[3] & 0xff) == BOOST_GROUP);
+        // read measured group: 03 82 21 gg (service 21 only reads)
+        return f.length == 4 && (f[0] & 0xff) == 3 && (f[1] & 0xff) == 0x82 && (f[2] & 0xff) == 0x21 && (f[3] & 0xff) >= FIRST_GROUP;
     }
 
     public interface Listener { void line(String text); }
@@ -97,6 +101,8 @@ public final class CableTest {
         }
     }
 
+    private final List<String> summary = new ArrayList<>();
+
     private boolean steps0() throws IOException {
         say("1. The cable's own identity (five short queries)");
         for (String q : CABLE_IDENTITY) {
@@ -104,39 +110,64 @@ public final class CableTest {
             if (r == null) return fail("cable identity " + q, "the cable did not answer. Durametric also sends other start-up commands first (not sent here); the test stops instead of sending them");
             say("   " + q + "  ->  " + hexOf(r));
         }
-        say("2. Connect to the instrument cluster (asks it to identify itself)");
-        byte[] c = ask(CLUSTER_CONNECT, 6000);
-        if (c == null) return fail("cluster connect", "no answer within 6 s (cluster not reachable on this wire, or the cable wants its other start-up first)");
-        if (c.length < 3 || (c[1] & 0xff) != 0x81) return fail("cluster connect", "unexpected answer " + hexOf(c));
-        say("   answer: " + hexOf(c));
-        byte[] id = ask(ID_READ, 3000);
-        if (id == null) return fail("cluster identity", "no answer");
-        say("   cluster identity: " + hexOf(id));
-        say("3. Tester present");
-        byte[] tp = ask(TESTER_PRESENT, 2000);
-        if (tp == null || tp.length < 3 || (tp[2] & 0xff) != 0x7e) return fail("tester present", tp == null ? "no answer" : "answer " + hexOf(tp));
-        say("   ok");
-        say("4. Battery volts (cluster group 04), five reads");
-        for (int i = 0; i < 5; i++) {
-            byte[] r = ask("03 82 21 04", 2000);
-            Double v = voltsFrom(r);
-            if (v == null) return fail("battery volts", r == null ? "no answer" : "answer " + hexOf(r));
-            volts.add(v);
+        int n = 2;
+        for (String[] m : MODULES) {
+            say(n++ + ". " + m[0]);
+            moduleSweep(m[0], m[1]);
+            if (stopped) return false;
         }
-        say("   " + fmtList(volts, "V", "%.1f"));
-        say("5. Boost (cluster group 33), five reads");
-        for (int i = 0; i < 5; i++) {
-            byte[] r = ask("03 82 21 33", 2000);
-            Double b = boostFrom(r);
-            if (b == null) return fail("boost", r == null ? "no answer" : "answer " + hexOf(r));
-            boostBar.add(b);
-        }
-        say("   " + fmtList(boostBar, "bar", "%.3f"));
-        say("6. Close the session");
-        byte[] s = ask(STOP, 2000);
-        say("   " + (s == null ? "no answer (the car times out by itself)" : hexOf(s)));
-        say("ALL STEPS PASSED");
+        say("ALL STEPS DONE");
         return true;
+    }
+
+    private void moduleSweep(String name, String connect) throws IOException {
+        byte[] c = ask(connect, 6000);
+        if (c == null || c.length < 3 || (c[1] & 0xff) != 0x81) {
+            String why = c == null ? "no answer within 6 s" : "answer " + hexOf(c);
+            say("   did not connect (" + why + "); skipped, nothing else sent to it");
+            summary.add(name + ": not connected (" + why + ")");
+            return;
+        }
+        say("   connected: " + hexOf(c));
+        byte[] id = ask(ID_READ, 3000);
+        say("   identity: " + (id == null ? "(no answer)" : hexOf(id) + "  \"" + ascii(id) + "\""));
+        byte[] tp = ask(TESTER_PRESENT, 2000);
+        if (tp == null || tp.length < 3 || (tp[2] & 0xff) != 0x7e) {
+            say("   tester present: " + (tp == null ? "no answer" : hexOf(tp)) + " (carrying on with reads)");
+        }
+        int answered = 0, silent = 0, silentTotal = 0;
+        StringBuilder groups = new StringBuilder();
+        for (int g = FIRST_GROUP; g <= LAST_GROUP; g++) {
+            byte[] r = ask(String.format(Locale.US, "03 82 21 %02x", g), 400);
+            if (r == null) {
+                silentTotal++;
+                if (++silent >= SILENT_LIMIT) {            // a module may just ignore groups it does not have: only a dead session ends the sweep
+                    byte[] alive = ask(TESTER_PRESENT, 1500);
+                    if (alive == null || silentTotal > 150) { say("   session stopped answering at group " + hex2(g) + ": sweep ended"); break; }
+                    silent = 0;
+                }
+                continue;
+            }
+            silent = 0;
+            if (r.length > 3 && (r[1] & 0xff) == 0x82 && (r[2] & 0xff) == 0x61) {
+                answered++;
+                groups.append(hex2(g)).append(' ');
+                if (name.startsWith("Instrument") && g == VOLTS_GROUP) { Double v = voltsFrom(r); if (v != null) volts.add(v); }
+                if (name.startsWith("Instrument") && g == BOOST_GROUP) { Double b = boostFrom(r); if (b != null) boostBar.add(b); }
+            }
+        }
+        say("   groups that answered (" + answered + "): " + groups.toString().trim());
+        byte[] s = ask(STOP, 2000);
+        say("   closed: " + (s == null ? "no answer" : hexOf(s)));
+        summary.add(name + ": connected, " + answered + " groups answered" + (id == null ? "" : ", id " + ascii(id)));
+    }
+
+    private static String hex2(int g) { return String.format(Locale.US, "%02x", g); }
+
+    private static String ascii(byte[] f) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 4; i < f.length; i++) { int c = f[i] & 0xff; sb.append(c >= 32 && c < 127 ? (char) c : '.'); }
+        return sb.toString().trim();
     }
 
     private static String fmtList(List<Double> l, String unit, String fmt) {
@@ -173,6 +204,9 @@ public final class CableTest {
         sb.append("# Durametric cable test (read only), Cayenne head unit\n");
         sb.append("# ").append(deviceInfo).append('\n');
         sb.append("# result: ").append(stopped ? "STOPPED, " + stopReason : "all steps passed").append('\n');
+        for (String x : summary) sb.append("# ").append(x).append('\n');
+        if (!volts.isEmpty()) sb.append("# cluster battery ").append(String.format(Locale.US, "%.1f V", volts.get(0))).append('\n');
+        if (!boostBar.isEmpty()) sb.append("# cluster boost ").append(String.format(Locale.US, "%.3f bar", boostBar.get(0))).append('\n');
         sb.append("# not sent on purpose: the cable's 01 41 block query and its 06 06 setup command\n\n");
         for (String s : steps) sb.append(s).append('\n');
         sb.append("\n# every frame (hex), > to the cable, < from it\n");

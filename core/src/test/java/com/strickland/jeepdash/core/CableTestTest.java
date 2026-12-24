@@ -28,9 +28,11 @@ public final class CableTestTest {
         r.answers.put("02 12 00", "02 12 01");
         r.answers.put("01 02", "09 02 32 34 2d 30 38 2d 31 36");
         r.answers.put("02 32 00", "03 32 00 32");
-        r.answers.put(CableTest.CLUSTER_CONNECT, "31 81 5a 9b 37 4c 35 39 32 30 39 38 30 41 20 20 32 36 31 30 03 00 1c 2e 00 00 00 00 30 39 4b 4f 4d 42 49 49 4e 53 54 52 55 4d 45 4e 54 20 52 42 34 20");
+        r.answers.put(CableTest.MODULES[1][1], "31 81 5a 9b 37 4c 35 39 32 30 39 38 30 41 20 20 32 36 31 30 03 00 1c 2e 00 00 00 00 30 39 4b 4f 4d 42 49 49 4e 53 54 52 55 4d 45 4e 54 20 52 42 34 20");
         r.answers.put("03 82 1a 9b", "31 82 5a 9b 37 4c 35 39 32 30 39 38 30 41 20 20 32 36 31 30 03 00 1c 2e 00 00 00 00 30 39 4b 4f 4d 42 49 49 4e 53 54 52 55 4d 45 4e 54 20 52 42 34 20");
         r.answers.put("02 82 3e", "02 82 7e");
+        r.answers.put(CableTest.MODULES[0][1], "04 81 c1 ef 8f");
+        r.answers.put(CableTest.MODULES[2][1], "04 81 c1 ef 8f");
         r.answers.put("03 82 21 04", "1b 82 61 04 06 64 8a 25 00 00 25 00 00 25 00 00 25 01 f3 25 01 f5 25 01 f9 25 01 a0");
         r.answers.put("03 82 21 33", "06 82 61 33 53 00 0d");
         r.answers.put("02 82 82", "02 82 c2");
@@ -41,6 +43,7 @@ public final class CableTestTest {
         Replay r = captured();
         CableTest t = new CableTest(r, null);
         T.ok(t.run(), "all steps pass: " + t.stopReason());
+        T.ok(r.sent.contains(CableTest.MODULES[0][1]) && r.sent.contains(CableTest.MODULES[1][1]) && r.sent.contains(CableTest.MODULES[2][1]), "tried engine, cluster and Tiptronic in one run");
         T.near(13.8, t.volts().get(0), 0.001, "cluster battery 13.8 V");
         T.near(13 * 0.045, t.boostBar().get(0), 1e-9, "13 counts = 0.585 bar");
         for (String s : r.sent) T.ok(CableTest.allowed(hexBytes(s)), "only allowed frames were sent: " + s);
@@ -60,17 +63,19 @@ public final class CableTestTest {
 
     public static void stopsWhenTheClusterDoesNotAnswer() {
         Replay r = captured();
-        r.answers.remove(CableTest.CLUSTER_CONNECT);
+        r.answers.remove(CableTest.MODULES[1][1]);
         CableTest t = new CableTest(r, null);
-        T.ok(!t.run(), "cluster silent: stop");
-        T.ok(t.stopReason().startsWith("cluster connect"), t.stopReason());
+        T.ok(t.run(), "a silent module is skipped, the run goes on");
+        T.ok(t.report("x").contains("Instrument cluster: not connected"), "the report says so");
+        T.ok(t.volts().isEmpty(), "no cluster values then");
     }
 
     public static void everythingElseIsRefusedBeforeItIsWritten() {
-        String[] bad = {"01 41", "06 06 00 f0 01 08 01", "02 82 10 85", "04 82 31 01 00 00", "03 82 21 05", "03 82 14 ff", "03 82 2e 00", "02 82 11", "1a 81 06 00"};
+        String[] bad = {"01 41", "06 06 00 f0 01 08 01", "02 82 10 85", "04 82 31 01 00 00", "03 82 14 ff", "03 82 2e 00", "02 82 11", "1a 81 06 00"};
         for (String b : bad) T.ok(!CableTest.allowed(hexBytes(b)), "refused: " + b);
-        T.ok(CableTest.allowed(hexBytes("03 82 21 33")) && CableTest.allowed(hexBytes("03 82 21 04")), "the two group reads are allowed");
-        for (String c : CableTest.CONNECTS) T.ok(CableTest.allowed(hexBytes(c)), "captured connect is allowed");
+        T.ok(CableTest.allowed(hexBytes("03 82 21 33")) && CableTest.allowed(hexBytes("03 82 21 a1")), "group reads are allowed");
+        T.ok(!CableTest.allowed(hexBytes("03 82 21 00")), "group 00 is not a group");
+        for (String[] c : CableTest.MODULES) T.ok(CableTest.allowed(hexBytes(c[1])), "captured connect is allowed: " + c[0]);
     }
 
     private static byte[] hexBytes(String s) {

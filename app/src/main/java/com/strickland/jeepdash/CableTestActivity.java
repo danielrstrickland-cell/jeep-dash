@@ -70,7 +70,7 @@ public class CableTestActivity extends Activity {
         head.setTextSize(20);
         root.addView(head);
         TextView how = new TextView(this);
-        how.setText("Take the dongle off the car's diagnostic plug. Plug the Durametric cable into this unit's USB port and into the car, key on. Tap Start; Allow the USB question. It only reads: the cable's identity, then the instrument cluster's battery volts and boost.");
+        how.setText("Take the dongle off the car's diagnostic plug. Plug the Durametric cable into this unit's USB port and into the car, key on. Tap Start; Allow the USB question. One tap does it all, about a minute or two, and only reads: the cable's identity, then the engine computer, instrument cluster and Tiptronic (their identity and every value group that answers). One report is saved.");
         how.setTextColor(Color.LTGRAY);
         how.setTextSize(14);
         root.addView(how);

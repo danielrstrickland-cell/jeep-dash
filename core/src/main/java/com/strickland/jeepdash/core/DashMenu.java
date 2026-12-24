@@ -148,7 +148,7 @@ public final class DashMenu {
         if (s.vehicle == Vehicle.SILVERADO) diag.add(new Entry(FIND_LINK, "Find truck link only (Silverado)"));
         if (s.vehicle == Vehicle.SILVERADO) diag.add(new Entry(SCAN_GM, "Scan GM values only (Silverado)"));
         if (s.linked && s.vehicle == Vehicle.PORSCHE) diag.add(new Entry(CROSS, "GET CROSS-CHECK DATA (guided, 5 minutes, after Durametric)"));
-        if (s.vehicle == Vehicle.PORSCHE) diag.add(new Entry(CABLE_TEST, "USB cable test (Durametric cable plugged into this unit, reads only)"));
+        if (s.vehicle == Vehicle.PORSCHE) diag.add(new Entry(CABLE_TEST, "USB CABLE TEST (Durametric cable in this unit, one tap, reads only)"));
         if (s.linked && s.codes) diag.add(new Entry(CODES, "Trouble codes (read and clear)"));
         if (s.linked) diag.add(new Entry(TUNE_LOG, "Tune log"));
         diag.add(new Entry(NORMAL, s.normalProgress == null ? "Normal readings"
