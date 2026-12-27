@@ -76,6 +76,7 @@ final class FuelDialog {
                 .setView(scroll)
                 .setPositiveButton("Calibrate", (dlg, w) -> {
                     double was = fuel.factor();
+                    Double levelWas = fuel.levelGal();
                     double odo = parse(miles.getText().toString());
                     double pump = parse(pumped.getText().toString());
                     boolean byMiles = odo > 0;
@@ -98,13 +99,17 @@ final class FuelDialog {
                     }
                     fuel.setFactor(now);
                     fuel.startFill();
+                    fuel.setLevel(fuel.tankGal());
                     FuelStore.save();
                     onChanged.run();
+                    String lv = levelWas == null ? "" : String.format(Locale.US, " Before the fill-up the dash thought %.1f gal "
+                            + "were left; the pump says %.1f.", levelWas, Math.max(0, fuel.tankGal() - pump));
                     message(a, "Calibrated", String.format(Locale.US, "Fuel figures are now multiplied by %.2f (they were "
-                            + "multiplied by %.2f). Counting starts again from this fill-up.", now, was));
+                            + "multiplied by %.2f). Counting starts again from this fill-up.", now, was) + lv);
                 })
                 .setNeutralButton("Start from this fill-up", (dlg, w) -> {
                     fuel.startFill();
+                    fuel.setLevel(fuel.tankGal());
                     FuelStore.save();
                     onChanged.run();
                 })

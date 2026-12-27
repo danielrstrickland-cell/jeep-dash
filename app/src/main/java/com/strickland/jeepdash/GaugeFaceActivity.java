@@ -25,6 +25,7 @@ import android.widget.TextView;
 import com.strickland.jeepdash.HomeGlassUi.Glass;
 import com.strickland.jeepdash.HomeGlassUi.Ink;
 import com.strickland.jeepdash.core.Catalog;
+import com.strickland.jeepdash.core.FuelUse;
 import com.strickland.jeepdash.core.Param;
 import com.strickland.jeepdash.core.Units;
 
@@ -43,6 +44,9 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
     private static final int BLUE = 0xFF5A8CFF, PURPLE = 0xFFA678FF, GREEN = 0xFF3DDC84;
     private static final long TICK_MS = 250;
 
+    /** Not a reading from the car: gallons left worked out by FuelUse from what you entered (tap the tile to set it). */
+    private static final String FUEL_LEFT = "fuel_left";
+
     /** id, title, unit shown, decimals, thousands separator, accent, bar from/to (in the shown unit), size class (0 hero, 1 medium, 2 small). */
     private static final Object[][] JEEP_TILES = {
             {"speed", "Speed", "mph", 0, false, BLUE, 0.0, 120.0, 0},
@@ -54,12 +58,13 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
             {"ltft", "Fuel trim", "%", 1, false, GREEN, -25.0, 25.0, 2},
             {"throttle", "Throttle", "%", 0, false, BLUE, 0.0, 100.0, 3},
             {"load", "Engine load", "%", 0, false, PURPLE, 0.0, 100.0, 3},
+            {FUEL_LEFT, "Fuel left (estimate)", "gal", 1, false, 0xFFFFB020, 0.0, 23.0, 3},
     };
 
     /** The Cayenne has no manifold pressure or long-term trim of the Jeep's kind: boost (combined) and the bank 1 trim take their places. */
     private static Object[][] tiles() {
         if (!Catalog.porsche()) return JEEP_TILES;
-        Object[][] t = new Object[JEEP_TILES.length][];
+        Object[][] t = new Object[JEEP_TILES.length - 1][];       // no calculated tank level on the Cayenne's page
         for (int i = 0; i < t.length; i++) {
             Object[] o = JEEP_TILES[i].clone();
             if ("map_kpa".equals(o[0])) { o[0] = "boost_c"; o[1] = "Boost"; o[2] = "psi"; o[6] = -15.0; o[7] = 20.0; }
@@ -175,7 +180,7 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
         final double from, to;
         final int accent, cls;
         final LinearLayout view;
-        final TextView value;
+        final TextView value, unitView;
         final Bar bar;
         String shown = "";
 
@@ -209,16 +214,19 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
             u.setText(unit);
             u.setTextColor(ink.faint);
             u.setTextSize(cls == 0 ? 20 : 15);
+            unitView = u;
             u.setPadding(px(8), 0, 0, px(cls == 0 ? 14 : 6));
             line.addView(u, new LinearLayout.LayoutParams(-2, -2));
             LinearLayout.LayoutParams lpLine = new LinearLayout.LayoutParams(-1, 0, 1f);
             view.addView(line, lpLine);
             bar = new Bar(GaugeFaceActivity.this, ink, accent);
             view.addView(bar, new LinearLayout.LayoutParams(-1, px(5)));
+            if (FUEL_LEFT.equals(id)) view.setOnClickListener(v -> FuelLevelDialog.show(GaugeFaceActivity.this, GaugeFaceActivity.this::refresh));
         }
 
         /** The value in the shown unit, or null when there is no fresh reading. */
         Double read() {
+            if (FUEL_LEFT.equals(id)) return FuelStore.get(GaugeFaceActivity.this).levelGal();
             if (service == null) return null;
             Double v = service.values().get(id, LinkService.now());
             if (v == null) return null;
@@ -232,6 +240,15 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
             String s = v == null ? "–" : String.format(Locale.US, thousands ? "%,." + fmt.substring(2, 3) + "f" : fmt, v);
             if (v != null && fmt.equals("%.1f") && (id.equals("ltft") || id.equals("trim_1")) && v > 0) s = "+" + s;
             if (!s.equals(shown)) { shown = s; value.setText(s); }
+            if (FUEL_LEFT.equals(id)) {
+                FuelUse f = FuelStore.get(GaugeFaceActivity.this);
+                Double range = f.rangeMiles();
+                String u = v == null ? "tap to set" : "gal" + (range == null ? "" : " · ~" + Math.round(range / 5) * 5 + " mi")
+                        + (f.levelIncomplete() ? " · may be less" : "");
+                if (!u.contentEquals(unitView.getText())) unitView.setText(u);
+                bar.set(v == null ? 0 : v / f.tankGal());
+                return;
+            }
             bar.set(v == null ? 0 : (v - from) / (to - from));
         }
     }
@@ -298,8 +315,9 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
     public void onServiceConnected(ComponentName name, IBinder binder) {
         service = ((LinkService.LocalBinder) binder).service();
         Set<String> want = new LinkedHashSet<>();
-        for (Object[] t : TILES) want.add((String) t[0]);
+        for (Object[] t : TILES) if (!FUEL_LEFT.equals(t[0])) want.add((String) t[0]);
         service.setActiveParams(want);
+        service.refreshActive();
         refresh();
     }
 

@@ -143,9 +143,53 @@ public class FuelUseTest {
         T.ok(f.fillStarted(), "saved mark");
     }
 
+    /** Idle from the Dec 17 to 25 drive logs: about 700 rpm, 45 kPa, 86 F, throttle about 20 %. */
+    public static void jeepAirFuelMatchesTheLoggedIdle() {
+        Double lb = FuelUse.jeepAirLbH(700.0, 45.0, 86.0, 20.0);
+        T.near(7.5, lb, 0.8, "idle burns about 7.5 lb/h");
+        double gph = lb / FuelUse.LB_PER_GAL;
+        T.ok(gph > 1.0 && gph < 1.5, "idle is a little over a gallon an hour, as the logs gave: " + gph);
+        T.eq(null, FuelUse.jeepAirLbH(700.0, null, 86.0, 20.0), "no MAP reading, no fuel figure");
+        T.near(0, FuelUse.jeepAirLbH(2000.0, 22.0, 90.0, 14.0), 0, "closed throttle on decel at 2000 rpm: fuel cut");
+        T.ok(FuelUse.jeepAirLbH(2000.0, 45.0, 90.0, 14.0) > 0, "closed throttle but vacuum not high: still fuelling");
+        T.ok(FuelUse.jeepAirLbH(2000.0, 22.0, 90.0, 30.0) > 0, "throttle open: fuelling");
+    }
+
+    public static void theCalculatedLevelDropsWithTheFuelBurntAndStaysPut() {
+        FuelUse f = new FuelUse();
+        T.eq(null, f.levelGal(), "no level until one is entered");
+        T.ok(!f.counting(), "nothing counts yet");
+        f.setLevel(10);
+        T.ok(f.counting(), "entering a level starts counting");
+        long t = 0;
+        for (int i = 0; i < 36000; i++) { t += 100; f.jeepAir(700.0, 45.0, 86.0, 20.0, 0.0, t); }   // an hour idling
+        double burnt = 10 - f.levelGal();
+        T.ok(burnt > 1.0 && burnt < 1.5, "an hour of idle takes off a gallon and a bit: " + burnt);
+        double before = f.levelGal();
+        f.jeepAir(null, null, null, null, 0.0, t + 100);
+        T.near(before, f.levelGal(), 0, "a missing reading takes nothing off");
+        f.takeOff(100);
+        T.near(0, f.levelGal(), 0, "never below empty");
+        f.setLevel(99);
+        T.near(FuelUse.DEFAULT_TANK_GAL, f.levelGal(), 0, "never above the tank");
+        f.setTankGal(20);
+        T.near(20, f.levelGal(), 0, "a smaller tank cuts the level to fit");
+    }
+
+    public static void theLevelSurvivesASaveAndRange() {
+        FuelUse f = new FuelUse();
+        f.restoreLevel(true, 8.5, 23, 600_000, 30_000);
+        T.near(8.5, f.levelGal(), 0, "saved level");
+        T.eq(null, f.rangeMiles(), "no range until the economy is learned");
+        f.restore(1, 4, true, 0, 0);
+        f.restoreMiles(60);
+        T.near(15, f.learnedMpg(), 0.01, "60 miles on 4 gal");
+        T.near(127.5, f.rangeMiles(), 0.01, "8.5 gal at 15 mpg");
+    }
+
     public static void inputsArePolledOnlyWhenNeeded() {
         T.eq(Arrays.asList("maf", "lambda_r", "lambda_l", "speed"), FuelUse.inputs(true), "the Cayenne's");
-        T.eq(Arrays.asList("inj_ms", "rpm", "speed"), FuelUse.inputs(false), "the Jeep's");
+        T.eq(Arrays.asList("rpm", "map_kpa", "iat", "throttle", "speed"), FuelUse.inputs(false), "the Jeep's");
         T.ok(!FuelUse.needsInputs(new HashSet<>(Arrays.asList("rpm", "coolant")), false), "no fuel gauge, no fill-up");
         T.ok(FuelUse.needsInputs(Collections.emptySet(), true), "a fill-up period is running");
         for (String id : new String[]{"mpg", "mpg_avg", "fuel_used", "fuel_gph"})

@@ -28,6 +28,18 @@ public final class FuelUse {
      * timing reading) through the factor. {@link InjectorFlow} offers the same sum uncalibrated, as its own gauge.
      */
     static final double JEEP_INJECTOR_LB_H = 24;
+    /**
+     * The Jeep's fuel from the air it breathes (its injector time and fuel-sender readings never came back in the real
+     * drive logs): intake events a second (rpm / 120) x 5.9 L x volumetric efficiency x air density from MAP and intake
+     * temperature, divided by 14.7 (closed loop holds that mix). The efficiency is an assumed flat figure; the fill-up
+     * calibration factor corrects it. Closed throttle at speed with high vacuum is a decel fuel cut: nothing burnt.
+     */
+    public static final double JEEP_LITRES = 5.9, JEEP_VE = 0.80;
+    static final double AIR_GAS_CONSTANT = 287.05;              // J per kg per K
+    static final double LB_PER_KG = 2.2046;
+    /** From the real logs: a closed throttle reads about 14 %; high vacuum on decel is under 32 kPa. */
+    public static final double CLOSED_THROTTLE_PCT = 16, CUT_MIN_RPM = 1500, CUT_MAX_MAP_KPA = 32;
+    public static final double DEFAULT_TANK_GAL = 23, MAX_TANK_GAL = 40;
     static final double LAMBDA_LOW = 0.5, LAMBDA_HIGH = 2.5;       // anything outside is not a real reading
     /** A reading older than this is not used; a step between readings longer than this adds nothing. */
     public static final long GAP_MS = 2000;
@@ -49,7 +61,7 @@ public final class FuelUse {
     private static final List<String> SILVERADO_INPUTS = Collections.unmodifiableList(
             Arrays.asList("maf", "speed"));
     private static final List<String> JEEP_INPUTS = Collections.unmodifiableList(
-            Arrays.asList("inj_ms", "rpm", "speed"));
+            Arrays.asList("rpm", "map_kpa", "iat", "throttle", "speed"));
     private static final long NEVER = Long.MIN_VALUE / 2;          // halved so "now - NEVER" cannot overflow
 
     private double factor = 1;
@@ -61,6 +73,9 @@ public final class FuelUse {
     private long lastKnownMphMs = NEVER;
     private boolean fillStarted;
     private long driveStart;
+    private boolean levelOn;
+    private double levelGal, tankGal = DEFAULT_TANK_GAL;
+    private long levelMovingMs, levelMissingMs;
 
     /** What the values worked out here are made from, on each car. */
     public static List<String> inputs(boolean porsche) { return porsche ? PORSCHE_INPUTS : JEEP_INPUTS; }
@@ -134,6 +149,22 @@ public final class FuelUse {
         sample(lb, mph, nowMs);
     }
 
+    /** The Jeep from its air: see {@link #JEEP_VE}. Any missing reading means no fuel figure for that moment. */
+    public synchronized void jeepAir(Double rpm, Double mapKpa, Double iatF, Double throttlePct, Double mph, long nowMs) {
+        sample(jeepAirLbH(rpm, mapKpa, iatF, throttlePct), mph, nowMs);
+    }
+
+    /** Fuel lb/h before the calibration factor; null when a reading is missing. */
+    public static Double jeepAirLbH(Double rpm, Double mapKpa, Double iatF, Double throttlePct) {
+        if (rpm == null || mapKpa == null || iatF == null || throttlePct == null) return null;
+        if (rpm < 0 || mapKpa <= 0) return 0.0;
+        if (throttlePct < CLOSED_THROTTLE_PCT && rpm >= CUT_MIN_RPM && mapKpa < CUT_MAX_MAP_KPA) return 0.0;
+        double kelvin = (iatF - 32) / 1.8 + 273.15;
+        double kgPerM3 = mapKpa * 1000 / (AIR_GAS_CONSTANT * kelvin);
+        double airKgS = rpm / 120 * JEEP_LITRES / 1000 * JEEP_VE * kgPerM3;
+        return airKgS * 3600 * LB_PER_KG / AIR_PER_FUEL;
+    }
+
     private static boolean plausible(Double lambda) {
         return lambda != null && lambda >= LAMBDA_LOW && lambda <= LAMBDA_HIGH;
     }
@@ -149,6 +180,10 @@ public final class FuelUse {
                 boolean missing = dt > GAP_MS || g == null || gph == null;
                 driveMovingMs += counted;
                 if (missing) driveMissingMs += counted;
+                if (levelOn) {
+                    levelMovingMs += counted;
+                    if (missing) levelMissingMs += counted;
+                }
                 if (fillStarted) {
                     fillMovingMs += counted;
                     if (missing) fillMissingMs += counted;
@@ -166,6 +201,7 @@ public final class FuelUse {
                 double used = (g + gph) / 2 * hours;
                 driveGal += used;
                 if (fillStarted) fillGal += used;
+                if (levelOn) levelGal = Math.max(0, levelGal - used);
             }
             if (speedOk) driveMiles += (mphNow + mph) / 2 * hours;
             // miles with fuel counted too: what the fill-up's gallons actually cover
@@ -234,6 +270,64 @@ public final class FuelUse {
     /** The share of the moving time since the fill-up with no fresh fuel readings, 0..1. */
     public synchronized double fillMissingShare() {
         return fillMovingMs == 0 ? 0 : (double) fillMissingMs / fillMovingMs;
+    }
+
+    // ---- the calculated tank level ----
+
+    /** True once a level was entered: fuel is then counted for every drive. */
+    public synchronized boolean levelOn() { return levelOn; }
+
+    /** Whether fuel has to be counted for every drive: a fill-up period or a tank level is running. */
+    public synchronized boolean counting() { return fillStarted || levelOn; }
+
+    /** Gallons the dash thinks are left (an estimate); null when no level was entered. */
+    public synchronized Double levelGal() { return levelOn ? levelGal : null; }
+
+    public synchronized double tankGal() { return tankGal; }
+
+    public synchronized void setTankGal(double gal) {
+        tankGal = Math.max(1, Math.min(MAX_TANK_GAL, gal));
+        if (levelOn) levelGal = Math.min(levelGal, tankGal);
+    }
+
+    /** The owner says this many gallons are in the tank now (from a fill-up, the gauge, a dipstick): counting restarts. */
+    public synchronized void setLevel(double gal) {
+        levelOn = true;
+        levelGal = Math.max(0, Math.min(tankGal, gal));
+        levelMovingMs = 0;
+        levelMissingMs = 0;
+    }
+
+    /** Fuel burnt without the dash counting it (miles driven with no tablet or dongle) comes off the level. */
+    public synchronized void takeOff(double gal) {
+        if (levelOn && gal > 0) levelGal = Math.max(0, levelGal - gal);
+    }
+
+    /** True when readings were missing for too much of the moving time since the level was entered. */
+    public synchronized boolean levelIncomplete() { return levelOn && incomplete(levelMovingMs, levelMissingMs); }
+
+    public synchronized long levelMovingMs() { return levelMovingMs; }
+
+    public synchronized long levelMissingMs() { return levelMissingMs; }
+
+    /** Miles per gallon the dash has learned since the fill-up (counted miles over counted gallons); null until 2 gal. */
+    public synchronized Double learnedMpg() {
+        return fillGal >= MIN_CALIBRATE_GAL && fillMiles > 0 ? fillMiles / fillGal : null;
+    }
+
+    /** Miles left at the learned economy; null when the level or the economy is not known. */
+    public synchronized Double rangeMiles() {
+        Double m = learnedMpg();
+        return m == null || !levelOn ? null : levelGal * m;
+    }
+
+    /** What was saved of the level. */
+    public synchronized void restoreLevel(boolean on, double gal, double tank, long movingMs, long missingMs) {
+        levelOn = on;
+        tankGal = Math.max(1, Math.min(MAX_TANK_GAL, tank));
+        levelGal = Math.max(0, Math.min(tankGal, gal));
+        levelMovingMs = Math.max(0, movingMs);
+        levelMissingMs = Math.max(0, Math.min(levelMovingMs, missingMs));
     }
 
     /** The tank was just filled: count from here. */

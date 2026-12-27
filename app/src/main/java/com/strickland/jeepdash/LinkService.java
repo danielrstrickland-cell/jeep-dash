@@ -175,6 +175,7 @@ public class LinkService extends Service {
     private volatile Set<String> requested = new LinkedHashSet<>();     // what the screen in front asked for
     private volatile boolean recordAll;                     // "Record everything": every value read, for the drive log
     private volatile Set<String> dashShown = new LinkedHashSet<>();     // the dash's gauges, in front or not
+    private boolean fuelCounting;
     private FuelUse fuel;                   // the one fuel counter (see FuelStore); fed here, every tick
     private NormalReadings normal;          // the learning alerts (see NormalStore); fed here once a second
     private volatile boolean learnNearIdle, learnStoppedWarm;      // what it needs read right now (refreshActive)
@@ -390,7 +391,7 @@ public class LinkService extends Service {
             return;
         }
         FuelUse f = fuel;
-        Set<String> ids = FuelUse.withInputs(wanted(), dashShown, Catalog.vehicle(), f != null && f.fillStarted());
+        Set<String> ids = FuelUse.withInputs(wanted(), dashShown, Catalog.vehicle(), f != null && f.counting());
         ids = Motion.withCarInputs(ids, dashShown);              // gear, pull and 0-60 behind another screen
         ids = TimingPulled.withInputs(ids, dashShown, Catalog.vehicle());     // timing pulled, likewise
         if (jeep() && !ids.isEmpty()) {                          // overheat guard and charging check watch behind every screen
@@ -717,11 +718,13 @@ public class LinkService extends Service {
     }
 
     private boolean fuelWanted() {
-        return fuel != null && (FuelUse.needsInputs(wanted(), fuel.fillStarted()) || FuelUse.needsInputs(dashShown, false));
+        return fuel != null && (FuelUse.needsInputs(wanted(), fuel.counting()) || FuelUse.needsInputs(dashShown, false));
     }
 
     /** Ticker thread: hands the fuel counter the latest readings, and puts its figures with the others. */
     private void countFuel() {
+        boolean counting = fuel != null && fuel.counting();
+        if (counting != fuelCounting) { fuelCounting = counting; refreshActive(); }     // a level was just entered
         if (!fuelWanted()) return;
         long now = now();
         FuelUse f = fuel;
@@ -732,7 +735,8 @@ public class LinkService extends Service {
             f.porsche(FuelUse.fresh(values, "maf", now), FuelUse.fresh(values, "lambda_r", now),
                     FuelUse.fresh(values, "lambda_l", now), FuelUse.fresh(values, "speed", now), now);
         else
-            f.jeep(FuelUse.fresh(values, "inj_ms", now), FuelUse.fresh(values, "rpm", now),
+            f.jeepAir(FuelUse.fresh(values, "rpm", now), FuelUse.fresh(values, "map_kpa", now),
+                    FuelUse.fresh(values, "iat", now), FuelUse.fresh(values, "throttle", now),
                     FuelUse.fresh(values, "speed", now), now);
         putIf("mpg", f.mpgNow(now), now);
         putIf("mpg_avg", f.driveMpg(), now);

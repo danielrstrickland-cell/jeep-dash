@@ -22,7 +22,7 @@ final class FuelStore {
     private static FuelUse fuel;
     private static Vehicle forVehicle;
     private static SharedPreferences prefs;
-    private static double savedSinceFill;
+    private static double savedSinceFill, savedLevel;
     private static long savedAt;
 
     static synchronized FuelUse get(Context c) {
@@ -35,6 +35,10 @@ final class FuelStore {
                     prefs.getBoolean(key("fuel_fill_on"), false), prefs.getLong(key("fuel_fill_moving_ms"), 0),
                     prefs.getLong(key("fuel_fill_missing_ms"), 0));
             fuel.restoreMiles(prefs.getFloat(key("fuel_fill_miles"), 0f));
+            fuel.restoreLevel(prefs.getBoolean(key("fuel_level_on"), false), prefs.getFloat(key("fuel_level_gal"), 0f),
+                    prefs.getFloat(key("fuel_tank_gal"), (float) FuelUse.DEFAULT_TANK_GAL),
+                    prefs.getLong(key("fuel_level_moving_ms"), 0), prefs.getLong(key("fuel_level_missing_ms"), 0));
+            savedLevel = fuel.levelGal() == null ? 0 : fuel.levelGal();
             savedSinceFill = fuel.sinceFill();
         }
         return fuel;
@@ -42,8 +46,10 @@ final class FuelStore {
 
     /** Saves the fill-up figures when they have grown enough, or enough time has passed, to be worth a write. */
     static synchronized void keep(long nowMs) {
-        if (fuel == null || !fuel.fillStarted()) return;
-        if (Math.abs(fuel.sinceFill() - savedSinceFill) >= SAVE_EVERY_GAL || nowMs - savedAt >= SAVE_EVERY_MS) {
+        if (fuel == null || !fuel.counting()) return;
+        Double lv = fuel.levelGal();
+        if (Math.abs(fuel.sinceFill() - savedSinceFill) >= SAVE_EVERY_GAL || nowMs - savedAt >= SAVE_EVERY_MS
+                || (lv != null && Math.abs(lv - savedLevel) >= SAVE_EVERY_GAL)) {
             savedAt = nowMs;
             save();
         }
@@ -52,7 +58,13 @@ final class FuelStore {
     static synchronized void save() {
         if (fuel == null) return;
         savedSinceFill = fuel.sinceFill();
+        savedLevel = fuel.levelGal() == null ? 0 : fuel.levelGal();
         prefs.edit()
+                .putBoolean(key("fuel_level_on"), fuel.levelOn())
+                .putFloat(key("fuel_level_gal"), (float) savedLevel)
+                .putFloat(key("fuel_tank_gal"), (float) fuel.tankGal())
+                .putLong(key("fuel_level_moving_ms"), fuel.levelMovingMs())
+                .putLong(key("fuel_level_missing_ms"), fuel.levelMissingMs())
                 .putLong(key("fuel_fill_moving_ms"), fuel.fillMovingMs())
                 .putLong(key("fuel_fill_missing_ms"), fuel.fillMissingMs())
                 .putFloat(key("fuel_factor"), (float) fuel.factor())

@@ -623,6 +623,9 @@ public class HomeActivity extends Activity implements ServiceConnection {
         codeRow.addView(codes);
         alerts.addView(codeRow);
         TextView[] oil = jeep() || Catalog.porsche() ? row(alerts, ink.faint, "Oil change", "mi", 16) : null;
+        TextView[] fuelLeft = jeep() ? row(alerts, ink.warn, "Fuel left (est.)", "gal", 16) : null;
+        if (fuelLeft != null)               // tap the row to tell the dash what is in the tank
+            ((View) fuelLeft[2].getParent()).setOnClickListener(v -> FuelLevelDialog.show(this, () -> { }));
 
         c.update = () -> {
             set(c.right, service != null && service.status() == LinkService.Status.LIVE ? "live" : "");
@@ -646,6 +649,12 @@ public class HomeActivity extends Activity implements ServiceConnection {
                 set(oil[0], left == null ? "--" : String.format(Locale.US, "%,d", Math.round(Math.abs(left))));
                 set(oil[1], left != null && left < 0 ? "mi over" : "mi");
                 color(oil[0], left != null && left < 500 ? ink.warn : ink.text);
+            }
+            if (fuelLeft != null) {
+                Double gal = FuelStore.get(this).levelGal();
+                set(fuelLeft[0], gal == null ? "--" : String.format(Locale.US, "~%.1f", gal));
+                set(fuelLeft[1], gal == null ? "tap to set" : "gal");
+                color(fuelLeft[0], gal != null && gal < 3 ? ink.warn : ink.text);
             }
             graphRun.run();
         };
