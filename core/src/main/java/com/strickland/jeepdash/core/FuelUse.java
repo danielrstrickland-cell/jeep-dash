@@ -29,8 +29,8 @@ public final class FuelUse {
      */
     static final double JEEP_INJECTOR_LB_H = 24;
     /**
-     * The Jeep's fuel from the air it breathes (its injector time and fuel-sender readings never came back in the real
-     * drive logs): intake events a second (rpm / 120) x 5.9 L x volumetric efficiency x air density from MAP and intake
+     * The Jeep's fuel from the air it breathes (injector time is read only when something asks for it, and the
+     * Dec 16 drive log's injector-spec figure matched this within 2 %; the fuel sender is not a trustworthy level on this truck): intake events a second (rpm / 120) x 5.9 L x volumetric efficiency x air density from MAP and intake
      * temperature, divided by 14.7 (closed loop holds that mix). The efficiency is an assumed flat figure; the fill-up
      * calibration factor corrects it. Closed throttle at speed with high vacuum is a decel fuel cut: nothing burnt.
      */

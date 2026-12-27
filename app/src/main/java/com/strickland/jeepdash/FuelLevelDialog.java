@@ -15,7 +15,7 @@ import java.util.Locale;
 /**
  * "Fuel left": type what is in the tank (gallons, or a fraction of the tank) and the dash subtracts what it works out
  * it burns while connected. It is an estimate: the fuel burn is worked out from air flow and corrected by fill-ups
- * (see FuelDialog); the Jeep's fuel sender does not answer the dongle, so the gauge in the cluster is not read.
+ * (see FuelDialog); the cluster gauge and fuel sender are not used (the gauge works only randomly).
  */
 final class FuelLevelDialog {
     private FuelLevelDialog() { }
