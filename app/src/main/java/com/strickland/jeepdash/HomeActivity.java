@@ -61,12 +61,15 @@ import java.util.Set;
  * columns (engine computer, map, now playing, trip, apps by default), each with its own colour glowing inside the glass
  * that shifts slowly between blue, galaxy purple and deep green (core HomeGlass), a floating toolbar of quick actions,
  * Day and Night inks, and an edit mode to add, remove, move and colour widgets (core HomeLayout).
- * Light on the tablet's GPU: values update once a second and only where text changed; colours ease twice a second.
+ * Light on the tablet's GPU: values update once a second and only where text changed; colours ease every three seconds.
  */
 public class HomeActivity extends Activity implements ServiceConnection {
     private static final String ORDER_PREF = "home_order", LAYOUT_PREF = "home_layout", MODE_PREF = "home_glass_mode", DAY_PREF = "home_day", HIDDEN_PREF = "home_hidden";
     static final String DAY_AUTO = "auto", DAY_ON = "day", DAY_OFF = "night";
-    private static final long COLOR_MS = 500;
+    private static final long REFRESH_MS = 1000;
+    private static final String DARK_LAST = "home_dark_last", DARK_AT = "home_dark_at";
+    /** How long the light sensor's last answer is believed when Home opens again, before it has a new one. */
+    private static final long DARK_KEEP_MS = 30 * 60_000L;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -138,12 +141,26 @@ public class HomeActivity extends Activity implements ServiceConnection {
         if (DAY_OFF.equals(m)) return false;
         Boolean dark = night.dark();
         if (dark != null) return !dark;
+        // just opened: what the sensor last said, so Home is not built by the clock and then all over again by the sensor
+        long age = System.currentTimeMillis() - prefs.getLong(DARK_AT, 0);
+        if (age >= 0 && age < DARK_KEEP_MS) return !prefs.getBoolean(DARK_LAST, true);
         int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
         return h >= 7 && h < 19;
     }
 
     private void onNightChanged() {
+        keepDark();
         if (ink != null && ink.day != dayNow()) build();
+    }
+
+    private void keepDark() {
+        Boolean d = night.dark();
+        if (d != null) prefs.edit().putBoolean(DARK_LAST, d).putLong(DARK_AT, System.currentTimeMillis()).apply();
+    }
+
+    /** Runs once the frame now due has been drawn: for what the first look at Home does not need (the map, the link, the music). */
+    private void afterFrame(Runnable r) {
+        android.view.Choreographer.getInstance().postFrameCallback(t -> main.post(() -> { if (started) r.run(); }));
     }
 
     // ---------------- the screen ----------------
@@ -607,6 +624,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
             graph = buildGraph(c, g, false);
         } else c.body.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1f));
         final Runnable graphRun = graph;
+        final int[] codesLook = {-1};
 
         LinearLayout alerts = small ? rows : panel(c.body, 0);      // short screen: one panel, no second frame
         LinearLayout codeRow = new LinearLayout(this);
@@ -642,8 +660,11 @@ public class HomeActivity extends Activity implements ServiceConnection {
             Integer n = codeCount();
             boolean any = n != null && n > 0;
             set(codes, n == null ? "--" : any ? n + " · Read" : "none");
-            codes.setTextColor(any ? 0xFF111111 : ink.text);
-            codes.setBackground(any ? HomeGlassUi.fill(this, ink.bad, 9) : HomeGlassUi.fill(this, ink.chip, 9));
+            if (codesLook[0] != (any ? 1 : 0)) {             // a new background redraws the whole card: only when it differs
+                codesLook[0] = any ? 1 : 0;
+                codes.setTextColor(any ? 0xFF111111 : ink.text);
+                codes.setBackground(HomeGlassUi.fill(this, any ? ink.bad : ink.chip, 9));
+            }
             if (oil != null) {
                 Double left = oilLeftNow();
                 set(oil[0], left == null ? "--" : String.format(Locale.US, "%,d", Math.round(Math.abs(left))));
@@ -697,7 +718,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         final long[] last = {0};
         Runnable r = () -> {
             long now = LinkService.now();
-            if (service == null || now - last[0] < 2000) return;
+            if (service == null || now - last[0] < 5000) return;
             last[0] = now;
             g.set(new double[][]{service.rpmSeries().recent(now), service.battSeries().recent(now)}, new int[]{ink.info, ink.good});
         };
@@ -1039,9 +1060,11 @@ public class HomeActivity extends Activity implements ServiceConnection {
         static final int FPS = 8;
         static final double ZOOM = 15.5;
         final FrameLayout box;
-        final MapSurface surface;
+        /** The map itself, made after Home's first frame (it is the slowest part of the screen); null until then. */
+        private MapSurface surface;
         final TextView note;
-        boolean haveCentered, positionOn, asked;
+        boolean haveCentered, positionOn, asked, usable;
+        private int gpsTick;
 
         MapCard(Context c) {
             box = new FrameLayout(c);
@@ -1051,10 +1074,6 @@ public class HomeActivity extends Activity implements ServiceConnection {
             });
             box.setClipToOutline(true);
             box.setBackgroundColor(ink.day ? 0xFFE9ECF5 : 0xFF14161C);
-            surface = new MapSurface(c, true, 26.71, -80.06, 10);
-            surface.setInteractive(false);
-            surface.setMaxFps(FPS);
-            box.addView(surface, new FrameLayout.LayoutParams(-1, -1));
             note = HomeGlassUi.text(c, "", 15, ink.text, HomeGlassUi.REG);
             note.setPadding(px(16), px(8), px(16), px(8));
             note.setBackground(HomeGlassUi.fill(c, ink.day ? 0xEEFFFFFF : 0xE6161618, 12));
@@ -1065,25 +1084,46 @@ public class HomeActivity extends Activity implements ServiceConnection {
         }
 
         void start() {
-            surface.start();
+            on = true;
+            if (surface == null) afterFrame(this::open);
+            else surface.start();
+        }
+
+        private boolean on, gone;
+
+        private void open() {
+            if (gone || !on || surface != null) return;
+            long t0 = PerfWatch.begin();
+            surface = new MapSurface(HomeActivity.this, true, 26.71, -80.06, 10);
+            surface.setInteractive(false);
+            surface.setMaxFps(FPS);
             surface.setTheme(ink.day ? MapStyle.Theme.XP : MapStyle.Theme.DARK);
+            box.addView(surface, 0, new FrameLayout.LayoutParams(-1, -1));
+            surface.start();
+            PerfWatch.end("Home map", t0);
+            update(service);
         }
 
         void stop() {
-            surface.stop();
+            on = false;
+            if (surface != null) surface.stop();
             if (service != null && positionOn) service.wantPosition("home", false);
             positionOn = false;
         }
 
         void destroy() {
             stop();
-            surface.destroy();
+            gone = true;
+            if (surface != null) surface.destroy();
         }
 
         void update(LinkService s) {
             if (s == null) return;
-            if (!positionOn && GpsFeed.usable(HomeActivity.this)) positionOn = s.wantPosition("home", true);
-            if (!GpsFeed.usable(HomeActivity.this) && !asked) {
+            if (!positionOn && ++gpsTick % 3 == 1) {          // each look asks the system: not every second
+                usable = GpsFeed.usable(HomeActivity.this);
+                if (usable) positionOn = s.wantPosition("home", true);
+            }
+            if (!positionOn && !usable && !asked) {
                 asked = true;
                 if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED)
                     requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION}, 23);
@@ -1093,13 +1133,13 @@ public class HomeActivity extends Activity implements ServiceConnection {
             Double lat = v.get(DrivePositions.LAT, now), lon = v.get(DrivePositions.LON, now), brg = v.get(DrivePositions.BEARING, now);
             if (lat != null && lon != null) {
                 note.setVisibility(View.GONE);
-                surface.setMe(lat, lon, brg == null ? 0 : brg);
-                if (surface.ready()) {
+                if (surface != null) surface.setMe(lat, lon, brg == null ? 0 : brg);
+                if (surface != null && surface.ready()) {
                     surface.center(lat, lon, Double.NaN, ZOOM, haveCentered);
                     haveCentered = true;
                 }
             } else {
-                set(note, GpsFeed.usable(HomeActivity.this) && GpsFeed.locationOn(HomeActivity.this) ? "Waiting for GPS" : "Location is off");
+                set(note, (positionOn || usable) && GpsFeed.locationOn(HomeActivity.this) ? "Waiting for GPS" : "Location is off");
                 note.setVisibility(View.VISIBLE);
             }
         }
@@ -1222,9 +1262,11 @@ public class HomeActivity extends Activity implements ServiceConnection {
 
     private final Runnable colorLoop = new Runnable() {
         @Override public void run() {
-            if (tickCount % 3 == 0) colorTick();       // the drifting glass colours change slowly: 1.5 s is plenty and rebuilds fewer shaders
-            if (++tickCount % 2 == 0) refresh();
-            main.postDelayed(this, COLOR_MS);
+            // the values once a second, the slowly drifting colours on every third of those, in the same frame:
+            // a colour step redraws every card's glass, the costliest thing Home does
+            refresh();
+            if (tickCount++ % 3 == 0) colorTick();
+            main.postDelayed(this, REFRESH_MS);
         }
     };
 
@@ -1274,6 +1316,16 @@ public class HomeActivity extends Activity implements ServiceConnection {
         super.onStart();
         if (fellBack) return;
         started = true;
+        clockFormat = android.text.format.DateFormat.getTimeFormat(this);
+        if (DAY_AUTO.equals(prefs.getString(DAY_PREF, DAY_AUTO))) night.start(this);
+        if (mapCard != null) mapCard.start();
+        afterFrame(this::connect);
+        main.post(colorLoop);
+    }
+
+    /** The link and the music: after Home is on screen, so their own start-up work does not hold it back. */
+    private void connect() {
+        if (bound) return;
         try {
             startService(new Intent(this, LinkService.class));          // the link connects from the moment the app opens
         } catch (RuntimeException ignored) {
@@ -1281,10 +1333,9 @@ public class HomeActivity extends Activity implements ServiceConnection {
         }
         bound = bindService(new Intent(this, LinkService.class), this, Context.BIND_AUTO_CREATE);
         if (MusicSession.buttonOn(this) || MusicSession.hasAccess(this)) music.start();
-        if (DAY_AUTO.equals(prefs.getString(DAY_PREF, DAY_AUTO))) night.start(this);
-        if (mapCard != null) mapCard.start();
-        main.post(colorLoop);
     }
+
+    private java.text.DateFormat clockFormat;
 
     @Override
     protected void onResume() {
@@ -1299,6 +1350,7 @@ public class HomeActivity extends Activity implements ServiceConnection {
         if (fellBack) { super.onStop(); return; }
         main.removeCallbacksAndMessages(null);
         music.stop();
+        keepDark();
         night.stop();
         if (mapCard != null) mapCard.stop();
         started = false;
@@ -1377,12 +1429,17 @@ public class HomeActivity extends Activity implements ServiceConnection {
     }
 
     private void refreshNow() {
-        set(clock, android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date()));
+        if (clockFormat == null) clockFormat = android.text.format.DateFormat.getTimeFormat(this);
+        set(clock, clockFormat.format(new java.util.Date()));
         String[] link = HomeStrip.link(service == null ? null : service.status().name());
         boolean live = "LIVE".equals(link[0]);
         set(linkText, live ? "Engine computer live" : link[0].charAt(0) + link[0].substring(1).toLowerCase(Locale.US) + " · " + link[1]);
         int dc = live ? ink.good : "NO ACCESS".equals(link[0]) || "BUSY".equals(link[0]) ? ink.warn : ink.faint;
-        ((GradientDrawable) linkDot.getBackground()).setColor(dc);
+        if (dc != dotColor || linkDot != dotOn) {
+            dotColor = dc;
+            dotOn = linkDot;
+            ((GradientDrawable) linkDot.getBackground()).setColor(dc);
+        }
         refreshOffline();
         for (Card c : cards) {
             try {
@@ -1393,7 +1450,8 @@ public class HomeActivity extends Activity implements ServiceConnection {
         }
     }
 
-    private int offlineTick;
+    private int offlineTick, dotColor;
+    private View dotOn;
 
     private void refreshOffline() {
         if (OfflineAll.running()) { set(offlinePill, OfflineAll.progress() + "  · tap to stop"); return; }

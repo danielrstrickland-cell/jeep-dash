@@ -54,7 +54,7 @@ final class HomeGlassUi {
         private final Ink ink;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), glow = new Paint(Paint.ANTI_ALIAS_FLAG),
                 edge = new Paint(Paint.ANTI_ALIAS_FLAG), bevel = new Paint(Paint.ANTI_ALIAS_FLAG), shade = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final RectF r = new RectF();
+        private final RectF r = new RectF(), inner = new RectF();
         private int tint = Color.TRANSPARENT;
         private float gx = 0.2f, gy = 0f, strength = 1f;
         boolean selected;
@@ -71,18 +71,19 @@ final class HomeGlassUi {
         }
 
         /** Where the colour glows from, as a share of the card (0..1), and how strong (1 normal). */
-        void glowAt(float x, float y, float strength) { gx = x; gy = y; this.strength = strength; shaders(); invalidateSelf(); }
+        void glowAt(float x, float y, float strength) { gx = x; gy = y; this.strength = strength; glow(); invalidateSelf(); }
 
         /** The colour inside this glass (opaque ARGB); redraws only when it really changed. */
         void tint(int color) {
             if (color == tint) return;
             tint = color;
-            shaders();
+            glow();
             invalidateSelf();
         }
 
         @Override protected void onBoundsChange(Rect b) { shaders(); }
 
+        /** The parts that depend on the size alone; the colour's glow is the only one made again when the colour moves. */
         private void shaders() {
             Rect b = getBounds();
             if (b.width() <= 0 || b.height() <= 0) return;
@@ -92,6 +93,18 @@ final class HomeGlassUi {
             fill.setShader(new LinearGradient(b.left, b.top, b.left + w * 0.55f, b.bottom,
                     ink.day ? new int[]{0xDDFFFFFF, 0x99FFFFFF, 0x80FFFFFF, 0xBBFFFFFF} : new int[]{0x24FFFFFF, 0x08FFFFFF, 0x05FFFFFF, 0x14FFFFFF},
                     new float[]{0, 0.32f, 0.7f, 1}, Shader.TileMode.CLAMP));
+            bevel.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
+                    ink.day ? new int[]{0xFFFFFFFF, 0x00FFFFFF, 0x267882C8} : new int[]{0x59FFFFFF, 0x00FFFFFF, 0x14FFFFFF},
+                    new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP));
+            float in = density * 1.5f;
+            inner.set(r.left + in, r.top + in, r.right - in, r.bottom - in);
+            glow();
+        }
+
+        private void glow() {
+            Rect b = getBounds();
+            if (b.width() <= 0 || b.height() <= 0) return;
+            float w = b.width(), h = b.height();
             if (Color.alpha(tint) > 0) {
                 int a = Math.round((ink.day ? 70 : 120) * strength);
                 int c0 = (tint & 0x00FFFFFF) | (Math.min(255, a) << 24);
@@ -99,10 +112,6 @@ final class HomeGlassUi {
                 glow.setShader(new RadialGradient(b.left + w * gx, b.top + h * gy, rad, new int[]{c0, (c0 & 0x00FFFFFF) | ((a / 3) << 24), 0},
                         new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP));
             } else glow.setShader(null);
-            edge.setColor(ink.day ? 0xF0FFFFFF : 0x2EFFFFFF);
-            bevel.setShader(new LinearGradient(b.left, b.top, b.right, b.bottom,
-                    ink.day ? new int[]{0xFFFFFFFF, 0x00FFFFFF, 0x267882C8} : new int[]{0x59FFFFFF, 0x00FFFFFF, 0x14FFFFFF},
-                    new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP));
         }
 
         @Override
@@ -110,8 +119,7 @@ final class HomeGlassUi {
             float in = density * 1.5f;
             c.drawRoundRect(r, radius, radius, fill);
             if (glow.getShader() != null) c.drawRoundRect(r, radius, radius, glow);
-            RectF b2 = new RectF(r.left + in, r.top + in, r.right - in, r.bottom - in);
-            c.drawRoundRect(b2, radius - in, radius - in, bevel);
+            c.drawRoundRect(inner, radius - in, radius - in, bevel);
             edge.setColor(selected ? (ink.day ? 0xFF4B5BFF : 0xCCFFFFFF) : (ink.day ? 0xF0FFFFFF : 0x2EFFFFFF));
             c.drawRoundRect(r, radius, radius, edge);
         }
@@ -187,7 +195,12 @@ final class HomeGlassUi {
             p.setStrokeJoin(Paint.Join.ROUND);
         }
 
-        void set(double[][] s, int[] c) { series = s; colors = c; invalidate(); }
+        void set(double[][] s, int[] c) {
+            if (java.util.Arrays.deepEquals(s, series) && java.util.Arrays.equals(c, colors)) return;
+            series = s;
+            colors = c;
+            invalidate();
+        }
 
         @Override
         protected void onDraw(Canvas c) {

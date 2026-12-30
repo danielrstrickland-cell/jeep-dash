@@ -29,7 +29,7 @@ public class DashApp extends Application {
         catchCrashes();
         Catalog.useVehicle(vehicle(this));
         // the last run's crash report is written now, while the system log still has why it stopped
-        Thread keep = new Thread(() -> { exitReport(this, false); copyJavaCrash(this); }, "keep-crash-report");
+        Thread keep = new Thread(() -> { quiet(); exitReport(this, false); copyJavaCrash(this); }, "keep-crash-report");
         keep.setDaemon(true);
         keep.start();
         CharmJobs.register();                       // download jobs rebuilt from the saved queue
@@ -40,6 +40,11 @@ public class DashApp extends Application {
         PerfWatch.install(this);                    // screen load times, late frames, main-thread stalls, tablet load (Settings > Logging and sharing > Performance)
         // queue file read, network watcher and the Kindle socket are not needed for the first frame: off the main thread
         Thread late = new Thread(() -> {
+            quiet();
+            if (Catalog.vehicle() == com.strickland.jeepdash.core.Vehicle.JEEP) {
+                // Home's map needs this library: read in here, it no longer holds the screen up when the map is made
+                try { org.maplibre.android.LibraryLoader.load(); } catch (RuntimeException | LinkageError e) { Diag.info("DashApp", "map library: " + e); }
+            }
             try {
                 DownloadService.init(this);
                 DriveShare.watchNetwork(this);
@@ -61,6 +66,9 @@ public class DashApp extends Application {
             @Override public void onActivityDestroyed(Activity a) { }
         });
     }
+
+    /** Start-up work gives way to the first screen being built on the main thread. */
+    private static void quiet() { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); }
 
     /**
      * A crash anywhere in the app is written to a file before Android closes it; the start-up screen shows it

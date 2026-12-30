@@ -45,11 +45,15 @@ final class MusicSession implements MediaSessionManager.OnActiveSessionsChangedL
     private final List<MediaController> watched = new ArrayList<>();
     private MediaController followed;
     private volatile PlaybackState followedState;   // kept so the play time can be read every frame without asking
+    /** The followed song's details, read once per change: every getMetadata() is a call to the system that hands back a fresh copy of the cover. */
+    private volatile MediaMetadata followedMeta;
+    private MediaController metaOf;
+    private boolean metaStale;
     private MediaSessionManager sessions;
     private boolean access, running;
 
     private final MediaController.Callback changes = new MediaController.Callback() {
-        @Override public void onMetadataChanged(MediaMetadata m) { choose(); }
+        @Override public void onMetadataChanged(MediaMetadata m) { metaStale = true; choose(); }
         @Override public void onPlaybackStateChanged(PlaybackState s) { choose(); }
         @Override public void onSessionDestroyed() { reload(); }
     };
@@ -189,6 +193,9 @@ final class MusicSession implements MediaSessionManager.OnActiveSessionsChangedL
         }
         watched.clear();
         followed = null;
+        followedState = null;
+        followedMeta = null;
+        metaOf = null;
     }
 
     /** Follows the most recently playing session (NowPlaying.pick). */
@@ -203,6 +210,11 @@ final class MusicSession implements MediaSessionManager.OnActiveSessionsChangedL
         int i = NowPlaying.pick(playing, since);
         followed = i < 0 ? null : watched.get(i);
         followedState = followed == null ? null : followed.getPlaybackState();
+        if (followed != metaOf || metaStale) {
+            followedMeta = followed == null ? null : followed.getMetadata();
+            metaOf = followed;
+            metaStale = false;
+        }
         logActions();
         onChange.run();
     }
@@ -292,16 +304,14 @@ final class MusicSession implements MediaSessionManager.OnActiveSessionsChangedL
 
     /** The song's length in ms, or -1 when the music app does not say. */
     long durationMs() {
-        MediaController c = followed;
-        MediaMetadata m = c == null ? null : c.getMetadata();
+        MediaMetadata m = followedMeta;
         long d = m == null ? -1 : m.getLong(MediaMetadata.METADATA_KEY_DURATION);
         return d > 0 ? d : -1;
     }
 
-    /** The album art the music app gives, or null. */
+    /** The album art the music app gives, or null: the same Bitmap until the song or its cover changes. */
     android.graphics.Bitmap art() {
-        MediaController c = followed;
-        MediaMetadata m = c == null ? null : c.getMetadata();
+        MediaMetadata m = followedMeta;
         if (m == null) return null;
         android.graphics.Bitmap b = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
         return b != null ? b : m.getBitmap(MediaMetadata.METADATA_KEY_ART);
@@ -313,14 +323,12 @@ final class MusicSession implements MediaSessionManager.OnActiveSessionsChangedL
     }
 
     private String meta(String key) {
-        MediaController c = followed;
-        MediaMetadata m = c == null ? null : c.getMetadata();
+        MediaMetadata m = followedMeta;
         return m == null ? null : m.getString(key);
     }
 
     boolean playing() {
-        MediaController c = followed;
-        PlaybackState s = c == null ? null : c.getPlaybackState();
+        PlaybackState s = followedState;
         return s != null && s.getState() == PlaybackState.STATE_PLAYING;
     }
 

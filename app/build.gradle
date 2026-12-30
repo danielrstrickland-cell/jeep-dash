@@ -81,6 +81,9 @@ android {
 
     buildTypes {
         debug {
+            // The build that is released and installed. Not debuggable: Android runs a debuggable app without its ahead-of-time
+            // compiled code and with extra checks, so everything in it is slower. Same name, key and update path as before.
+            debuggable false
             signingConfig signingConfigs.jeepdash
         }
     }
