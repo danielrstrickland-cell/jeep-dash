@@ -729,17 +729,25 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
     private void buildReports() {
         body.addView(button("Drive report (warm-up, idle MAP and trim, volts, trends)", true), gapped());
         body.getChildAt(0).setOnClickListener(v -> child(new Intent(this, DriveReportFullActivity.class)));
-        List<CenterLogs.Entry> all = allLogs();
-        reportList("Power runs", CenterLogs.only(all, CenterLogs.Kind.POWER));
-        reportList("Brake tests", CenterLogs.only(all, CenterLogs.Kind.BRAKE));
-        reportList("Trail logs", CenterLogs.only(all, CenterLogs.Kind.TRAIL));
+        final LinearLayout lists = new LinearLayout(this);
+        lists.setOrientation(LinearLayout.VERTICAL);
+        body.addView(lists);
+        new Thread(() -> {
+            final List<CenterLogs.Entry> all = allLogs();
+            runOnUiThread(() -> {
+                if (isDestroyed() || lists.getParent() == null) return;      // another tab by now
+                reportList(lists, "Power runs", CenterLogs.only(all, CenterLogs.Kind.POWER));
+                reportList(lists, "Brake tests", CenterLogs.only(all, CenterLogs.Kind.BRAKE));
+                reportList(lists, "Trail logs", CenterLogs.only(all, CenterLogs.Kind.TRAIL));
+            });
+        }, "center-reports").start();
         body.addView(note("Tap a file to open it (or share it when no app opens it). Power runs, brake tests and trail logs are armed from the dash menu."));
     }
 
-    private void reportList(String title, List<CenterLogs.Entry> es) {
-        body.addView(mono(title + "  (" + es.size() + ")", 12, HEAD, true), pad(px(8), px(12), px(8), px(4)));
-        if (es.isEmpty()) body.addView(mono("none yet", 13, DIM, false), pad(px(8), 0, px(8), 0));
-        for (CenterLogs.Entry e : es) body.addView(logRow(e, true));
+    private void reportList(LinearLayout into, String title, List<CenterLogs.Entry> es) {
+        into.addView(mono(title + "  (" + es.size() + ")", 12, HEAD, true), pad(px(8), px(12), px(8), px(4)));
+        if (es.isEmpty()) into.addView(mono("none yet", 13, DIM, false), pad(px(8), 0, px(8), 0));
+        for (CenterLogs.Entry e : es) into.addView(logRow(e, true));
     }
 
     private void buildTests() {
