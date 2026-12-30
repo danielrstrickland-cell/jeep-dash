@@ -20,8 +20,11 @@ public final class DriveArt {
     /** The wall TV's screen: its picture is drawn live (speed, revs, gear). Pixels of that picture. */
     public static final String TV = "tv";
 
-    /** The sheets that are the truck's own shadow on the ground (they move with it). */
-    public static boolean isShadow(String name) { return "blob".equals(name) || "g_shadow".equals(name); }
+    /** The sheets that are the truck's own shadow and reflection on the ground (they move with it). */
+    public static boolean isShadow(String name) { return "blob".equals(name) || "g_shadow".equals(name) || "g_gloss".equals(name); }
+
+    /** The patch of garage floor that carries the truck's reflection, metres, centred under it. */
+    public static final double GLOSS_W = 9, GLOSS_L = 11;
     public static final int TV_W = 768, TV_H = 428;
 
     public static final class Sheet {
@@ -116,6 +119,9 @@ public final class DriveArt {
         // ---- the shadow under the truck: a soft blob on the road, the truck's own ray-traced shadow in the garage ----
         s.add(new Sheet("blob", "blob", HIGHWAY, false, true, false, new double[]{-1.3, 0.02, -2.95}, new double[]{2.6, 0, 0},
                 new double[]{0, 0, 5.9}, 0, 1, 1, 0, 0, 0, false, false, false, 3));
+        // the truck's faint reflection in the sealed floor, as the camera sees it (tools/scene/gloss.py); under the shadow
+        s.add(new Sheet("g_gloss", "g_gloss", GARAGE, false, true, false, new double[]{-GLOSS_W / 2, 0.01, -GLOSS_L / 2},
+                new double[]{GLOSS_W, 0, 0}, new double[]{0, 0, GLOSS_L}, 0, 1, 1, 0, 0, 0, false, false, false, 2));
         s.add(new Sheet("g_shadow", "g_shadow", GARAGE, false, true, false, new double[]{-2.0, 0.02, -3.75}, new double[]{4.0, 0, 0},
                 new double[]{0, 0, 7.5}, 0, 1, 1, 0, 0, 0, false, false, false, 3));
         return s;

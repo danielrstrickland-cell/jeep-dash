@@ -59,6 +59,7 @@ public final class TestMain {
             CarCheckTest.class,
             WatchLayoutTest.class,
             DriveSceneTest.class,
+            DayLightTest.class,
             DriveArtTest.class,
             GroundTest.class,
             LampLogicTest.class,

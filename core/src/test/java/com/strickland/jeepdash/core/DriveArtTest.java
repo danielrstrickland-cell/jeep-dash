@@ -4,7 +4,7 @@ public final class DriveArtTest {
     public static void garageWallsFaceIntoTheRoom() {
         int walls = 0;
         for (DriveArt.Sheet s : DriveArt.sheets()) {
-            if (s.where != DriveArt.GARAGE || s.name.equals("g_shadow")) continue;
+            if (s.where != DriveArt.GARAGE || DriveArt.isShadow(s.name)) continue;
             walls++;
             T.ok(s.oneSided, s.name + " is seen from inside only");
             double[] n = Mat4.cross(s.across, s.up);

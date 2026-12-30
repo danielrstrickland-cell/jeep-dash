@@ -12,9 +12,15 @@ The paintings are baked offline, so the app draws them unlit with no post-proces
    follows the light from the tubes and the window round the room and rewrites `g_*.png` with it: soft shadows under
    the benches, light spilling on the walls and floor, darker corners. Given a truck GLB it also paints `g_shadow.png`,
    the truck's own contact shadow (only the shadow picture goes in the repo, never the model). About 6 minutes.
-5. `python3 pack.py out` converts them to WebP in `app/src/main/assets/scene/drive` and paints the sky and
-   the blob shadow (used on the highway).
-6. `preview.html` shows the sheets laid out as the app does, with any truck GLB you point it at.
+5. `python3 pack.py out` converts them to WebP in `app/src/main/assets/scene/drive` and paints the skies (one per
+   time of day, from `looks.json`) and the blob shadow (used on the highway).
+6. Lighting maps for the truck's reflections, made from the pictures above: `java -cp <core classes> ...core.DayLight >
+   looks.json`, then `python3 env.py <cmgen> [folder for .hdr]` writes `garage_ibl.ktx` and one `highway_<look>_ibl.ktx`
+   per look (cmgen from the app's Filament version).
+7. The truck's reflection in the garage floor: render `preview.html?where=1&truck=<glb>&env=<garage.hdr>&mirror=1`, save
+   `window.PNG` as mirror.png, then `python3 gloss.py mirror.png` (only the picture goes in the repo, never the model).
+8. `preview.html` shows the sheets laid out as the app does, with any truck GLB you point it at (add `look=night`,
+   `env=<hdr>`, `lamps=2&tail=0.9` to see a time of day with its reflections and lamps).
 
 Materials: `tools/materials/scenery.mat`, compiled with `matc` from the Filament release that matches the app.
 Lighting maps: `tools/make_ibl.py` (garage and highway).

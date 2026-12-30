@@ -34,6 +34,8 @@ public final class HoloState {
     public boolean dashCam;
     /** In the Drive scene: show the highway as if rolling at DriveScene.DEMO_MPS even while parked (Holo settings). */
     public boolean roadDemo;
+    /** The highway's time of day: 0 by the clock and place, else 1..4 dawn, day, dusk, night (DayLight.CHOICES). */
+    public int timeChoice;
     /** Hood, liftgate or neither can open on this model. */
     public boolean canOpen;
 }
