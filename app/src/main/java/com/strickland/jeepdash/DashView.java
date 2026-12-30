@@ -461,7 +461,7 @@ public class DashView extends View implements HoloLoop.Layers {
             music = null;
             return;
         }
-        music = MusicLayout.place(wDp, hDp, b.left, b.top, b.right, b.bottom);
+        music = MusicLayout.place(wDp, hDp, b.left, b.top, b.right, b.bottom, chrome.musicExtras.length);
         MusicPainter.draw(c, music, chrome, theme.musicDress());
     }
 

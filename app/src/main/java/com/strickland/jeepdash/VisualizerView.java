@@ -121,6 +121,12 @@ public class VisualizerView extends View {
             painter.tune.set(VizTune.GLOBAL, "storm", 0);
             if (!prefs.contains("bars")) painter.shown = 32;
         }
+        painter.under = Math.floorMod(prefs.getInt("colorUnder", 1), VizPainter.ALBUM);
+        if (!prefs.contains("albumColors")) {                        // album colours come on once, over the chosen profile
+            if (painter.color != VizPainter.ALBUM) painter.under = painter.color;
+            painter.color = VizPainter.ALBUM;
+            prefs.edit().putBoolean("albumColors", true).putInt("color", painter.color).putInt("colorUnder", painter.under).apply();
+        }
         String paces = prefs.getString("autopace", "");             // what the last graphics test found, per look
         for (String part : paces.split(",")) {
             String[] kv = part.split(":");
@@ -366,7 +372,8 @@ public class VisualizerView extends View {
             return;
         }
         float d = density;
-        music = MusicLayout.place(getWidth() / d, getHeight() / d, b.left / d, b.top / d, b.right / d, b.bottom / d);
+        music = MusicLayout.place(getWidth() / d, getHeight() / d, b.left / d, b.top / d, b.right / d, b.bottom / d,
+                musicState.musicExtras.length);
         canvas.save();
         canvas.scale(d, d);
         musicState.music = true;
@@ -561,7 +568,8 @@ public class VisualizerView extends View {
         StringBuilder paces = new StringBuilder();
         for (int i = 0; i < painter.autoPace.length; i++)
             if (painter.autoPace[i] > 0) paces.append(paces.length() == 0 ? "" : ",").append(i).append(':').append(painter.autoPace[i]);
-        prefs.edit().putString("autopace", paces.toString()).putInt("look2", painter.look).putInt("color", painter.color).putInt("bars", painter.shown)
+        prefs.edit().putString("autopace", paces.toString()).putInt("look2", painter.look).putInt("color", painter.color).putInt("colorUnder", painter.under)
+                .putInt("bars", painter.shown)
                 .putString("tune", painter.tune.save()).apply();
         invalidate();
     }

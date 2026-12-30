@@ -25,6 +25,8 @@ public interface Theme {
         public boolean musicOpen;          // its window is open
         public String musicTitle = "", musicArtist = "";     // the window's two lines (see NowPlaying)
         public boolean musicPlaying;
+        /** The music app's own buttons' icons (shuffle, repeat, save); empty when it offers none. */
+        public android.graphics.drawable.Drawable[] musicExtras = new android.graphics.drawable.Drawable[0];
         public boolean recording;          // a drive log is being written (the Silverado strip's REC)
         public boolean tiles;              // the Silverado's Grid and List: swipe sideways switches, hold on a tile swaps it
     }
