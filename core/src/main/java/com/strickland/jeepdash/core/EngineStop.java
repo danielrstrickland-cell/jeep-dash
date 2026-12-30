@@ -9,7 +9,7 @@ import java.util.Locale;
  * next and gives one {@link Event}: a stall (the engine computer stayed on and the engine was started again, or it
  * stopped while the Jeep was moving), a key-off (the engine computer went quiet and the engine stayed off), or
  * unclear (the computer went quiet and the engine was started again soon after: a stall followed by a key cycle and
- * a short deliberate stop look the same). Only reads the engine speed and road speed the dash already has.
+ * a short deliberate stop look the same; or it stopped while still rolling slowly and was not restarted). Only reads the engine speed and road speed the dash already has.
  * Worked out from the Dec 16 2026 drive log (5:54 PM unclear, 6:00 PM stall, 6:01 PM key-off). Not thread safe.
  */
 public final class EngineStop {
@@ -28,6 +28,8 @@ public final class EngineStop {
     public static final long JUDGE_MS = 28_000;
     /** Stopping at or over this road speed is never a key-off. */
     public static final double MOVING_MPH = 5;
+    /** Stopping between this and MOVING_MPH with no restart could be either: stalled rolling to a stop, or the key turned early. */
+    public static final double ROLLING_MPH = 1;
     /** How many stops are kept. */
     public static final int KEEP = 30;
 
@@ -58,7 +60,9 @@ public final class EngineStop {
                     if (!Double.isNaN(mph) && mph >= MOVING_MPH) return "stopped at " + Math.round(mph) + " mph, " + re;
                     return re + ", engine computer stayed on";
                 case KEY_OFF: return "engine computer went quiet, " + re;
-                default: return computerQuiet ? "key was cycled, " + re : "link lost before it was clear";
+                default:
+                    if (Double.isNaN(restartS) && !Double.isNaN(mph) && mph >= ROLLING_MPH) return "still rolling at " + Math.round(mph) + " mph, " + re;
+                    return computerQuiet ? "key was cycled, " + re : "link lost before it was clear";
             }
         }
 
@@ -219,6 +223,7 @@ public final class EngineStop {
         else k = Double.isNaN(restartS) ? Kind.KEY_OFF : Kind.UNCLEAR;
         // not restarted and the computer still answering: a stall left sitting with the key on, if it was watched long enough
         if (k == Kind.UNCLEAR && !quiet && Double.isNaN(restartS) && lowReads >= 10) k = Kind.STALL;
+        if (k == Kind.KEY_OFF && !Double.isNaN(stopMph) && stopMph >= ROLLING_MPH) k = Kind.UNCLEAR;
         return new Event(stopAt, stopWall, k, stopRpm, stopMph, restartS, quiet, false);
     }
 

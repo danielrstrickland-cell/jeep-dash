@@ -2761,7 +2761,7 @@ public class LinkService extends Service {
         if (engineStop.justStopped()) {
             Diag.warn("STALL", "engine stopped: watching for a restart");
             if (!jeep()) stallCount++;              // other vehicles: counted as before, no stall or key-off call
-            if (m != null && m.trigger(t, "engine-stopped")) note("-- engine stopped: capture kept (30 s either side)");
+            if (m != null && (m.trigger(t, "engine-stopped") || m.takeOver("stallwatch-", t, "engine-stopped"))) note("-- engine stopped: capture kept (30 s either side)");
         } else if (was && !engineStop.pending() && e == null) {
             if (m != null) m.relabel("engine-stopped", "rpm-dropout");      // one bad read, the engine never stopped
             note("-- engine stop dropped: one low reading, running again at once");
@@ -2783,7 +2783,9 @@ public class LinkService extends Service {
         boolean stall = e.kind == com.strickland.jeepdash.core.EngineStop.Kind.STALL;
         if (stall) stallCount++;
         if (jeepAlerts == null) jeepAlerts = new JeepAlerts(this);
-        jeepAlerts.raise(stall ? "Stall caught at " + at + ": " + e.why() + ". The 30 s before it is saved in Logs."
+        com.strickland.jeepdash.core.StallWatch.Event cause = stall && stallOn ? stallWatch.causeOfStop(e.atMs) : null;
+        jeepAlerts.raise(stall ? "Stall caught at " + at + ": " + e.why() + "."
+                + (cause == null ? "" : " Likely " + cause.cause.label + ": " + cause.cause.why + ".") + " The 30 s before it is saved in Logs."
                 : "Engine stopped at " + at + " (" + e.why() + "). Stall or key-off? Answer it in the drive report.", dashFront);
     }
 
@@ -2796,8 +2798,7 @@ public class LinkService extends Service {
             if (e != null) {
                 m.trigger(now(), e.reason());
                 note("-- hot stall watch: " + e.cause.label + " (" + e.trigger + ") " + e.detail);
-                final String msg = "Stall watch: likely " + e.cause.label + " - " + e.cause.why
-                        + (e.stopped ? ". Stopped at the time: ignore this if you turned the key off." : "");
+                final String msg = "Stall watch: " + e.trigger + ". Likely " + e.cause.label + ": " + e.cause.why;
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
                         android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show());
             }

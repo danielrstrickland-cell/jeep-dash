@@ -167,6 +167,13 @@ public class EngineStopTest {
         T.eq("Stall: stopped at 30 mph, not restarted", e.words(), "words");
     }
 
+    public static void stoppingWhileStillRollingAsksInsteadOfCallingItAKeyOff() {
+        // Dec 17 2026 4:01 PM: 732 to 103 rpm at 2.9 mph coming to a stop, computer quiet after, never restarted
+        EngineStop.Event e = replay("0,842,8 1400,689,7.1 2600,732,4.3 4000,103,2.9 4600,0,2.9 7600,0,0 12000,, 33000,,", new EngineStop()).get(0);
+        T.eq(EngineStop.Kind.UNCLEAR, e.kind, "either");
+        T.eq("Unclear: still rolling at 4 mph, not restarted", e.words(), "words");
+    }
+
     public static void stopsAreStoredNewestFirstAndTheDriverCanAnswerAnUnclearOne() {
         List<EngineStop.Event> all = replay(LOG, new EngineStop());
         String s = "";

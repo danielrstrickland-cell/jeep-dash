@@ -10,8 +10,14 @@ import java.util.Set;
 
 /**
  * Hot stall watch. Only reads: while it is on the dash asks the engine computer for just {@link #IDS} (so each
- * updates faster than in the full log), waits until the engine is warm, and when the engine cuts out, dips or the
- * fuel trim jumps it reports an {@link Event} with the likely cause. LinkService keeps a 30 s capture around it.
+ * updates faster than in the full log), waits until the engine is warm, and reports an {@link Event} with the likely
+ * cause when the engine nearly dies and catches itself, the volts drop or the fuel trim jumps. LinkService keeps a
+ * 30 s capture around it. A full stop is left to {@link EngineStop}, which can tell a stall from a key-off; this only
+ * hands it the likely cause ({@link #causeOfStop}).
+ * <p>
+ * A big RPM drop alone means nothing: every upshift, converter lockup and lifted pedal drops 300 or more in a second
+ * (nearly all of the 119 captures saved Dec 17 to 27 2026 were those). They all land at or above idle speed, and a
+ * dying engine goes below it, so that is what is watched for.
  */
 public final class StallWatch {
     public static final List<String> IDS = Collections.unmodifiableList(Arrays.asList(
@@ -31,27 +37,38 @@ public final class StallWatch {
         public final String trigger;
         public final Cause cause;
         public final String detail;
-        /** Stopped (under 1 mph) when it happened: turning the key off looks the same, so say so. */
-        public final boolean stopped;
-        Event(long atMs, String trigger, Cause cause, String detail, boolean stopped) {
-            this.atMs = atMs; this.trigger = trigger; this.cause = cause; this.detail = detail; this.stopped = stopped;
+        Event(long atMs, String trigger, Cause cause, String detail) {
+            this.atMs = atMs; this.trigger = trigger; this.cause = cause; this.detail = detail;
         }
         /** For the capture file name: stallwatch-crank etc. */
-        public String reason() { return "stallwatch-" + cause.name().toLowerCase(Locale.US) + (stopped ? "-stopped" : ""); }
+        public String reason() { return "stallwatch-" + cause.name().toLowerCase(Locale.US); }
     }
 
     public static final double WARM_F = 170, RPM_DROP = 300, RPM_LOW = 200, RUN_RPM = 400, LOW_VOLTS = 12.0;
+    /** Warm idle is 670 to 750 and dips to about 555 coming to a stop: under NEAR_RPM the engine is nearly dead. */
+    public static final double NEAR_RPM = 500;
+    /** A fall of RPM_DROP inside FALL_MS counts a little higher up, as long as it ends below idle. */
+    public static final double BELOW_IDLE_RPM = 550;
+    public static final long FALL_MS = 2500;
+    /** Low this long without stopping or catching itself is reported anyway. */
+    public static final long STRUGGLE_MS = 3000;
+    /** The starter pulls the volts and RPM down: nothing counts until the engine has run this long. */
+    public static final long SETTLE_MS = 5000;
     public static final double DIP_VOLTS = 0.8, TRIM_JUMP = 15, MAP_DRIFT = 8;
-    public static final long WINDOW_MS = 6000, DROP_WITHIN_MS = 1000, COOLDOWN_MS = 60000;
+    public static final long WINDOW_MS = 6000, COOLDOWN_MS = 60000;
 
     private static final class S {
-        final long t; final double rpm, batt, map, stft, speed;
-        S(long t, double rpm, double batt, double map, double stft, double speed) { this.t = t; this.rpm = rpm; this.batt = batt; this.map = map; this.stft = stft; this.speed = speed; }
+        final long t; final double rpm, batt, map, stft;
+        S(long t, double rpm, double batt, double map, double stft) { this.t = t; this.rpm = rpm; this.batt = batt; this.map = map; this.stft = stft; }
     }
 
     private final ArrayDeque<S> hist = new ArrayDeque<>();
-    private boolean armed, ranSinceArmed;
-    private long lastRpmAt = Long.MIN_VALUE, lastEventMs = Long.MIN_VALUE / 2;
+    private boolean armed;
+    private long runSince = -1;             // running without a stop since then, -1 = not running
+    private Event low;                      // a fall below idle whose ending is not known yet
+    private double lowRpm;
+    private Event stop;                     // the last fall that ended in a stop
+    private long lastRpmAt = Long.MIN_VALUE / 2, lastEventMs = Long.MIN_VALUE / 2;
     private Event last;
 
     public static Set<String> idSet() { return new LinkedHashSet<>(IDS); }
@@ -67,32 +84,59 @@ public final class StallWatch {
         Double rpm = v.get("rpm", now);
         if (rpm == null || rpmAt == null) return null;
         if (rpmAt == lastRpmAt) return null;            // no new engine speed reading yet
+        if (rpmAt - lastRpmAt > LiveValues.STALE_MS) { low = null; runSince = -1; hist.clear(); }     // the computer went quiet: start over
         lastRpmAt = rpmAt;
         Double coolant = v.get("coolant", now);
         if (coolant != null && coolant >= WARM_F) armed = true;
         else if (coolant != null && coolant < WARM_F - 10) armed = false;
-        Double batt = v.get("batt_v", now), map = v.get("map_kpa", now), stft = v.get("stft", now), spd = v.get("speed", now);
+        Double batt = v.get("batt_v", now), map = v.get("map_kpa", now), stft = v.get("stft", now);
         S s = new S(rpmAt, rpm, batt == null ? Double.NaN : batt, map == null ? Double.NaN : map,
-                stft == null ? Double.NaN : stft, spd == null ? Double.NaN : spd);
+                stft == null ? Double.NaN : stft);
         hist.addLast(s);
         while (hist.size() > 1 && s.t - hist.peekFirst().t > WINDOW_MS) hist.removeFirst();
-        if (rpm >= RUN_RPM) ranSinceArmed = true;
-        if (!armed || !ranSinceArmed || s.t - lastEventMs < COOLDOWN_MS) return null;
-
-        String trigger = null;
-        double maxRpm1s = 0, maxRpmAll = 0;
-        for (S h : hist) {
-            maxRpmAll = Math.max(maxRpmAll, h.rpm);
-            if (s.t - h.t <= DROP_WITHIN_MS) maxRpm1s = Math.max(maxRpm1s, h.rpm);
+        if (rpm < RPM_LOW) {                            // stopped, or one bad read: EngineStop's to judge
+            if (armed && settled(s.t)) stop = low != null ? low : classify(s, "engine stopped");
+            low = null;
+            runSince = -1;
+            return null;
         }
-        if (maxRpm1s >= RUN_RPM && rpm <= maxRpm1s - RPM_DROP) trigger = "rpm dropped " + Math.round(maxRpm1s - rpm);
-        else if (rpm < RPM_LOW && maxRpmAll >= RUN_RPM) trigger = "engine stopped";
-        else if (!Double.isNaN(s.batt) && s.batt < LOW_VOLTS && rpm >= RUN_RPM) trigger = String.format(Locale.US, "volts %.1f", s.batt);
-        else if (trimJump(s) >= TRIM_JUMP) trigger = "fuel trim jumped";
-        if (trigger == null) return null;
-        lastEventMs = s.t;
-        last = classify(s, trigger);
-        return last;
+        if (runSince < 0 && rpm >= RUN_RPM) runSince = s.t;
+        if (!armed || !settled(s.t)) return null;
+
+        if (low != null) {
+            lowRpm = Math.min(lowRpm, rpm);
+            if (rpm < BELOW_IDLE_RPM && s.t - low.atMs < STRUGGLE_MS) return null;
+            Event e = new Event(low.atMs, "nearly stalled: RPM fell to " + Math.round(lowRpm), low.cause, low.detail);
+            low = null;
+            return report(e, s.t);
+        }
+        double peak = 0;
+        for (S h : hist) if (s.t - h.t <= FALL_MS) peak = Math.max(peak, h.rpm);
+        if (rpm < NEAR_RPM || rpm < BELOW_IDLE_RPM && rpm <= peak - RPM_DROP) {
+            low = classify(s, "RPM fell");
+            lowRpm = rpm;
+            return null;                                // a stop looks the same so far: wait for the next readings
+        }
+        if (!Double.isNaN(s.batt) && s.batt < LOW_VOLTS)
+            return report(classify(s, String.format(Locale.US, "volts %.1f", s.batt)), s.t);
+        if (trimJump(s) >= TRIM_JUMP) return report(classify(s, "fuel trim jumped"), s.t);
+        return null;
+    }
+
+    private boolean settled(long t) { return runSince >= 0 && t - runSince >= SETTLE_MS; }
+
+    private Event report(Event e, long t) {
+        if (t - lastEventMs < COOLDOWN_MS) return null;
+        lastEventMs = t;
+        last = e;
+        return e;
+    }
+
+    /** The likely cause of an engine stop EngineStop called a stall, or null when this watch did not see it (off, or cold). */
+    public synchronized Event causeOfStop(long stopMs) {
+        if (stop == null || Math.abs(stopMs - stop.atMs) > STRUGGLE_MS + FALL_MS) return null;
+        last = stop;
+        return stop;
     }
 
     private double trimJump(S s) {
@@ -146,8 +190,6 @@ public final class StallWatch {
             c = Cause.UNCLEAR;
             detail = "";
         }
-        double maxSpeed = 0;
-        for (S h : hist) if (!Double.isNaN(h.speed)) maxSpeed = Math.max(maxSpeed, h.speed);
-        return new Event(now.t, trigger, c, detail, maxSpeed < 1);
+        return new Event(now.t, trigger, c, detail);
     }
 }
