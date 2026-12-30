@@ -70,4 +70,19 @@ public class RollingCaptureTest {
         rc.trigger(100000, "x");
         T.eq(4, rc.finish().rows.size(), "only 3 s kept before the trigger");
     }
+
+    public static void anEngineStopTakesOverAStallWatchCaptureButNotAMark() {
+        RollingCapture rc = new RollingCapture(Arrays.asList("rpm"), 5000, 5000);
+        LiveValues v = new LiveValues();
+        run(rc, v, 0, 5000, 1000);
+        rc.trigger(5000, "stallwatch-crank");
+        run(rc, v, 6000, 8000, 1000);
+        T.ok(rc.takeOver("stallwatch-", 8000, "engine-stopped"), "taken over");
+        RollingCapture.Capture c = run(rc, v, 9000, 13000, 1000);
+        T.eq("engine-stopped", c.reason, "new reason");
+        T.eq(8000L, c.triggerMs, "from the stop");
+        T.eq(14, c.rows.size(), "all of the first part, and the full time after the stop");
+        rc.trigger(13000, "mark");
+        T.ok(!rc.takeOver("stallwatch-", 14000, "engine-stopped"), "the driver's mark stays a mark");
+    }
 }

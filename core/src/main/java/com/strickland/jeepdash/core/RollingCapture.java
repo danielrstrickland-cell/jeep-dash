@@ -134,6 +134,18 @@ public final class RollingCapture {
         return true;
     }
 
+    /**
+     * An engine stop during a stall watch capture is the bigger event: the running capture (reason starting with
+     * {@code prefix}) keeps what it has, takes the new reason and trigger moment, and goes on for the full time after it.
+     */
+    public synchronized boolean takeOver(String prefix, long nowMs, String reason) {
+        if (pendingReason == null || !pendingReason.startsWith(prefix)) return false;
+        pendingReason = reason;
+        triggerMs = nowMs;
+        deadlineMs = nowMs + afterMs;
+        return true;
+    }
+
     /** Ends a running capture now with whatever was collected (link went away); null when none is running. */
     public synchronized Capture finish() {
         if (pendingReason == null) return null;
