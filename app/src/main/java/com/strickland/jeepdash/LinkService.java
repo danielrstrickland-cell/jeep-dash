@@ -2785,7 +2785,7 @@ public class LinkService extends Service {
         if (jeepAlerts == null) jeepAlerts = new JeepAlerts(this);
         com.strickland.jeepdash.core.StallWatch.Event cause = stall && stallOn ? stallWatch.causeOfStop(e.atMs) : null;
         jeepAlerts.raise(stall ? "Stall caught at " + at + ": " + e.why() + "."
-                + (cause == null ? "" : " Likely " + cause.cause.label + ": " + cause.cause.why + ".") + " The 30 s before it is saved in Logs."
+                + (cause == null ? "" : " " + cause.likely()) + " The 30 s before it is saved in Logs."
                 : "Engine stopped at " + at + " (" + e.why() + "). Stall or key-off? Answer it in the drive report.", dashFront);
     }
 
@@ -2798,7 +2798,7 @@ public class LinkService extends Service {
             if (e != null) {
                 m.trigger(now(), e.reason());
                 note("-- hot stall watch: " + e.cause.label + " (" + e.trigger + ") " + e.detail);
-                final String msg = "Stall watch: " + e.trigger + ". Likely " + e.cause.label + ": " + e.cause.why;
+                final String msg = "Stall watch: " + e.trigger + ". " + e.likely();
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
                         android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show());
             }

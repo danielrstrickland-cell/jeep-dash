@@ -195,6 +195,7 @@ public class StallWatchTest {
         T.ok(e != null, "caught");
         T.eq(StallWatch.Cause.CRANK, e.cause, "crank sensor");
         T.eq("stallwatch-crank", e.reason(), "capture name");
+        T.eq("Likely Crank sensor: RPM fell while the battery volts and fuel readings stayed steady.", e.likely(), "message");
     }
 
     public static void batteryDipFirst() {

@@ -40,6 +40,8 @@ public final class StallWatch {
         Event(long atMs, String trigger, Cause cause, String detail) {
             this.atMs = atMs; this.trigger = trigger; this.cause = cause; this.detail = detail;
         }
+        /** "Likely Crank sensor: RPM fell while ...", for messages. */
+        public String likely() { return (cause == Cause.UNCLEAR ? "Cause unclear: " : "Likely " + cause.label + ": ") + cause.why + "."; }
         /** For the capture file name: stallwatch-crank etc. */
         public String reason() { return "stallwatch-" + cause.name().toLowerCase(Locale.US); }
     }
