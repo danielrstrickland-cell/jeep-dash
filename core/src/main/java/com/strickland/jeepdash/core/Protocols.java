@@ -70,7 +70,7 @@ public final class Protocols {
     /**
      * The Jeep line's extra read-only requests (docs/sci-decode-2.md, sci-decode-3.md): {@code 2e} (count of misfiring
      * cylinders), {@code 2f 01} to {@code 2f 08} (one cylinder's misfire nibble), {@code 1a 01} (the main input word) and
-     * {@code 14 52}, {@code 14 53}, {@code 14 54} (governor pressure target, actual, error). Exactly these thirteen frames
+     * {@code 14 53}, {@code 14 54} (governor pressure target, actual), {@code 14 25} (transmission temperature). Exactly these thirteen frames
      * and nothing else of the family: never 24, 28, 29 or 2c (they write or unlock writes), no other 2f or 1a parameter,
      * and no other 14 id. They are sent at the slow speed, like the code reads.
      */
@@ -79,6 +79,7 @@ public final class Protocols {
         java.util.Set<String> s = new java.util.LinkedHashSet<>(Misfire.frames());
         s.add(Switches.FRAME);
         s.addAll(GovPressure.frames());
+        s.add(TransLog.FRAME_TEMP);
         EXTRA_READS = java.util.Collections.unmodifiableSet(s);
     }
 

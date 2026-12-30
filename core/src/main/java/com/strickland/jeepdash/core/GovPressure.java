@@ -6,20 +6,23 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Governor pressure of the 46RE / 42RE automatic (Jeep only, reads only). The engine computer closes a loop on it
- * (docs/sci-decode-3.md section 1): SCI diagnostic reads {@code 14 52} (target, RAM $81F), {@code 14 53} (actual,
- * $48B) and {@code 14 54} (error, $48A, a signed byte). Each answers {@code 14 <id> <byte>}. The slope from a count to
- * psi cannot be worked out from the flash alone (it needs a bench reading at a known pressure), so the gauges are in raw
- * counts and the drive log gets the raw counts. {@link #psiPerCount} is the hook for the slope: once it is set, the panel
- * shows psi too. Exactly these three frames are asked ({@link Protocols#EXTRA_READS}), at the slow speed, one a second,
- * and only while one of the gauges is on screen.
+ * Governor pressure of the 44RE / 46RE family (Jeep only, reads only). The engine computer closes a loop on it: SCI
+ * diagnostic reads {@code 14 53} (target, what it asks for, RAM $48B) and {@code 14 54} (actual, RAM $48A: the sensor
+ * less its zero, corrected for fluid temperature). Each answers {@code 14 <id> <byte>}, 0 to 255 counts. The error is
+ * target less actual, worked out here the way the computer does it. {@code 14 52} is only the sensor's zero ($81F) and
+ * is not read. (Until Dec 30 2026 52, 53 and 54 were wrongly taken for target, actual and error; docs/trans-log.md.)
+ * The slope from a count to psi needs a gauge reading at a known pressure, so everything is in raw counts;
+ * {@link #psiPerCount} is the hook for it. Read one a second while a gauge is on screen, and slowly for the drive log
+ * otherwise ({@link TransLog}).
  */
 public final class GovPressure {
     private GovPressure() { }
 
     public static final String TARGET = "gov_target", ACTUAL = "gov_actual", ERROR = "gov_error", PANEL = "gov_panel";
-    public static final String FRAME_TARGET = "61 04 00 02 14 52 01", FRAME_ACTUAL = "61 04 00 02 14 53 01", FRAME_ERROR = "61 04 00 02 14 54 01";
+    public static final String FRAME_TARGET = "61 04 00 02 14 53 01", FRAME_ACTUAL = "61 04 00 02 14 54 01";
     public static final long STALE_MS = 30_000;
+    /** Target and actual read further apart than this are not compared: the pressure has moved in between. */
+    static final long PAIR_MS = 1500;
 
     /**
      * Calibration hook: psi per raw count, NaN until a bench reading gives it. When set, {@link #psi} and the panel use
@@ -29,12 +32,11 @@ public final class GovPressure {
     /** Counts at zero psi (the sender's offset), used with {@link #psiPerCount}. */
     public static volatile double zeroCounts = 0;
 
-    /** The three frames this module may send, in the order they are read. */
+    /** The two frames this module may send, in the order they are read. */
     public static List<String> frames() {
         List<String> l = new ArrayList<>();
         l.add(FRAME_TARGET);
         l.add(FRAME_ACTUAL);
-        l.add(FRAME_ERROR);
         return Collections.unmodifiableList(l);
     }
 
@@ -54,16 +56,17 @@ public final class GovPressure {
         return Double.isNaN(k) ? null : (counts - zeroCounts) * k;
     }
 
-    /** Takes the reply to one of the three frames; true when it was for that frame and made sense. */
+    /** Takes the reply to one of the two frames; true when it was for that frame and made sense. */
     public static boolean apply(String frame, byte[] reply, LiveValues v, long now) {
         if (reply == null || reply.length < 3 || (reply[0] & 0xff) != 0x14) return false;
-        int raw = reply[2] & 0xff;
-        String id = frame.equals(FRAME_TARGET) ? TARGET : frame.equals(FRAME_ACTUAL) ? ACTUAL : ERROR;
+        boolean target = frame.equals(FRAME_TARGET);
+        if ((reply[1] & 0xff) != (target ? 0x53 : 0x54)) return false;
+        String id = target ? TARGET : ACTUAL;
+        v.put(id, reply[2] & 0xff, now);
         v.putAnswer(id, reply);
-        if (frame.equals(FRAME_TARGET) && (reply[1] & 0xff) == 0x52) v.put(TARGET, raw, now);
-        else if (frame.equals(FRAME_ACTUAL) && (reply[1] & 0xff) == 0x53) v.put(ACTUAL, raw, now);
-        else if (frame.equals(FRAME_ERROR) && (reply[1] & 0xff) == 0x54) v.put(ERROR, raw >= 128 ? raw - 256 : raw, now);
-        else return false;
+        Long other = v.timeOf(target ? ACTUAL : TARGET);
+        if (other != null && now - other <= PAIR_MS) v.put(ERROR, v.get(TARGET, now) - v.get(ACTUAL, now), now);
+        else v.remove(ERROR);
         return true;
     }
 
@@ -75,7 +78,7 @@ public final class GovPressure {
         d.head = a == null ? "target " + Math.round(t) : String.format(Locale.US, "%d raw", Math.round(a));
         if (t != null) d.line("target " + Math.round(t) + " counts");
         if (a != null) d.line("actual " + Math.round(a) + " counts");
-        if (e != null) d.line(String.format(Locale.US, "error %+d counts (the computer's own figure)", Math.round(e)));
+        if (e != null) d.line(String.format(Locale.US, "error %+d counts (target less actual)", Math.round(e)));
         Double pa = a == null ? null : psi(a), pt = t == null ? null : psi(t);
         if (pa != null) d.line(String.format(Locale.US, "actual %.0f psi%s", pa, pt == null ? "" : String.format(Locale.US, ", target %.0f psi", pt)));
         else d.line("raw counts: psi slope not known yet");

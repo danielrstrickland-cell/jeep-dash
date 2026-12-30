@@ -438,5 +438,6 @@ only no reply at all counts toward the 5-miss key-off.
 
 | purpose | inner request | reply | notes |
 |---|---|---|---|
-| governor pressure target / actual / error | `14 52` / `14 53` / `14 54` | `14 <id> <byte>` | raw counts (psi slope unknown); error is a signed byte; slow speed, one a second, only while a governor gauge is on screen; in `Protocols.EXTRA_READS` |
+| governor pressure target / actual | `14 53` / `14 54` | `14 <id> <byte>` | raw counts 0 to 255 (psi slope unknown); slow speed, one a second while a governor gauge is on screen, slower for the drive log (docs/trans-log.md); in `Protocols.EXTRA_READS` |
+| transmission temperature | `14 25` | `14 25 <byte>` | A - 64 C; same reads as above; in `Protocols.EXTRA_READS` |
 | one byte of flash | `61 04 00 04 26 <bank> <hi> <lo> 01`, bank 0 to 3 | `hi hi lo lo value` (seen on the car), or `26 bank hi lo value`, or `bank hi lo value` | only for "Check computer matches backup", engine off; `Protocols.allowedFlashRead`, not part of `allowed()`; bank 0F (RAM) is not allowed |

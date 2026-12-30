@@ -45,7 +45,7 @@ selectors, never data (matches `Protocols.allowed`). The complete id→RAM map w
   `com $4D5` (0x1E86A, flips every pass) and `bset $4D5,#$F0` (0x20E86). So it alternates **0F ↔ F0** — a
   toggling placeholder, exactly as the capture saw. ids 31,32,33,34,38,39,61,92,93,a6,a7,e7,e9,ea,eb,ef all
   point at this same `$4D5` toggle → they are all dead/placeholder slots. **Confirmed.**
-- **transmission temp (id 9b → $4A0):** not a sensor. `$4A0` is computed from coolant `$A8` through transfer
+- **transmission temp (id 9b → $4A0):** (wrong, see trans-log.md: it is the sensor) not a sensor. `$4A0` is computed from coolant `$A8` through transfer
   table **0xA36A** (0x24062/0x2407E/0x240D2). It is an estimated temperature (°C = A−64). Treat as modelled,
   not measured. **Likely.** (id 9a → `$49F` is a related coolant working copy.)
 - **gear / TCC (id d6 → $3D3, id d4 → $605):** `$3D3` is a bit field: bit `$40` = engine-running flag (set

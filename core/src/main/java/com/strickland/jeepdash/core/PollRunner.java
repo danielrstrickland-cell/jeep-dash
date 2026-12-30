@@ -56,6 +56,9 @@ public final class PollRunner implements Poller {
     private java.util.List<String> extraFrames = java.util.Collections.emptyList();   // misfire and switch reads wanted, in turn
     private int extraIdx;
     private long nextExtraMs;
+    private boolean transLog;                       // the drive log wants trans temp and governor pressure (see TransLog)
+    private int transIdx, transMisses;
+    private long nextTransMs;
     private volatile boolean parked, cranking;
     private boolean crankSocketNext;
     private final ToolGate gate = new ToolGate();       // opened by a matching backup check, shut at key-off or when the link goes
@@ -194,6 +197,7 @@ public final class PollRunner implements Poller {
         if (wantSocket && !wasWanting) nextSocketMs = Long.MIN_VALUE;
         extraFrames = extraFor(paramIds);
         extraIdx = 0;
+        transLog = paramIds.contains(TransLog.WANTED);
         sched.setActive(paramIds);
         applyStaleTimes();
     }
@@ -208,7 +212,8 @@ public final class PollRunner implements Poller {
         for (String id : ids) if (Misfire.owns(id)) misfire = true;
         java.util.List<String> base = new java.util.ArrayList<>();
         if (misfire) base.addAll(Misfire.frames());
-        if (GovPressure.wanted(ids)) base.addAll(GovPressure.frames());       // governor pressure: three slow reads, only on screen
+        if (GovPressure.wanted(ids)) base.addAll(GovPressure.frames());       // governor pressure: two slow reads
+        if (ids.contains(TransLog.TEMP)) base.add(TransLog.FRAME_TEMP);
         java.util.List<String> out = new java.util.ArrayList<>();
         int n = 0;
         for (String f : base) {
@@ -229,13 +234,15 @@ public final class PollRunner implements Poller {
             values.setStaleMs(e.getKey(), Math.max(LiveValues.STALE_MS, 2 * e.getValue() * per));
         for (String id : sched.slowIds()) values.setStaleMs(id, sched.otherEveryMs() + SLOW_EXTRA_MS);
         if (wantSocket) values.setStaleMs(Catalog.SOCKET_V, 3 * SOCKET_EVERY_MS);
+        values.setStaleMs(TransLog.TEMP, TransLog.TEMP_STALE_MS);
         if (!extraFrames.isEmpty()) {
             long sweep = (extraFrames.size() + 1) * EXTRA_EVERY_MS;
             for (String id : Misfire.IDS) values.setStaleMs(id, Math.max(Misfire.STALE_MS, 3 * sweep));
             values.setStaleMs(Misfire.CYLS, Math.max(Misfire.STALE_MS, 3 * sweep));
             values.setStaleMs(Misfire.RAW, Math.max(Misfire.STALE_MS, 3 * sweep));
             values.setStaleMs(Switches.RAW, Math.max(Switches.STALE_MS, 3 * sweep));
-            for (String id : new String[]{GovPressure.TARGET, GovPressure.ACTUAL, GovPressure.ERROR})
+            values.setStaleMs(TransLog.TEMP, Math.max(TransLog.TEMP_STALE_MS, 3 * sweep));
+            if (extraFrames.contains(GovPressure.FRAME_ACTUAL)) for (String id : new String[]{GovPressure.TARGET, GovPressure.ACTUAL, GovPressure.ERROR})
                 values.setStaleMs(id, Math.max(GovPressure.STALE_MS, 3 * sweep));
         }
     }
@@ -293,6 +300,8 @@ public final class PollRunner implements Poller {
             readExtra();
             return PollScheduler.Kind.READ_EXTRA;
         }
+        if (transLog && !cranking && onLine == Source.SCI && sched.primary() == Source.SCI && answering
+                && clock.getAsLong() >= nextTransMs && readForLog()) return PollScheduler.Kind.READ_EXTRA;
         PollScheduler.Step s = sched.next(clock.getAsLong());
         switch (s.kind) {
             case SWITCH_TO_SCI:
@@ -364,14 +373,41 @@ public final class PollRunner implements Poller {
      * unanswered or odd reply is not a miss of the engine computer (these are slow, optional reads) and changes nothing.
      */
     private void readExtra() throws IOException {
-        String frame = extraFrames.get(extraIdx++ % extraFrames.size());
+        extra(extraFrames.get(extraIdx++ % extraFrames.size()));
+    }
+
+    /**
+     * The drive log's next transmission read ({@link TransLog}), unless a gauge on screen already has it read. False when
+     * nothing was sent, so live data takes its turn.
+     */
+    private boolean readForLog() throws IOException {
+        long now = clock.getAsLong();
+        Double rpm = values.get("rpm", now);
+        boolean moving = rpm != null && rpm >= TransLog.MOVING_RPM;
+        java.util.List<String> turn = moving ? TransLog.MOVING : TransLog.IDLE;
+        nextTransMs = now + (moving ? TransLog.MOVING_EVERY_MS : TransLog.IDLE_EVERY_MS);
+        String frame = turn.get(transIdx++ % turn.size());
+        if (extraFrames.contains(frame)) return false;
+        if (extra(frame)) transMisses = 0;
+        else if (++transMisses >= TransLog.MISSES_BEFORE_REST) {
+            transMisses = 0;
+            nextTransMs = clock.getAsLong() + TransLog.REST_MS;
+            note("-- drive log: no answer to the transmission reads, resting them for a minute");
+        }
+        return true;
+    }
+
+    /** Sends one of the extra reads; true when its answer was good. */
+    private boolean extra(String frame) throws IOException {
         setup(Protocols.SCI_SLOW);
         byte[] reply = exchange(Hex.bytes(frame), true, readMs).data;
         long now = clock.getAsLong();
         boolean ok = frame.equals(Switches.FRAME) ? Switches.apply(reply, values, now)
+                : frame.equals(TransLog.FRAME_TEMP) ? TransLog.applyTemp(reply, values, now)
                 : GovPressure.frames().contains(frame) ? GovPressure.apply(frame, reply, values, now)
                 : Misfire.apply(frame, reply, values, now);
         if (!ok && reply != null) note("-- extra read: unexpected reply to " + frame);
+        return ok;
     }
 
     /**

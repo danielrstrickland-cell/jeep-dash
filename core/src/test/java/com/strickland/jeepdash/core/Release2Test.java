@@ -12,7 +12,7 @@ public class Release2Test {
     // ---------- the allow-list ----------
 
     public static void exactlyThirteenExtraFramesAreAllowedAndNothingElseOfTheFamily() {
-        T.eq(13, Protocols.EXTRA_READS.size(), "2e, 2f 01..08, 1a 01, 14 52..54");
+        T.eq(13, Protocols.EXTRA_READS.size(), "2e, 2f 01..08, 1a 01, 14 53, 14 54, 14 25");
         for (String f : Protocols.EXTRA_READS) T.ok(Protocols.allowed(Hex.bytes(f)), f + " allowed");
         T.ok(Protocols.EXTRA_READS.contains("61 04 00 01 2e 01"), "2e");
         T.ok(Protocols.EXTRA_READS.contains("61 04 00 02 2f 01 01") && Protocols.EXTRA_READS.contains("61 04 00 02 2f 08 01"), "2f 01 and 08");
@@ -435,7 +435,8 @@ public class Release2Test {
             }
         }
         Set<String> wanted = new HashSet<>(Protocols.EXTRA_READS);
-        wanted.removeAll(GovPressure.frames());           // no governor gauge on this rig, so those three are not asked
+        wanted.removeAll(GovPressure.frames());
+        wanted.remove(TransLog.FRAME_TEMP);           // no governor gauge on this rig, so those three are not asked
         T.eq(wanted, sentFrames, "every extra frame the gauges need went out");
         r.now[0] = 20000;
         T.near(2, r.values.get("misfire_4", 20000), 0, "cylinder 4 count");

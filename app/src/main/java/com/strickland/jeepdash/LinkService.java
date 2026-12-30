@@ -403,6 +403,7 @@ public class LinkService extends Service {
             ids = com.strickland.jeepdash.core.LearnedTrim.withInputs(ids);            // the learned trim map keeps filling behind every screen
             ids = com.strickland.jeepdash.core.IdleHealth.withInputs(ids, atIdle);     // the idle watch (its values only at warm idle)
             ids = com.strickland.jeepdash.core.ParkedDrain.withInputs(ids, engineRunning);   // socket volts while the engine is off (parked drain, cranking)
+            ids = com.strickland.jeepdash.core.TransLog.withInputs(ids, engineRunning);      // trans temp and governor pressure for every drive log
         }
         // the learning alerts: engine speed, then road speed and coolant near idle, the idle values at warm idle
         if (normal != null) ids = NormalReadings.withInputs(ids, Catalog.vehicle(), learnNearIdle, learnStoppedWarm);

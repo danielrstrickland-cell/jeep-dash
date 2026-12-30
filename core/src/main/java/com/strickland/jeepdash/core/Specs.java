@@ -46,12 +46,13 @@ public final class Specs {
      * Governor pressure (46RE / 42RE, coordinator's figures): the governor sensor reads about 0.66 V at 0 mph rising to about
      * 2.95 V at 60 mph, and the pressure is about 1 psi per mph. Stopped, 7 to 12 psi means a bad governor sensor or solenoid.
      * These apply only where {@link GovPressure#psiPerCount} gives a real conversion. Until it does, the one flag possible is
-     * "actual far from target": the computer's own error byte ({@code 14 54}, signed counts) beyond {@link #GOV_ERR_COUNTS}.
+     * "actual far from target": the error (target less actual, counts) beyond {@link #GOV_ERR_COUNTS}, and only while the target is under
+     * {@link #GOV_JUDGE_BELOW}: at cruise the computer asks for more than the line pressure there is, so a big error is normal.
      * The tolerances ({@link #GOV_STOPPED_OK_PSI}, {@link #GOV_TOL_PSI}, {@link #GOV_ERR_COUNTS}) are the app's, not a manual figure.
      */
     public static final double GOV_V_AT_0 = 0.66, GOV_V_AT_60 = 2.95, GOV_PSI_PER_MPH = 1.0;
     public static final double GOV_STOPPED_BAD_LO_PSI = 7, GOV_STOPPED_BAD_HI_PSI = 12;
-    public static final double GOV_STOPPED_OK_PSI = 5, GOV_TOL_PSI = 8, GOV_MOVING_MPH = 5, GOV_ERR_COUNTS = 5;
+    public static final double GOV_STOPPED_OK_PSI = 5, GOV_TOL_PSI = 8, GOV_MOVING_MPH = 5, GOV_ERR_COUNTS = 5, GOV_JUDGE_BELOW = 90;
 
     /** The governor flag for the actual-pressure value or the error value; null when there is nothing to judge. */
     static String govTag(String id, LiveValues v, long now) {
@@ -65,7 +66,8 @@ public final class Specs {
             if (mph < GOV_MOVING_MPH) return null;
             return Math.abs(psi - mph * GOV_PSI_PER_MPH) <= GOV_TOL_PSI ? OK : CHECK;
         }
-        if (e == null) return null;
+        Double t = v.get(GovPressure.TARGET, now);
+        if (e == null || t == null || t >= GOV_JUDGE_BELOW) return null;
         return Math.abs(e) > GOV_ERR_COUNTS ? CHECK : OK;
     }
 
@@ -115,7 +117,7 @@ public final class Specs {
             case "coolant": return String.format(Locale.US, "thermostat %.0f F; warm engine up to %.0f F", THERMOSTAT_F, COOLANT_HI_F);
             case GovPressure.ACTUAL: case GovPressure.ERROR:
                 return String.format(Locale.US, "about %.0f psi per mph; stopped, %.0f to %.0f psi means a bad sensor or solenoid "
-                        + "(needs the psi calibration; otherwise flagged when the computer's own error is over %.0f counts)",
+                        + "(needs the psi calibration; otherwise flagged when target and actual differ by over %.0f counts)",
                         GOV_PSI_PER_MPH, GOV_STOPPED_BAD_LO_PSI, GOV_STOPPED_BAD_HI_PSI, GOV_ERR_COUNTS);
             case Catalog.SOCKET_V: return String.format(Locale.US, "%.1f to %.1f V, engine running", CHARGE_LO, CHARGE_HI);
             default: return null;

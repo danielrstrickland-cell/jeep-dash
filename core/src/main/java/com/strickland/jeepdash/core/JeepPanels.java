@@ -17,7 +17,7 @@ public final class JeepPanels {
     /** The worked-out values the link service has to feed for these gauges. */
     public static boolean owns(String id) {
         return Panels.isPanel(id) || id.equals(CODE_COUNT) || id.equals(Switches.RAW) || Misfire.owns(id)
-                || id.equals(InjectorFlow.DUTY) || id.equals(InjectorFlow.GPH) || GovPressure.owns(id)
+                || id.equals(InjectorFlow.DUTY) || id.equals(InjectorFlow.GPH) || GovPressure.owns(id) || id.equals(TransLog.TEMP)
                 || id.equals(TrailLog.GRADE) || id.equals(TrailLog.ALTITUDE);
     }
 

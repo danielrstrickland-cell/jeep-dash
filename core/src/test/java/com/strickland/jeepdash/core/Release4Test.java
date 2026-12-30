@@ -51,13 +51,13 @@ public class Release4Test {
 
     // ---------- 2. governor pressure ----------
 
-    public static void governorFramesAreExactlyThreeAndReadOnly() {
-        T.eq(Arrays.asList("61 04 00 02 14 52 01", "61 04 00 02 14 53 01", "61 04 00 02 14 54 01"), GovPressure.frames(), "the three");
+    public static void governorFramesAreExactlyTwoAndReadOnly() {
+        T.eq(Arrays.asList("61 04 00 02 14 53 01", "61 04 00 02 14 54 01"), GovPressure.frames(), "the two");
         for (String f : GovPressure.frames()) {
             T.ok(Protocols.EXTRA_READS.contains(f), f + " in the extra list");
             T.ok(Protocols.allowed(Hex.bytes(f)), f + " allowed");
         }
-        String[] never = {"61 04 00 02 14 51 01", "61 04 00 02 14 55 01", "61 04 00 02 14 01 01", "61 04 00 02 14 25 01", "61 04 00 02 14 46 01",
+        String[] never = {"61 04 00 02 14 51 01", "61 04 00 02 14 55 01", "61 04 00 02 14 01 01", "61 04 00 02 14 52 01", "61 04 00 02 14 24 01", "61 04 00 02 14 26 01", "61 04 00 02 14 46 01",
                 "61 04 00 02 14 00 01", "61 04 00 02 14 ff 01", "61 04 00 01 14 01", "61 04 00 03 14 52 53 01", "61 04 00 02 14 52 00",
                 "61 04 00 03 14 52 00 01"};
         for (String f : never) T.ok(!Protocols.allowed(Hex.bytes(f)), f + " must not be allowed");
@@ -65,22 +65,24 @@ public class Release4Test {
         Set<String> expect = new HashSet<>(Misfire.frames());
         expect.add(Switches.FRAME);
         expect.addAll(GovPressure.frames());
+        expect.add(TransLog.FRAME_TEMP);
         T.eq(expect, all, "nothing else is in the extra list");
         T.eq(13, all.size(), "thirteen");
     }
 
-    public static void governorRepliesDecodeRawAndSignedError() {
+    public static void governorRepliesDecodeTargetActualAndTheirDifference() {
         LiveValues v = new LiveValues();
-        T.ok(GovPressure.apply(GovPressure.FRAME_TARGET, new byte[]{0x14, 0x52, (byte) 0x90}, v, 100), "target");
-        T.ok(GovPressure.apply(GovPressure.FRAME_ACTUAL, new byte[]{0x14, 0x53, (byte) 0x8a}, v, 100), "actual");
-        T.ok(GovPressure.apply(GovPressure.FRAME_ERROR, new byte[]{0x14, 0x54, (byte) 0xfa}, v, 100), "error");
+        T.ok(GovPressure.apply(GovPressure.FRAME_TARGET, new byte[]{0x14, 0x53, (byte) 0x90}, v, 100), "target");
+        T.ok(GovPressure.apply(GovPressure.FRAME_ACTUAL, new byte[]{0x14, 0x54, (byte) 0x8a}, v, 100), "actual");
         T.near(144, v.get(GovPressure.TARGET, 100), 0, "raw target");
         T.near(138, v.get(GovPressure.ACTUAL, 100), 0, "raw actual");
-        T.near(-6, v.get(GovPressure.ERROR, 100), 0, "error is signed");
-        T.ok(!GovPressure.apply(GovPressure.FRAME_ACTUAL, new byte[]{0x14, 0x52, 5}, v, 100), "wrong echo");
-        T.ok(!GovPressure.apply(GovPressure.FRAME_ACTUAL, new byte[]{0x2f, 0x53, 5}, v, 100), "wrong command");
+        T.near(6, v.get(GovPressure.ERROR, 100), 0, "target less actual");
+        T.ok(GovPressure.apply(GovPressure.FRAME_TARGET, new byte[]{0x14, 0x53, (byte) 0xca}, v, 2000), "target later");
+        T.eq(null, v.get(GovPressure.ERROR, 2000), "readings too far apart are not compared");
+        T.ok(!GovPressure.apply(GovPressure.FRAME_ACTUAL, new byte[]{0x14, 0x53, 5}, v, 100), "wrong echo");
+        T.ok(!GovPressure.apply(GovPressure.FRAME_ACTUAL, new byte[]{0x2f, 0x54, 5}, v, 100), "wrong command");
         T.ok(!GovPressure.apply(GovPressure.FRAME_ACTUAL, null, v, 100), "no reply");
-        T.ok(!GovPressure.apply(GovPressure.FRAME_ACTUAL, new byte[]{0x14, 0x53}, v, 100), "short reply");
+        T.ok(!GovPressure.apply(GovPressure.FRAME_ACTUAL, new byte[]{0x14, 0x54}, v, 100), "short reply");
         PanelData d = GovPressure.panel(v, 100);
         T.eq("138 raw", d.head, "raw counts are the headline");
         T.ok(d.lines.toString().contains("psi slope not known"), "no made-up psi: " + d.lines);
@@ -99,14 +101,13 @@ public class Release4Test {
 
     public static void governorIsReadSlowlyAndOnlyWhileOnScreen() throws Exception {
         T.eq(new ArrayList<String>(), PollRunner.extraFor(Arrays.asList("rpm", "coolant")), "off screen: nothing");
-        T.eq(GovPressure.frames(), PollRunner.extraFor(Arrays.asList(GovPressure.PANEL)), "panel on: the three");
-        T.eq(GovPressure.frames(), PollRunner.extraFor(Arrays.asList(GovPressure.ACTUAL)), "one raw gauge on: the three");
+        T.eq(GovPressure.frames(), PollRunner.extraFor(Arrays.asList(GovPressure.PANEL)), "panel on: the two");
+        T.eq(GovPressure.frames(), PollRunner.extraFor(Arrays.asList(GovPressure.ACTUAL)), "one raw gauge on: the two");
         List<String> both = PollRunner.extraFor(Arrays.asList(GovPressure.PANEL, Misfire.STRIP));
-        T.eq(12, both.size(), "nine misfire frames then three");
+        T.eq(11, both.size(), "nine misfire frames then two");
         PollRunnerTest.Rig r = PollRunnerTest.Rig.real("rpm", GovPressure.PANEL);
-        r.car.extra.put(GovPressure.FRAME_TARGET, "14 52 90");
-        r.car.extra.put(GovPressure.FRAME_ACTUAL, "14 53 8a");
-        r.car.extra.put(GovPressure.FRAME_ERROR, "14 54 fa");
+        r.car.extra.put(GovPressure.FRAME_TARGET, "14 53 90");
+        r.car.extra.put(GovPressure.FRAME_ACTUAL, "14 54 8a");
         r.steps(1);
         r.car.sent.clear();
         for (int i = 0; i < 12; i++) { r.now[0] = i * 500L; r.runner.step(); }
@@ -121,7 +122,7 @@ public class Release4Test {
         T.ok(govReads >= 3 && govReads <= 7, "one frame a second, not a flood: " + govReads);
         r.now[0] = 6000;
         T.near(144, r.values.get(GovPressure.TARGET, 6000), 0, "target read through the runner");
-        T.near(-6, r.values.get(GovPressure.ERROR, 6000), 0, "error read through the runner");
+        T.near(6, r.values.get(GovPressure.ERROR, 6000), 0, "error worked out through the runner");
     }
 
     public static void governorGaugesAreInTheJeepCatalogAndPanelMaker() {

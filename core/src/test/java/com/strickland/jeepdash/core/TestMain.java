@@ -8,6 +8,7 @@ import java.lang.reflect.Modifier;
 public final class TestMain {
     static final Class<?>[] CLASSES = {
             CommuteTest.class,
+            TransLogTest.class,
             XtoolFrameTest.class,
             HomeTest.class,
             OfflineStatusTest.class,

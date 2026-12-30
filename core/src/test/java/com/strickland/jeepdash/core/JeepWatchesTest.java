@@ -7,8 +7,8 @@ import java.util.TimeZone;
 /** Overheat guard, socket volts, code history and charging check (Jeep only, reads only). */
 public class JeepWatchesTest {
 
-    public static void noTransTempOnTheJeep() {
-        T.ok(Catalog.jeep("trans_temp") == null, "the computer's trans temp is an estimate from coolant, not a reading");
+    public static void transTempIsTheSlowReadNotF4() {
+        T.ok(Catalog.jeep(TransLog.TEMP).sciIds == null, "read with 14 25 (same id in both programs), never F4 9b");
         T.ok(Catalog.SCREEN_MADE.contains("socket_v"), "socket volts is the dongle's own reading");
     }
 

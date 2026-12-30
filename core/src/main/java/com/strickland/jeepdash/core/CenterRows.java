@@ -63,7 +63,7 @@ public final class CenterRows {
         g.add(new Group("Ignition · idle", rows(n("spark", "Timing", 1), n("iac", "IAC actual", 0), n("iac_cmd", "IAC cmd", 0),
                 n("knock_v", "Knock sensor", 2), n(SensorVolts.TPS, "Throttle sensor", 2), n(SensorVolts.TPS_MIN, "TPS learned min", 2),
                 new Row(Misfire.CYLS, "Misfires", "cyl:count", 0, Kind.MISFIRES))));
-        g.add(new Group("Trans", rows(n("gear", "Gear (rpm/speed)", 0), n(Gears.SLIP, "Converter slip", 0),
+        g.add(new Group("Trans", rows(n("gear", "Gear (rpm/speed)", 0), n(Gears.SLIP, "Converter slip", 0), n(TransLog.TEMP, "Trans temp", 0),
                 new Row(GovPressure.TARGET, "Gov press tgt", "raw", 0, Kind.PSI_RAW),
                 new Row(GovPressure.ACTUAL, "Gov press act", "raw", 0, Kind.PSI_RAW),
                 new Row(GovPressure.ERROR, "Gov press err", "raw", 0, Kind.PSI_RAW))));
@@ -114,9 +114,10 @@ public final class CenterRows {
     /** "SCI F4 0a 0b" (the ids the Jeep is asked), "SCI 14 53", "generic PID 0C", "tablet / worked out", or "dongle 60 20". */
     public static String source(String id) {
         if (id.equals(Catalog.SOCKET_V)) return "dongle 60 20 (OBD socket volts, key off works)";
-        if (id.equals(GovPressure.TARGET)) return "SCI 14 52 (slow read, only while shown)";
-        if (id.equals(GovPressure.ACTUAL)) return "SCI 14 53 (slow read, only while shown)";
-        if (id.equals(GovPressure.ERROR)) return "SCI 14 54 (slow read, only while shown)";
+        if (id.equals(GovPressure.TARGET)) return "SCI 14 53 (slow read)";
+        if (id.equals(GovPressure.ACTUAL)) return "SCI 14 54 (slow read)";
+        if (id.equals(GovPressure.ERROR)) return "worked out: target less actual";
+        if (id.equals(TransLog.TEMP)) return "SCI 14 25 (slow read)";
         if (id.equals(Switches.RAW)) return "SCI 1a 01 (slow read, only while shown)";
         if (id.equals(Misfire.CYLS) || Misfire.owns(id)) return "SCI 2e / 2f 01-08 (slow reads, only while shown)";
         Param p = Catalog.jeep(id);
@@ -134,9 +135,10 @@ public final class CenterRows {
     /** The short raw id for the Raw column: "0a 0b" or "14 53". */
     public static String rawId(String id) {
         Param p = Catalog.jeep(id);
-        if (id.equals(GovPressure.TARGET)) return "14 52";
-        if (id.equals(GovPressure.ACTUAL)) return "14 53";
-        if (id.equals(GovPressure.ERROR)) return "14 54";
+        if (id.equals(GovPressure.TARGET)) return "14 53";
+        if (id.equals(GovPressure.ACTUAL)) return "14 54";
+        if (id.equals(GovPressure.ERROR)) return "calc";
+        if (id.equals(TransLog.TEMP)) return "14 25";
         if (id.equals(Switches.RAW)) return "1a 01";
         if (id.equals(Catalog.SOCKET_V)) return "60 20";
         if (Misfire.owns(id)) return "2e/2f";

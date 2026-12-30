@@ -148,11 +148,13 @@ public final class Catalog {
         add(Param.tablet(InjectorFlow.DUTY, "Injector duty", "%", 0, 100));
         add(Param.tablet(InjectorFlow.GPH, "Fuel flow (injector spec)", "gal/h", 0, 30));
         // Release 4 (see GovPressure, SensorVolts, PowerRun, BrakeTest, TrailLog). Real readings or sums of them only.
-        // Governor pressure in raw counts (the psi slope is not known yet): SCI 14 52 / 14 53 / 14 54, slow reads, only while on screen.
+        // Governor pressure in raw counts (the psi slope is not known yet): SCI 14 53 / 14 54, slow reads (see TransLog for the drive log).
         add(Param.tablet(GovPressure.TARGET, "Governor pressure target (raw)", "counts", 0, 255));
         add(Param.tablet(GovPressure.ACTUAL, "Governor pressure actual (raw)", "counts", 0, 255));
         add(Param.tablet(GovPressure.ERROR, "Governor pressure error (raw)", "counts", -60, 60));
         add(Param.tablet(GovPressure.PANEL, "Governor pressure (raw counts)", "counts", 0, 255));
+        // The transmission fluid temperature the engine computer works with: SCI 14 25, for the drive log and a gauge.
+        add(Param.tablet(TransLog.TEMP, "Trans temp", "°F", 50, 260));
         // Sensor volts: A x 5/255 V, F4 ids marked Confirmed in docs/sci-decode-3.md.
         add(new Param(SensorVolts.TPS, "Throttle sensor", "V", new int[]{0x12}, (a, b) -> a * VOLT, null, null, 0, 5, 2));
         add(new Param(SensorVolts.TPS_MIN, "Throttle sensor, learned minimum", "V", new int[]{0x13}, (a, b) -> a * VOLT, null, null, 0, 2, 1));
@@ -177,7 +179,7 @@ public final class Catalog {
                 JeepPanels.IDLE_TRIM_TREND, JeepPanels.IDLE_MAP_TREND, JeepPanels.KEYON,
                 LearnedTrim.MAP, LearnedTrim.TEXT, IdleHealth.TARGET_VS, IdleHealth.IAC_VS, ParkedDrain.PANEL, CrankTest.PANEL,
                 InjectorFlow.DUTY, InjectorFlow.GPH,
-                GovPressure.TARGET, GovPressure.ACTUAL, GovPressure.ERROR, GovPressure.PANEL, SensorVolts.PANEL, PowerRun.LAST, BrakeTest.LAST,
+                GovPressure.TARGET, GovPressure.ACTUAL, GovPressure.ERROR, GovPressure.PANEL, TransLog.TEMP, SensorVolts.PANEL, PowerRun.LAST, BrakeTest.LAST,
                 TrailLog.GRADE, TrailLog.ALTITUDE));
         m.addAll(java.util.Arrays.asList(Misfire.IDS));
         SCREEN_MADE = java.util.Collections.unmodifiableSet(m);

@@ -12,6 +12,10 @@ index 0x16 = cmd **0x26** (`0xDDE6`), index 0x25 = cmd 0x35 (`0xECDA`). Param-co
 
 ## 1. Transmission temperature — corrected verdict
 
+> **Superseded Dec 30 2026, see [trans-log.md](trans-log.md).** `$49F` is a sensor input, `0xA36A` is the sensor's curve
+> and coolant is only the fallback when the sensor has a fault, so `$4A0` is a real fluid temperature. And `14 52` is the
+> pressure sensor's zero, `14 53` the target, `14 54` the actual. The text below is kept as it was written.
+
 **There is no transmission-fluid-temperature read in this code.** What the 24xxx (shift/governor) block
 actually implements is a **governor-pressure closed loop** with a coolant-derived temperature *model* used
 only for pressure compensation. Trace (0x24002–0x24308, 0x239xx):

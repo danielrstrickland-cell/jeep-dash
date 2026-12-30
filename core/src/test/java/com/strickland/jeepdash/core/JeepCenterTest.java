@@ -36,7 +36,7 @@ public class JeepCenterTest {
     public static void sourceTextsNameTheSciIds() {
         T.ok(CenterRows.source("rpm").startsWith("SCI F4 0a 0b"), "rpm source");
         T.eq("0a 0b", CenterRows.rawId("rpm"), "rpm raw id");
-        T.eq("14 53", CenterRows.rawId(GovPressure.ACTUAL), "gov raw id");
+        T.eq("14 54", CenterRows.rawId(GovPressure.ACTUAL), "gov raw id");
         T.eq("calc", CenterRows.rawId(InjectorFlow.DUTY), "worked out");
     }
 
@@ -88,7 +88,7 @@ public class JeepCenterTest {
         T.eq(Specs.OK, Specs.tag(Catalog.SOCKET_V, v, 10), "socket volts in band with the engine running");
     }
 
-    public static void governorWithoutCalibrationFlagsByTheComputersError() {
+    public static void governorWithoutCalibrationFlagsByTheError() {
         double was = GovPressure.psiPerCount;
         GovPressure.psiPerCount = Double.NaN;
         try {
@@ -96,12 +96,16 @@ public class JeepCenterTest {
             v.put("speed", 0, 0);
             v.put(GovPressure.ACTUAL, 8, 0);
             T.eq(null, Specs.tag(GovPressure.ACTUAL, v, 10), "no error reading, no flag");
+            v.put(GovPressure.TARGET, 16, 0);
             v.put(GovPressure.ERROR, 8, 0);
             T.eq(Specs.CHECK, Specs.tag(GovPressure.ACTUAL, v, 10), "error over the limit");
             v.put(GovPressure.ERROR, -2, 0);
             T.eq(Specs.OK, Specs.tag(GovPressure.ACTUAL, v, 10), "error small");
             v.put(GovPressure.ERROR, -9, 0);
             T.eq(Specs.CHECK, Specs.tag(GovPressure.ERROR, v, 10), "negative error far from target");
+            v.put(GovPressure.TARGET, 202, 0);
+            v.put(GovPressure.ERROR, 80, 0);
+            T.eq(null, Specs.tag(GovPressure.ACTUAL, v, 10), "at cruise the target is past the line pressure: no flag");
         } finally { GovPressure.psiPerCount = was; }
     }
 

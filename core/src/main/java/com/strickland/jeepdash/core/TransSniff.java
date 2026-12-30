@@ -37,9 +37,9 @@ public final class TransSniff {
             case "F4:D4": return "trans shift and solenoid flags ($605)";
             case "F4:D6": return "lockup and running flags ($3D3)";
             case "F4:26": return "governor pressure sensor raw ($4A)";
-            case "14:52": return "governor pressure target ($81F)";
-            case "14:53": return "governor pressure actual ($48B)";
-            case "14:54": return "governor pressure error ($48A)";
+            case "14:52": return "governor sensor zero ($81F)";
+            case "14:53": return "governor pressure target ($48B)";
+            case "14:54": return "governor pressure actual ($48A)";
             case "F4:0E": return "switches 1: park/neutral and brake ($110)";
             case "F4:3C": return "switches 2 ($10C)";
             case "F4:E6": return "input bits ($40)";
