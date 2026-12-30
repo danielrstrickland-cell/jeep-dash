@@ -136,4 +136,19 @@ public class GearsTest {
         T.ok(g.slip(2000.0, 25.0) == null, "under 30 mph: blank");
         T.ok(g.slip(null, 50.0) == null && g.slip(1800.0, null) == null, "a reading missing: blank");
     }
+
+    /** Full-throttle readings from the owner's Dec 24-25 drive logs, with the top-gear figure those logs teach. */
+    public static void theFortyFourReRatiosFitTheRealFullThrottlePulls() {
+        double[][] second = {{62, 4544}, {55, 4147}, {59, 4429}, {57, 4125}, {61, 4474}, {58, 4143}, {61, 4518}};
+        double[][] third = {{66, 3270}, {70, 3350}, {74, 3552}, {77, 3711}};
+        for (int gear = 2; gear <= 3; gear++) for (double[] r : gear == 2 ? second : third) {
+            Gears g = Gears.jeep();
+            g.restore(31.25);
+            g.sample(r[1], r[0], 1000);
+            g.sample(r[1], r[0], 1250);
+            T.eq((double) gear, g.gear(1250), r[0] + " mph at " + r[1] + " rpm");
+            double slip = g.converter(r[1], r[0], 1250).slipPct;
+            T.ok(slip > 0 && slip < 12, "a believable converter slip on a full-throttle pull: " + slip);
+        }
+    }
 }

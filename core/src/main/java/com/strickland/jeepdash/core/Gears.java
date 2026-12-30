@@ -42,11 +42,11 @@ public final class Gears {
     }
 
     /**
-     * The Jeep's four-speed automatic (46RE) on the owner's 31x10.5R15 tyres. The axle is stock; 3.73 is
+     * The Jeep's four-speed automatic (44RE: 2.74, 1.54, 1.00, 0.69) on the owner's 31x10.5R15 tyres. The axle is stock; 3.73 is
      * the starting figure and a 3.55 is close enough to read correctly until the real figure is learned.
      */
     public static Gears jeep() {
-        return new Gears(new double[]{2.45, 1.45, 1.00, 0.69}, 0.69 * 3.73 * RPM_PER_MPH / 31);
+        return new Gears(new double[]{2.74, 1.54, 1.00, 0.69}, 0.69 * 3.73 * RPM_PER_MPH / 31);
     }
 
     /** The Cayenne's six-speed Tiptronic S, starting from a 3.70 final drive on 28.7-inch tyres. */
