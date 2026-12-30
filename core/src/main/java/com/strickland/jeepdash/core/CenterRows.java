@@ -122,10 +122,11 @@ public final class CenterRows {
         if (id.equals(Misfire.CYLS) || Misfire.owns(id)) return "SCI 2e / 2f 01-08 (slow reads, only while shown)";
         Param p = Catalog.jeep(id);
         if (p == null) return "worked out by the app";
+        if (EngineComputer.ram() && !p.tablet && (p = RamLive.byId(id)) == null) return "not mapped on the Ram computer";
         if (p.tablet) return "worked out by the app from real readings";
         StringBuilder sb = new StringBuilder();
         if (p.sciIds != null) {
-            sb.append("SCI F4");
+            sb.append(p.sciPage == RamLive.PAGE ? "SCI F3" : "SCI F4");
             for (int i : p.sciIds) sb.append(String.format(Locale.US, " %02x", i));
         }
         if (p.pid != null) sb.append(sb.length() > 0 ? "; " : "").append(String.format(Locale.US, "generic mode 01 PID %02X", p.pid));
@@ -134,7 +135,7 @@ public final class CenterRows {
 
     /** The short raw id for the Raw column: "0a 0b" or "14 53". */
     public static String rawId(String id) {
-        Param p = Catalog.jeep(id);
+        Param p = EngineComputer.ram() ? RamLive.byId(id) : Catalog.jeep(id);
         if (id.equals(GovPressure.TARGET)) return "14 53";
         if (id.equals(GovPressure.ACTUAL)) return "14 54";
         if (id.equals(GovPressure.ERROR)) return "calc";

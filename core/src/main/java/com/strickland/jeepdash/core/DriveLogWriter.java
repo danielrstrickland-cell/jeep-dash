@@ -8,12 +8,14 @@ import java.util.List;
 /**
  * One CSV per drive: time_ms, vehicle (Jeep, Cayenne or Silverado, the same on every row so a log still says what it
  * came from when it is cut up or pasted into another sheet), then one column per logged value (empty when there's no
- * fresh reading).
+ * fresh reading). A Jeep log ends with the engine computer's part number (see EngineComputer), since the Ram computer's
+ * readings come from other ids and leave some columns empty.
  */
 public final class DriveLogWriter {
     private final Writer out;
     private final List<String> ids;
     private final String vehicle;
+    private final boolean jeep;
 
     /** For the vehicle the app is set up for. */
     public DriveLogWriter(Writer out, List<String> paramIds) throws IOException { this(out, paramIds, Catalog.vehicle()); }
@@ -22,8 +24,10 @@ public final class DriveLogWriter {
         this.out = out;
         this.ids = new ArrayList<>(paramIds);
         this.vehicle = vehicle.logTag();
+        this.jeep = vehicle == Vehicle.JEEP;
         StringBuilder sb = new StringBuilder("time_ms,vehicle");
         for (String id : ids) sb.append(',').append(id);
+        if (jeep) sb.append(",computer");
         out.write(sb.append('\n').toString());
     }
 
@@ -37,6 +41,7 @@ public final class DriveLogWriter {
             sb.append(',');
             if (d != null) sb.append(d);
         }
+        if (jeep) sb.append(',').append(EngineComputer.logPart());
         out.write(sb.append('\n').toString());
     }
 

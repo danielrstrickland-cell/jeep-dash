@@ -316,7 +316,7 @@ public class MapTest {
         v.put("gps_alt_m", 31.5, 1000);
         dl.row(1000, 1000, v);
         dl.flush();
-        T.eq("time_ms,vehicle,rpm,coolant,gps_lat,gps_lon,gps_alt_m,gps_bearing\n1000,Jeep,900.0,,29.123456789,-82.5,31.5,\n", w.toString(), "old columns first, position last");
+        T.eq("time_ms,vehicle,rpm,coolant,gps_lat,gps_lon,gps_alt_m,gps_bearing,computer\n1000,Jeep,900.0,,29.123456789,-82.5,31.5,,\n", w.toString(), "old columns first, then position, then the engine computer");
         DrivePositions.Track t = DrivePositions.parse(w.toString(), Arrays.asList("rpm"));
         T.eq(1, t.size(), "and it reads back");
         T.near(29.123456789, t.lat(0), 1e-12, "lat survives");

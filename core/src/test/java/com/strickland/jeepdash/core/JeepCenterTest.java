@@ -199,7 +199,7 @@ public class JeepCenterTest {
         T.eq(6, g.size(), "six groups on the Jeep");
         T.eq("Link · dongle", g.get(0).title, "first");
         T.eq(Specs.OK, g.get(0).lines.get(5).flag, "socket volts ok");
-        T.eq(CenterSystem.PART, g.get(1).lines.get(0).value, "part number");
+        T.eq("56041519AE", g.get(1).lines.get(0).value, "part number");
         T.eq(Specs.OK, g.get(1).lines.get(1).flag, "backup matches");
         T.eq(Specs.CHECK, g.get(5).lines.get(3).flag, "unsent logs flagged");
         T.eq("in 2,610 mi", g.get(5).lines.get(4).value, "oil due");

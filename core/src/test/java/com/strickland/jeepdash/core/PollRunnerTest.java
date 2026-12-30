@@ -31,6 +31,16 @@ public class PollRunnerTest {
         int transRaw = 0x95;              // SCI id 9b answer
         final java.util.Map<String, String> extra = new java.util.HashMap<>();   // answers to the extra read-only frames (2e, 2f, 1a)
 
+        String part;                      // answers the part number check: "zj", "ram", "other"; null = silent
+        final java.util.Map<Integer, Integer> f3 = new java.util.HashMap<>();   // the Ram computer's live page
+
+        /** What a flash byte of the part number reads on each computer. */
+        private int flash(int addr) {
+            if ("zj".equals(part)) return addr == 0x2741 ? 0x15 : addr == 0x2742 ? 0x19 : addr == 0x1002 ? 0x00 : 0x06;
+            if ("ram".equals(part)) return addr == 0x1002 ? 0x02 : addr == 0x1003 ? 0x73 : 0x00;
+            return 0xff;
+        }
+
         static int val(int id) { return id == 0x16 ? 0x80 : id == 0x17 ? 0x69 : 0x80; }
 
         @Override public void write(byte[] f) {
@@ -61,6 +71,16 @@ public class PollRunnerTest {
             if (fastTiming && hex.contains(" f4 ")
                     && (fastBreaksReads || (fastDropsEvery > 0 && ++fastReadCount % fastDropsEvery == 0))) {
                 reply(seq, "01 ff ff");
+                return;
+            }
+            if (part != null && hex.startsWith("61 04 00 04 26 00 ")) {      // the shape the real car answers with: hi hi lo lo value
+                int hi = inner[6] & 0xff, lo = inner[7] & 0xff;
+                data(seq, String.format("%02x %02x %02x %02x %02x", hi, hi, lo, lo, flash(hi << 8 | lo)));
+                return;
+            }
+            if (hex.startsWith("61 04 00 02 f3 ")) { data(seq, String.format("%02x %02x", inner[5] & 0xff, f3.getOrDefault(inner[5] & 0xff, 0))); return; }
+            if (hex.startsWith("61 04 00 03 f3 ")) {
+                data(seq, String.format("%02x %02x %02x", f3.getOrDefault(inner[5] & 0xff, 0), inner[6] & 0xff, f3.getOrDefault(inner[6] & 0xff, 0)));
                 return;
             }
             if (extra.containsKey(hex)) { data(seq, extra.get(hex)); return; }

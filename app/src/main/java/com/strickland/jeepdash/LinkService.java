@@ -36,6 +36,7 @@ import com.strickland.jeepdash.core.SilveradoRunner;
 import com.strickland.jeepdash.core.Vehicle;
 import com.strickland.jeepdash.core.DongleSession;
 import com.strickland.jeepdash.core.DriveLogWriter;
+import com.strickland.jeepdash.core.EngineComputer;
 import com.strickland.jeepdash.core.FuelUse;
 import com.strickland.jeepdash.core.Gears;
 import com.strickland.jeepdash.core.ProfileRoute;
@@ -438,7 +439,7 @@ public class LinkService extends Service {
     public String noDongleWhy() {
         return cableEngineLive()
                 ? "The Durametric cable is reading the engine right now, and this tool works through the dongle only. Unplug the cable or turn off Cable gauges and codes (USB cable test screen), then try again."
-                : "The dongle is not connected to the car yet.";
+                : ramComputer() ? EngineComputer.NOT_ON_RAM : "The dongle is not connected to the car yet.";
     }
 
     /** Where the engine values come from right now: "Durametric cable", "dongle", or "" when nothing is live. */
@@ -987,7 +988,7 @@ public class LinkService extends Service {
     public LabQueue lab() { return lab; }
 
     /** True when Lab reads can run: the Jeep, with the dongle linked. */
-    public boolean labAvailable() { return (jeep() && runner instanceof PollRunner) || (Catalog.porsche() && (runner instanceof KwpRunner || cableEngineLive())); }
+    public boolean labAvailable() { return (jeep() && runner instanceof PollRunner && !ramComputer()) || (Catalog.porsche() && (runner instanceof KwpRunner || cableEngineLive())); }
 
     /** The link trace as text (what the Lab's trace viewer shows). */
     public String traceText() { return trace.snapshot(); }
@@ -1225,7 +1226,7 @@ public class LinkService extends Service {
     // ---------------- scan all values (Jeep) ----------------
 
     /** True when the value scan can run: the Jeep, with the dongle linked. */
-    public boolean scanAvailable() { return runner instanceof PollRunner || runner instanceof KwpRunner || (Catalog.porsche() && cableEngineLive()); }
+    public boolean scanAvailable() { return (runner instanceof PollRunner && !ramComputer()) || runner instanceof KwpRunner || (Catalog.porsche() && cableEngineLive()); }
 
     /** Starts a value scan between two live-data reads; false when it cannot run now. */
     public boolean startScan() {
@@ -1378,6 +1379,43 @@ public class LinkService extends Service {
         if (!jeep()) return PollRunner.Fast.OFF;       // the Jeep line only
         return getSharedPreferences("link", MODE_PRIVATE).getBoolean("fast", false) ? PollRunner.Fast.ON : PollRunner.Fast.OFF;
     }
+
+    // ---------------- which engine computer is in the Jeep (see EngineComputer) ----------------
+
+    static final String P_COMPUTER = "engine_computer", P_COMPUTER_LAST = "engine_computer_last";
+    private String computerSaid = "";
+
+    /** Settings: AUTO, ZJ or RAM; used at once. */
+    public void setEngineComputer(String choice) {
+        android.content.SharedPreferences p = getSharedPreferences("link", MODE_PRIVATE);
+        p.edit().putString(P_COMPUTER, choice).apply();
+        Poller r = runner;
+        if (r instanceof PollRunner) {
+            EngineComputer last = EngineComputer.of(p.getString(P_COMPUTER_LAST, "ZJ"));
+            new Thread(() -> ((PollRunner) r).setComputer(EngineComputer.Choice.of(choice), last), "engine-computer").start();   // it waits for a read to finish
+        }
+    }
+
+    /** " · Ram 5.9 computer 56040273AG, found by its part number" for the status line; empty until it is told. */
+    public String engineComputerText() {
+        Poller r = runner;
+        if (!(r instanceof PollRunner) || ((PollRunner) r).computerHow().isEmpty()) return "";
+        EngineComputer c = EngineComputer.current();
+        return " · " + c.name + " computer " + c.part + ", " + ((PollRunner) r).computerHow();
+    }
+
+    /** Link thread: notes a newly told computer and keeps it for a time its part number cannot be read. */
+    private void rememberComputer(Poller r) {
+        if (!(r instanceof PollRunner) || ((PollRunner) r).computerHow().isEmpty()) return;
+        String said = engineComputerText();
+        if (said.equals(computerSaid)) return;
+        computerSaid = said;
+        getSharedPreferences("link", MODE_PRIVATE).edit().putString(P_COMPUTER_LAST, EngineComputer.current().name()).apply();
+        Diag.info("LINK", "engine computer" + said);
+    }
+
+    /** True when the Ram computer is in: the scans, Lab and tests are the 5.9's and stay off. */
+    private boolean ramComputer() { return runner instanceof PollRunner && EngineComputer.ram(); }
 
     /** Turns the fast refresh on or off, now and for the next time the app starts. */
     public void setFastRefresh(boolean on) {
@@ -2587,6 +2625,8 @@ public class LinkService extends Service {
         } else {
             PollRunner jeep = new PollRunner(s, new PollScheduler(OTHER_LINE_EVERY_MS), values, LinkService::now);
             jeep.setFastRefresh(stallOn || getSharedPreferences("link", MODE_PRIVATE).getBoolean("fast", false));
+            android.content.SharedPreferences lp = getSharedPreferences("link", MODE_PRIVATE);
+            jeep.setComputer(EngineComputer.Choice.of(lp.getString(P_COMPUTER, "AUTO")), EngineComputer.of(lp.getString(P_COMPUTER_LAST, "ZJ")));
             r = jeep;
         }
         r.setTrace(trace);
@@ -2635,6 +2675,7 @@ public class LinkService extends Service {
                 }
                 boolean busy = r.poll();
                 live = true;
+                rememberComputer(r);
                 setStatus(Status.LIVE, r.vehicleAnswering() ? "" : KEY_OFF_DETAIL);
                 if (!busy) pause(200);
             }

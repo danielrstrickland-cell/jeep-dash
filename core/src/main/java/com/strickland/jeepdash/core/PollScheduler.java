@@ -44,7 +44,7 @@ public final class PollScheduler {
     static final long MIN_OTHER_EVERY_MS = 60000;
 
     private final long otherEveryMs;
-    private final Function<String, Param> lookup;
+    private Function<String, Param> lookup;
     private List<Param> sciCycle = new ArrayList<>();      // everything the Jeep line can read
     private List<Param[]> sciReads = new ArrayList<>();    // the same, as reads: one value, or two one-byte values
     private List<Param> genCycle = new ArrayList<>();      // everything generic can read
@@ -66,6 +66,9 @@ public final class PollScheduler {
         this.otherEveryMs = Math.max(MIN_OTHER_EVERY_MS, otherEveryMs);
         this.lookup = lookup;
     }
+
+    /** Another engine computer, another way to read each value; follow with {@link #setActive}. */
+    synchronized void setLookup(Function<String, Param> lookup) { this.lookup = lookup; }
 
     /**
      * For each value read on the working line: the longest wait, counted in reads, between two reads of it.

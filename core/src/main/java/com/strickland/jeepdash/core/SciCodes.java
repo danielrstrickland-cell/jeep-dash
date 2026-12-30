@@ -113,7 +113,7 @@ public final class SciCodes {
 
     /** The list as the Codes screen shows it: one line per code, or a sentence when there is nothing to list. */
     public static String listing(List<Integer> codes) {
-        if (codes == null) return "The engine computer did not answer. Turn the key on and try again.";
+        if (codes == null) return EngineComputer.ram() ? EngineComputer.NOT_ON_RAM : "The engine computer did not answer. Turn the key on and try again.";
         if (codes.isEmpty()) return "No stored codes.";
         StringBuilder sb = new StringBuilder();
         for (int raw : codes) {
@@ -129,7 +129,7 @@ public final class SciCodes {
         switch (o) {
             case CLEARED: return "Codes cleared. The engine computer confirmed it.";
             case ENGINE_RUNNING: return "Nothing was cleared: the engine is running. Stop the engine, leave the key on and try again.";
-            case NOT_ANSWERING: return "Nothing was cleared: the engine computer did not answer. Turn the key on and try again.";
+            case NOT_ANSWERING: return EngineComputer.ram() ? "Nothing was cleared. " + EngineComputer.NOT_ON_RAM : "Nothing was cleared: the engine computer did not answer. Turn the key on and try again.";
             case DENIED: return "The engine computer refused to clear the codes. Stop the engine, leave the key on and try again.";
             default: return "The engine computer did not confirm the clear. Read the codes again to see what is stored.";
         }

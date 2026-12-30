@@ -14,7 +14,7 @@ public final class DashMenu {
     private DashMenu() { }
 
     public static final String RECORD_ALL = "record_all", SERVICE = "service", MAINT = "maint";
-    public static final String VEHICLE = "vehicle", FAST = "fast", STALL_WATCH = "stall_watch", SPEED_CORRECTION = "speed_correction",
+    public static final String VEHICLE = "vehicle", COMPUTER = "engine_computer", FAST = "fast", STALL_WATCH = "stall_watch", SPEED_CORRECTION = "speed_correction",
             BLUETOOTH = "bluetooth", LINK_LOG = "link_log", LINK_REPORT = "link_report",
             EDIT = "edit", ADD = "add", SNAP = "snap", RESET = "reset",
             SWITCH_LOOK = "switch_look", XP_SCHEME = "xp_scheme", XP_MODE = "xp_mode", JEEP_BACKLIGHT = "jeep_backlight",

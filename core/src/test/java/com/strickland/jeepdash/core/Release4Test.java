@@ -20,8 +20,9 @@ public class Release4Test {
             v.put("rpm", 700, 10);
             log.row(5, 10, v);
             String[] lines = w.toString().split("\n");
-            T.eq("time_ms,vehicle,rpm", lines[0], "header column for " + veh);
-            T.eq("5," + veh.logTag() + ",700.0", lines[1], "row names " + veh);
+            String end = veh == Vehicle.JEEP ? "," : "";         // a Jeep log also names the engine computer
+            T.eq("time_ms,vehicle,rpm" + (veh == Vehicle.JEEP ? ",computer" : ""), lines[0], "header column for " + veh);
+            T.eq("5," + veh.logTag() + ",700.0" + end, lines[1], "row names " + veh);
 
             RollingCapture rc = new RollingCapture(Arrays.asList("rpm"), 1000, 1000, veh);
             LiveValues cv = new LiveValues();

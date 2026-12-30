@@ -10,7 +10,8 @@ public final class Param {
     /** The unit the value is read and logged in; differs from unit only for a gauge shown in another unit. */
     public final String baseUnit;
     public final Integer pid;          // generic OBD2 Mode 01 PID, or null
-    public final int[] sciIds;         // SCI F4 ids (1 or 2), or null
+    public final int[] sciIds;         // SCI ids (1 or 2) of the page below, or null
+    public final int sciPage;          // the fast-mode page the ids are on: f4, or f3 on the Ram computer
     public final double min, max;
     public final int weight;           // relative poll frequency
     public final boolean tablet;       // worked out from the tablet's own sensors; never asked of the Jeep
@@ -35,6 +36,12 @@ public final class Param {
 
     private Param(String id, String name, String unit, String baseUnit, int[] sciIds, Formula sciFormula,
                   Integer pid, Formula genericFormula, double min, double max, int weight, boolean tablet, Double redLine) {
+        this(id, name, unit, baseUnit, 0xf4, sciIds, sciFormula, pid, genericFormula, min, max, weight, tablet, redLine);
+    }
+
+    private Param(String id, String name, String unit, String baseUnit, int sciPage, int[] sciIds, Formula sciFormula,
+                  Integer pid, Formula genericFormula, double min, double max, int weight, boolean tablet, Double redLine) {
+        this.sciPage = sciPage;
         this.redLine = redLine;
         this.id = id; this.name = name; this.unit = unit; this.baseUnit = baseUnit;
         this.sciIds = sciIds; this.sciFormula = sciFormula;
@@ -56,6 +63,11 @@ public final class Param {
     /** The same value on another scale, with the gauge's own red line (all in this Param's unit; see Units.forGauge). */
     Param withScale(double newMin, double newMax, Double newRedLine) {
         return new Param(id, name, unit, baseUnit, sciIds, sciFormula, pid, genericFormula, newMin, newMax, weight, tablet, newRedLine);
+    }
+
+    /** The same value read from other ids on another page (the Ram computer, see RamLive); f null = the same scale. */
+    Param onPage(int page, int[] ids, Formula f) {
+        return new Param(id, name, unit, baseUnit, page, ids, f == null ? sciFormula : f, pid, genericFormula, min, max, weight, tablet, redLine);
     }
 
     /** True when the value can only be read over generic OBD2 (polled in occasional blocks). */

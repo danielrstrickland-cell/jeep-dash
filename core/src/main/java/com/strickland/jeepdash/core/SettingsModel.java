@@ -103,6 +103,7 @@ public final class SettingsModel {
         b.value(DashMenu.LINK_REPORT, "Link report", "Connection, values and notes as photo pages", "report photo connection");
         b.value(DashMenu.LINK_LOG, "Share link log", "For troubleshooting the connection", "log troubleshoot share send");
         b.group("Engine computer");
+        if (jeep) b.choice(DashMenu.COMPUTER, "Computer in the Jeep", "Auto reads its part number. The link status above says which one it is", "ram pcm ecu swap jtec 5.9 donor", EngineComputer.PICKS);
         if (jeep) b.value(DashMenu.FLASH_CHECK, "Check computer matches backup", "Engine off, reads only", "flash backup pcm ecu verify");
         b.toggle(DashMenu.RECORD_ALL, "Record everything in the drive log", "Every value, not only those on screen; each updates less often", "log all values drive record");
 

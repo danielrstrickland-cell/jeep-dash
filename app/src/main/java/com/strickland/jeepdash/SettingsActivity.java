@@ -30,6 +30,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.strickland.jeepdash.core.EngineComputer;
 import com.strickland.jeepdash.core.Catalog;
 import com.strickland.jeepdash.core.DashMenu;
 import com.strickland.jeepdash.core.HoloFace;
@@ -600,6 +601,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         String cur;
         switch (r.id) {
             case DashMenu.VEHICLE: return Catalog.vehicle().ordinal();
+            case DashMenu.COMPUTER: return EngineComputer.Choice.of(link.getString(LinkService.P_COMPUTER, "AUTO")).ordinal();
             case DashMenu.QUALITY: cur = QualityMode.pick(prefs.getString(HoloSettingsDialog.QUALITY, null)); break;
             case DashMenu.FPS: cur = prefs.getString(FPS_PREF, "Auto"); break;
             case DashMenu.MODEL_DETAIL: cur = prefs.getString(MODEL_PREF, "Auto"); break;
@@ -628,6 +630,12 @@ public class SettingsActivity extends Activity implements ServiceConnection {
                         .setNegativeButton("Cancel", null)
                         .show();
                 return;
+            }
+            case DashMenu.COMPUTER: {
+                String c = EngineComputer.Choice.values()[idx].name();
+                if (service != null) service.setEngineComputer(c);
+                else link.edit().putString(LinkService.P_COMPUTER, c).apply();
+                break;
             }
             case DashMenu.QUALITY: prefs.edit().putString(HoloSettingsDialog.QUALITY, o).apply(); dirty = true; break;
             case DashMenu.FPS: prefs.edit().putString(FPS_PREF, o).apply(); dirty = true; break;
@@ -667,7 +675,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
                 if (service.status() != LinkService.Status.LIVE) return s;
                 String src = Catalog.porsche() ? service.sourceName() : "";
                 String age = Catalog.porsche() ? service.cableAgeText() : "";
-                return "Connected · " + service.readsPerSecond() + " reads/s" + (src.isEmpty() ? "" : " · " + src) + (age.isEmpty() ? "" : " · " + age);
+                return "Connected · " + service.readsPerSecond() + " reads/s" + service.engineComputerText() + (src.isEmpty() ? "" : " · " + src) + (age.isEmpty() ? "" : " · " + age);
             }
             case SettingsModel.OFFLINE_STATUS: return offlineLine();
             case SettingsModel.OFFLINE_ALL: return OfflineAll.running() ? "Stop" : "Start";

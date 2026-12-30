@@ -14,7 +14,6 @@ import java.util.TimeZone;
 public final class CenterSystem {
     private CenterSystem() { }
 
-    public static final String PART = "56041519AE";     // the engine computer's part number, as read from it
 
     /** Everything the tab shows. Null (or NaN) means not known. */
     public static final class Info {
@@ -95,7 +94,7 @@ public final class CenterSystem {
 
         if (v == Vehicle.JEEP) {
             l = new ArrayList<>();
-            l.add(new Line("Part", PART, null));
+            l.add(new Line("Part", EngineComputer.current().part, null));
             String b = i.backupResult == null ? "not checked yet" : i.backupResult
                     + (i.backupAtMs == null ? "" : ", " + LogNames.when(i.backupAtMs, tz));
             l.add(new Line("Matches backup", b, i.backupResult == null ? null : ok(i.backupResult.startsWith("matches"))));

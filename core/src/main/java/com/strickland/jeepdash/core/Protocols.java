@@ -86,7 +86,8 @@ public final class Protocols {
     /**
      * The flash spot-check's read ({@link FlashCheck}): exactly {@code 61 04 00 04 26 <bank> <hi> <lo> 01} with bank 0 to 3
      * (the 256 KB of flash; bank 0F, the RAM peek, is not allowed). Read-only, the shape Jeep Tune's backup read sends.
-     * Kept apart from {@link #allowed} so live data can never send it; only the engine-off check asks this.
+     * Kept apart from {@link #allowed} so live data can never send it; only the engine-off check and the two-byte part number
+     * check ({@link EngineComputer}) ask this.
      */
     public static boolean allowedFlashRead(byte[] inner) {
         return inner != null && !EngineTools.forbidden(inner) && inner.length == 9 && inner[0] == 0x61 && inner[1] == 0x04 && inner[2] == 0x00 && inner[3] == 0x04
@@ -167,6 +168,10 @@ public final class Protocols {
                     || (inner[7] & 0xff) != 0x01) return false;
             return (inner[9] & 0xff) == ((0x68 + 0x6a + 0xf1 + 0x01 + (inner[8] & 0xff)) & 0xff)
                     || SilveradoProtocol.isRead(java.util.Arrays.copyOfRange(inner, 4, 10));
+        }
+        if ((n == 2 || n == 3) && (inner[4] & 0xff) == RamLive.PAGE) {           // the Ram computer's live page: only the ids mapped there
+            for (int i = 5; i < 4 + n; i++) if (!RamLive.listed(inner[i] & 0xff)) return false;
+            return true;
         }
         if ((n != 2 && n != 3) || (inner[4] & 0xff) != 0xf4) return false;     // f4 <id> [<id>]
         for (int i = 5; i < 4 + n; i++) if ((inner[i] & 0xff) > LAST_F4_ID) return false;
@@ -323,10 +328,15 @@ public final class Protocols {
         return new byte[]{0x61, 0x04, 0x00, 0x06, 0x68, 0x6a, (byte) 0xf1, 0x01, (byte) pid, (byte) sum, 0x01};
     }
 
-    public static byte[] sciRequest(int... ids) {
+    public static byte[] sciRequest(int... ids) { return pageRequest(0xf4, ids); }
+
+    /** A live value's own request: its ids on its page (f4 on the 5.9, f3 on the Ram computer). */
+    static byte[] sciRequest(Param p) { return pageRequest(p.sciPage, p.sciIds); }
+
+    static byte[] pageRequest(int page, int... ids) {
         byte[] b = new byte[4 + 1 + ids.length + 1];
         b[0] = 0x61; b[1] = 0x04; b[2] = 0x00; b[3] = (byte) (ids.length + 1);
-        b[4] = (byte) 0xf4;
+        b[4] = (byte) page;
         for (int i = 0; i < ids.length; i++) b[5 + i] = (byte) ids[i];
         b[b.length - 1] = 0x01;
         return b;

@@ -63,6 +63,13 @@ public final class PollRunner implements Poller {
     private boolean crankSocketNext;
     private final ToolGate gate = new ToolGate();       // opened by a matching backup check, shut at key-off or when the link goes
     private LongSupplier wall = System::currentTimeMillis;
+    private EngineComputer computer = EngineComputer.ZJ, lastComputer = EngineComputer.ZJ;
+    private boolean identify;                       // the part number is still to be read
+    private int identifyTries;
+    private long silentSince = Long.MIN_VALUE;
+    private Collection<String> activeIds = java.util.Collections.emptyList();
+    private volatile String computerHow = "";
+    private boolean autoComputer;
 
     public PollRunner(DongleSession session, PollScheduler sched, LiveValues values, LongSupplier clock) {
         this.session = session;
@@ -190,12 +197,89 @@ public final class PollRunner implements Poller {
 
     public boolean cranking() { return cranking; }
 
+    // ---------------- which engine computer is on the line (see EngineComputer) ----------------
+
+    /** A silence at least this long may have been a swap of the computer, so its part number is read again. */
+    static final long SWAP_MS = 60_000;
+    /** Tries at the part number before the last known computer is taken. */
+    static final int IDENTIFY_TRIES = 3;
+
+    /**
+     * Sets how the computer is told. AUTO reads its part number right after its first answer, before that answer is shown;
+     * {@code last} is the one found last time, taken when the part number cannot be read. Until this is called: the 5.9.
+     */
+    public synchronized void setComputer(EngineComputer.Choice c, EngineComputer last) {
+        autoComputer = c == EngineComputer.Choice.AUTO;
+        lastComputer = last;
+        if (autoComputer) startTelling();
+        else {
+            identify = false;
+            computerHow = "chosen in Settings";
+            use(c == EngineComputer.Choice.RAM ? EngineComputer.RAM : EngineComputer.ZJ);
+        }
+    }
+
+    /** The part number is open: ask with the 5.9's requests, which both computers answer, and show nothing until it is told. */
+    private void startTelling() {
+        identify = true;
+        identifyTries = 0;
+        computerHow = "";
+        read(EngineComputer.ZJ);
+    }
+
+    public synchronized EngineComputer computer() { return computer; }
+
+    /** "found by its part number", "chosen in Settings", ... ; empty while it is still to be told. */
+    public String computerHow() { return computerHow; }
+
+    private void use(EngineComputer c) {
+        lastComputer = c;
+        EngineComputer.setCurrent(c);
+        read(c);
+    }
+
+    private void read(EngineComputer c) {
+        if (c == computer) return;
+        computer = c;
+        note("-- engine computer: " + c.name + " " + c.part);
+        values.clear();                                 // nothing read with the other computer's ids stays on screen
+        sched.setLookup(c == EngineComputer.RAM ? RamLive::byId : Catalog::byId);
+        setActive(activeIds);
+    }
+
+    /** Reads the part number when it is still to be told. The computer must have just answered something. */
+    private void tellComputer() throws IOException {
+        if (!identify) return;
+        note("-- which engine computer: part number bytes by SCI 26 (reads only)");
+        setup(Protocols.SCI_SLOW);
+        EngineComputer.Found f = EngineComputer.identify(addr -> {
+            byte[] inner = FlashCheck.request(addr);
+            if (!Protocols.allowedFlashRead(inner)) throw new IllegalStateException("not a flash read: " + Hex.str(inner));
+            return FlashCheck.value(transact(inner, true, readMs).data, addr);
+        });
+        if (f == EngineComputer.Found.SILENT && ++identifyTries < IDENTIFY_TRIES) return;
+        identify = false;
+        silentSince = clock.getAsLong();                // told just now: any silence counts from here
+        switch (f) {
+            case ZJ: computerHow = "found by its part number"; use(EngineComputer.ZJ); break;
+            case RAM: computerHow = "found by its part number"; use(EngineComputer.RAM); break;
+            case OTHER: computerHow = "part number not known, read like the Jeep 5.9"; use(EngineComputer.ZJ); break;
+            default: computerHow = "part number did not come back, taken from last time"; use(lastComputer); break;
+        }
+    }
+
+    /** The value as this computer is asked for it. */
+    private Param live(String id) { return computer == EngineComputer.RAM ? RamLive.byId(id) : Catalog.jeep(id); }
+
+    private boolean onRam() { return computer == EngineComputer.RAM; }
+
     /** Chooses which values are read. */
     public synchronized void setActive(Collection<String> paramIds) {
+        activeIds = new java.util.ArrayList<>(paramIds);
         boolean wasWanting = wantSocket;
         wantSocket = paramIds.contains(Catalog.SOCKET_V);
         if (wantSocket && !wasWanting) nextSocketMs = Long.MIN_VALUE;
-        extraFrames = extraFor(paramIds);
+        extraFrames = extraFor(paramIds, onRam());
         extraIdx = 0;
         transLog = paramIds.contains(TransLog.WANTED);
         sched.setActive(paramIds);
@@ -207,9 +291,12 @@ public final class PollRunner implements Poller {
      * when a misfire gauge is on, the switch byte when the Switches gauge is on (after every second misfire frame,
      * since it changes faster). Nothing is read for a gauge that is not on screen.
      */
-    static java.util.List<String> extraFor(Collection<String> ids) {
-        boolean misfire = false, switches = ids.contains(Switches.PANEL) || ids.contains(Switches.RAW);
-        for (String id : ids) if (Misfire.owns(id)) misfire = true;
+    static java.util.List<String> extraFor(Collection<String> ids) { return extraFor(ids, false); }
+
+    /** On the Ram computer the misfire and switch requests mean something else, so those are not sent there. */
+    static java.util.List<String> extraFor(Collection<String> ids, boolean ram) {
+        boolean misfire = false, switches = !ram && (ids.contains(Switches.PANEL) || ids.contains(Switches.RAW));
+        if (!ram) for (String id : ids) if (Misfire.owns(id)) misfire = true;
         java.util.List<String> base = new java.util.ArrayList<>();
         if (misfire) base.addAll(Misfire.frames());
         if (GovPressure.wanted(ids)) base.addAll(GovPressure.frames());       // governor pressure: two slow reads
@@ -294,7 +381,7 @@ public final class PollRunner implements Poller {
             readSocketVolts();
             return PollScheduler.Kind.READ_SOCKET;
         }
-        if (!extraFrames.isEmpty() && onLine == Source.SCI && sched.primary() == Source.SCI && answering
+        if (!identify && !extraFrames.isEmpty() && onLine == Source.SCI && sched.primary() == Source.SCI && answering
                 && clock.getAsLong() >= nextExtraMs) {
             nextExtraMs = clock.getAsLong() + EXTRA_EVERY_MS;
             readExtra();
@@ -302,6 +389,8 @@ public final class PollRunner implements Poller {
         }
         if (transLog && !cranking && onLine == Source.SCI && sched.primary() == Source.SCI && answering
                 && clock.getAsLong() >= nextTransMs && readForLog()) return PollScheduler.Kind.READ_EXTRA;
+        if (autoComputer && !identify && !answering && clock.getAsLong() - silentSince >= SWAP_MS)
+            startTelling();                          // silent for a while: it may be another computer when it answers again
         PollScheduler.Step s = sched.next(clock.getAsLong());
         switch (s.kind) {
             case SWITCH_TO_SCI:
@@ -343,7 +432,7 @@ public final class PollRunner implements Poller {
                 syncFast();
                 if (fastOn && ++fastReads > FAST_WINDOW) fastReads = fastMisses = 0;
                 exchange(Hex.bytes(Protocols.SCI_FAST), false, ackMs);
-                if (s.second == null) read(s.param, Source.SCI, Protocols.sciRequest(s.param.sciIds));
+                if (s.second == null) read(s.param, Source.SCI, Protocols.sciRequest(s.param));
                 else readPair(s.param, s.second);
                 break;
             case READ_GENERIC:
@@ -420,7 +509,10 @@ public final class PollRunner implements Poller {
         onJeepLine("to read codes");
         normalWait();                               // codes are read and cleared exactly as captured
         setup(Protocols.SCI_SLOW);
-        return SciCodes.parse(exchange(Hex.bytes(SciCodes.READ), true, setupMs).data);
+        if (onRam()) return null;      // its code list is laid out differently: no codes rather than wrong ones
+        byte[] list = exchange(Hex.bytes(SciCodes.READ), true, setupMs).data;
+        while (list != null && identify) tellComputer();
+        return onRam() ? null : SciCodes.parse(list);
     }
 
     /**
@@ -448,6 +540,7 @@ public final class PollRunner implements Poller {
     public synchronized byte[] scanRead(int id) throws IOException {
         byte[] request = Protocols.scanRequest(id);
         if (!Protocols.allowedScan(request)) throw new IllegalStateException("not a scan read: " + Hex.str(request));
+        if (onRam()) return null;                   // f4 is not the live table there
         onJeepLine("for the value scan");
         normalWait();
         exchange(Hex.bytes(Protocols.SCI_FAST), false, ackMs);
@@ -465,6 +558,7 @@ public final class PollRunner implements Poller {
     public synchronized byte[] labRead(LabSource source) throws IOException {
         byte[] request = source.frame();
         if (!Protocols.allowedLab(request)) throw new IllegalStateException("not a Lab read: " + Hex.str(request));
+        if (onRam()) return null;                   // the Lab's labels are the 5.9's
         onJeepLine("for the Lab");
         normalWait();
         if (source.fast()) exchange(Hex.bytes(Protocols.SCI_FAST), false, ackMs);
@@ -490,7 +584,7 @@ public final class PollRunner implements Poller {
      */
     public synchronized ScanAnswer scanReadRetrying(int id) throws IOException {
         byte[] first = scanRead(id);
-        if (first != null) return new ScanAnswer(first, false);
+        if (first != null || onRam()) return new ScanAnswer(first, false);
         note(String.format(java.util.Locale.US, "-- value scan: id %02x went unanswered; line set up again, asked once more", id));
         onLine = null;                              // scanRead sets the Jeep line up from the start
         return new ScanAnswer(scanRead(id), true);
@@ -506,9 +600,7 @@ public final class PollRunner implements Poller {
         onJeepLine("for the backup check");
         normalWait();
         exchange(Hex.bytes(Protocols.SCI_FAST), false, ackMs);
-        Param rpm = Catalog.jeep("rpm"), batt = Catalog.jeep("batt_v");
-        Double turning = rpm.decode(Source.SCI, exchange(Protocols.sciRequest(rpm.sciIds), true, readMs).data);
-        Double volts = batt.decode(Source.SCI, exchange(Protocols.sciRequest(batt.sciIds), true, readMs).data);
+        Double turning = ask("rpm"), volts = ask("batt_v");
         setup(Protocols.SCI_SLOW);
         if (turning == null || volts == null) return FlashCheck.refused(FlashCheck.Outcome.NOT_ANSWERING, volts == null ? 0 : volts);
         if (turning > 0) return FlashCheck.refused(FlashCheck.Outcome.ENGINE_RUNNING, volts);
@@ -533,9 +625,9 @@ public final class PollRunner implements Poller {
     public synchronized SciCodes.Cleared clearCodes() throws IOException {
         List<Integer> before = readCodes();                 // also puts the dongle on the Jeep line
         if (before == null) return new SciCodes.Cleared(SciCodes.Outcome.NOT_ANSWERING, null);
-        Param rpm = Catalog.jeep("rpm");
+        if (onRam()) return new SciCodes.Cleared(SciCodes.Outcome.NOT_ANSWERING, null);      // readCodes says so already; never a clear there
         exchange(Hex.bytes(Protocols.SCI_FAST), false, ackMs);
-        Double turning = rpm.decode(Source.SCI, exchange(Protocols.sciRequest(rpm.sciIds), true, readMs).data);
+        Double turning = ask("rpm");
         if (turning == null) return new SciCodes.Cleared(SciCodes.Outcome.NOT_ANSWERING, before);
         if (turning > 0) return new SciCodes.Cleared(SciCodes.Outcome.ENGINE_RUNNING, before);
         note("-- clear stored codes (asked for on the Codes screen)");
@@ -574,6 +666,7 @@ public final class PollRunner implements Poller {
         normalWait();
         boolean idling = t.when == ActuatorTests.When.IDLING;
         ActuatorRun.Sample s = testSample(run, ActuatorRun.Phase.BEFORE, listener);
+        if (onRam()) return run.end(EngineComputer.NOT_ON_RAM);
         String why = ActuatorTests.blocker(t, s.snapshot(), parkConfirmed);
         for (int i = 1; why == null && idling && i < TEST_BASELINE_PASSES; i++) {
             s = testSample(run, ActuatorRun.Phase.BEFORE, listener);
@@ -634,10 +727,22 @@ public final class PollRunner implements Poller {
     }
 
     private Double testRead(String id) throws IOException {
-        Param p = Catalog.jeep(id);
-        Double v = p.decode(Source.SCI, exchange(Protocols.sciRequest(p.sciIds), true, readMs).data);
-        if (v != null) values.put(p.id, v, clock.getAsLong());
+        Double v = ask(id);
+        if (v != null) values.put(id, v, clock.getAsLong());
         return v;
+    }
+
+    /** One value read now, the way the computer on the line is asked for it; the fast speed must be on. */
+    private Double ask(String id) throws IOException {
+        Param p = live(id);
+        byte[] d = exchange(Protocols.sciRequest(p), true, readMs).data;
+        if (d != null && identify) {
+            while (identify) tellComputer();
+            exchange(Hex.bytes(Protocols.SCI_FAST), false, ackMs);
+            p = live(id);
+            if (onRam()) d = exchange(Protocols.sciRequest(p), true, readMs).data;
+        }
+        return p.decode(Source.SCI, d);
     }
 
     /** Sends a test's start (or release) frame at the slow speed; nothing else can go this way. */
@@ -689,6 +794,7 @@ public final class PollRunner implements Poller {
         normalWait();
         boolean idle = t.kind == EngineTools.Kind.IDLE;
         ToolRun.Sample s = toolSample(run, ActuatorRun.Phase.BEFORE, listener);
+        if (onRam()) return run.end(EngineComputer.NOT_ON_RAM);
         String why = ActuatorTests.blocker(probe, s.snapshot(), parkConfirmed);
         for (int i = 1; why == null && i < TEST_BASELINE_PASSES; i++) {
             s = toolSample(run, ActuatorRun.Phase.BEFORE, listener);
@@ -820,6 +926,7 @@ public final class PollRunner implements Poller {
 
     private void read(Param p, Source src, byte[] request) throws IOException {
         DongleSession.Result r = exchange(request, true, readMs);
+        if (src == Source.SCI && r.data != null && otherComputer()) return;
         Double v = p.decode(src, r.data);
         if (v != null) {
             values.put(p.id, v, clock.getAsLong());
@@ -831,10 +938,19 @@ public final class PollRunner implements Poller {
         }
     }
 
+    /** After an answer: tells the computer if that is still open. True when this answer is not to be used. */
+    private boolean otherComputer() throws IOException {
+        if (!identify) return false;
+        EngineComputer asked = computer;
+        tellComputer();
+        return identify || computer != asked;
+    }
+
     /** Two one-byte values in one request; the answer is <first value> <second id> <second value>. */
     private void readPair(Param a, Param b) throws IOException {
         int ia = a.sciIds[0], ib = b.sciIds[0];
-        byte[] d = exchange(Protocols.sciRequest(ia, ib), true, readMs).data;
+        byte[] d = exchange(Protocols.pageRequest(a.sciPage, ia, ib), true, readMs).data;
+        if (d != null && otherComputer()) return;
         boolean named = d != null && d.length >= 3 && (d[1] & 0xff) == ib;
         Double va = named ? a.decode(Source.SCI, new byte[]{(byte) ia, d[0]}) : null;
         Double vb = named ? b.decode(Source.SCI, new byte[]{(byte) ib, d[2]}) : null;
@@ -900,6 +1016,7 @@ public final class PollRunner implements Poller {
 
     /** The engine computer is silent: say so, and take every old reading off the screen. */
     private void keyOff() {
+        if (answering) silentSince = clock.getAsLong();
         gate.close("The key went off (the engine computer stopped answering).");
         answering = false;
         values.clear();
