@@ -24,7 +24,7 @@ import java.util.Set;
  *   of the drives' own middles, and their spread (the middle distance from it, scaled to a standard deviation).
  *   Frozen, so a slow drift is caught rather than taken in.
  * - A reading is flagged when two drives in a row (that had it) read outside normal on the same side, by more
- *   than both three spreads and the reading's own minimum (3 kPa, 50 rpm, 3% trim, 0.3 V and so on).
+ *   than both three spreads and the reading's own minimum (3 kPa, 50 rpm, 4% trim, 0.3 V and so on).
  * Times: nowMs on the link's clock, wallMs the calendar clock (days and drives must survive a restart). Fed by
  * the link service's ticker and read by the screen, so every method is synchronized.
  */
@@ -45,6 +45,8 @@ public final class NormalReadings {
     static final int MAX_SAMPLES = 600;
     private static final long NEVER = Long.MIN_VALUE / 2;
     private static final String HEADER = "normal-readings 1 ";
+    /** The Jeep's memory with its trims on the right scale; one still under HEADER is converted as it is read (see TrimScale). */
+    private static final String JEEP_HEADER = "normal-readings 2 ";
 
     /** How a watched reading is made from its live value. */
     public enum Kind {
@@ -79,8 +81,8 @@ public final class NormalReadings {
             atIdle("map_kpa", "Idle manifold pressure", "kPa", 3, 0),
             atIdle("rpm", "Idle speed", "rpm", 50, 0),
             atIdle("iac", "Idle air motor", "steps", 10, 0),
-            atIdle("stft", "Idle short-term fuel trim", "%", 3, 1),
-            atIdle("ltft", "Idle long-term fuel trim", "%", 3, 1),
+            atIdle("stft", "Idle short-term fuel trim", "%", 4, 1),
+            atIdle("ltft", "Idle long-term fuel trim", "%", 4, 1),
             atIdle("inj_ms", "Idle injector time", "ms", 0.3, 2),
             atIdle("batt_v", "Idle battery voltage", "V", 0.3, 1),
             // The share of time the front sensor reads rich. It is read only every few seconds among the
@@ -453,7 +455,7 @@ public final class NormalReadings {
     /** The memory as text, the drive under way included (saved as a finished drive). */
     public synchronized String save() {
         summarise();
-        StringBuilder sb = new StringBuilder(HEADER).append(vehicle.id).append('\n');
+        StringBuilder sb = new StringBuilder(vehicle == Vehicle.JEEP ? JEEP_HEADER : HEADER).append(vehicle.id).append('\n');
         sb.append("learned ").append(learned).append('\n');
         if (firstWall != NEVER) sb.append("first ").append(firstWall).append('\n');
         for (Map.Entry<String, Normal> e : normals.entrySet())
@@ -477,7 +479,10 @@ public final class NormalReadings {
 
     public static NormalReadings restore(String text, Vehicle vehicle) {
         NormalReadings n = new NormalReadings(vehicle);
-        if (text == null || !text.startsWith(HEADER + vehicle.id + "\n")) return n;
+        if (text == null) return n;
+        boolean old = text.startsWith(HEADER + vehicle.id + "\n");
+        if (!old && !(vehicle == Vehicle.JEEP && text.startsWith(JEEP_HEADER + vehicle.id + "\n"))) return n;
+        old &= vehicle == Vehicle.JEEP;
         Set<String> known = new HashSet<>();
         for (Watch w : n.watches) known.add(w.id);
         try {
@@ -487,15 +492,17 @@ public final class NormalReadings {
                     case "learned": n.learned = Boolean.parseBoolean(f[1]); break;
                     case "first": n.firstWall = Long.parseLong(f[1]); break;
                     case "normal":
-                        if (known.contains(f[1]))
-                            n.normals.put(f[1], new Normal(Double.parseDouble(f[2]), Double.parseDouble(f[3]), Long.parseLong(f[4])));
+                        if (known.contains(f[1])) {
+                            double fix = old && TrimScale.is(f[1]) ? TrimScale.FIX : 1;
+                            n.normals.put(f[1], new Normal(Double.parseDouble(f[2]) * fix, Double.parseDouble(f[3]) * fix, Long.parseLong(f[4])));
+                        }
                         break;
                     case "drive": {
                         Drive d = new Drive(Long.parseLong(f[1]));
                         d.idleMs = Long.parseLong(f[2]);
                         for (int i = 3; i < f.length; i++) {
                             String[] kv = f[i].split("=");
-                            if (known.contains(kv[0])) d.values.put(kv[0], Double.parseDouble(kv[1]));
+                            if (known.contains(kv[0])) d.values.put(kv[0], Double.parseDouble(kv[1]) * (old && TrimScale.is(kv[0]) ? TrimScale.FIX : 1));
                         }
                         if (!d.values.isEmpty()) n.drives.add(d);
                         break;

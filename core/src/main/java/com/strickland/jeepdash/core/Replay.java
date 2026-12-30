@@ -15,7 +15,8 @@ import java.util.regex.Pattern;
 
 /**
  * A saved drive log or capture read back for Replay: each row is what the dash had at that moment. An empty cell stays
- * missing and a gap in the log stays a gap; nothing is carried over or filled in. Also finds the moments worth jumping
+ * missing and a gap in the log stays a gap; nothing is carried over or filled in. Fuel trims logged on the old scale are put right
+ * (see {@link TrimScale}). Also finds the moments worth jumping
  * to. The values go only into the LiveValues handed to {@link #fill}, which is Replay's own, never the link's.
  */
 public final class Replay {
@@ -74,7 +75,7 @@ public final class Replay {
                 int c = cols.get(i);
                 row[i] = Double.NaN;
                 if (c >= f.length || f[c].isEmpty()) continue;
-                try { row[i] = Double.parseDouble(f[c]); } catch (NumberFormatException ignored) { }
+                try { row[i] = Double.parseDouble(f[c]); if (TrimScale.is(ids.get(i))) row[i] = TrimScale.reading(row[i]); } catch (NumberFormatException ignored) { }
             }
             times.add(last);
             rows.add(row);

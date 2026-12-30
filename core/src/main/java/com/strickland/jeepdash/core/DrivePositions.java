@@ -108,7 +108,7 @@ public final class DrivePositions {
             double la = num(f, iLat), lo = num(f, iLon);
             if (Double.isNaN(la) || Double.isNaN(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180 || (la == 0 && lo == 0)) return;
             track.pts.add(new double[]{la, lo, num(f, iAlt), num(f, iBrg), num(f, iTime)});
-            for (int w = 0; w < want.size(); w++) track.cols.get(want.get(w)).add(iWant[w] < 0 ? Double.NaN : num(f, iWant[w]));
+            for (int w = 0; w < want.size(); w++) track.cols.get(want.get(w)).add(iWant[w] < 0 ? Double.NaN : TrimScale.is(want.get(w)) ? TrimScale.reading(num(f, iWant[w])) : num(f, iWant[w]));
         }
 
         private static double num(String[] f, int i) {

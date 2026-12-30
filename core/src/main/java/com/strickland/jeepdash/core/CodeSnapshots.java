@@ -126,15 +126,15 @@ public final class CodeSnapshots {
             sb.append('\n');
         }
 
-        private static Sample parseRow(String[] f) {
+        private static Sample parseRow(String[] f, boolean old) {
             if (f.length != 2 + IDS.length) return null;
             double[] v = new double[IDS.length];
-            for (int i = 0; i < v.length; i++) v[i] = d(f[2 + i]);
+            for (int i = 0; i < v.length; i++) v[i] = d(f[2 + i]) * (old && TrimScale.is(IDS[i]) ? TrimScale.FIX : 1);
             return new Sample(Long.parseLong(f[1]), v);
         }
 
         public synchronized String toText() {
-            StringBuilder sb = new StringBuilder("code-snapshots 1\n");
+            StringBuilder sb = new StringBuilder("code-snapshots 2\n");
             for (Snap s : snaps) {
                 sb.append("S,").append(s.code).append(',').append(s.ms).append('\n');
                 if (s.at != null) row(sb, 'A', s.at);
@@ -148,7 +148,8 @@ public final class CodeSnapshots {
             Log log = new Log();
             if (text == null) return log;
             String[] lines = text.split("\n");
-            if (lines.length == 0 || !lines[0].trim().equals("code-snapshots 1")) return log;
+            boolean old = lines.length > 0 && lines[0].trim().equals("code-snapshots 1");       // its trims are on the old scale (see TrimScale)
+            if (!old && (lines.length == 0 || !lines[0].trim().equals("code-snapshots 2"))) return log;
             int code = 0;
             long ms = 0;
             Sample at = null;
@@ -164,9 +165,9 @@ public final class CodeSnapshots {
                         at = null;
                         before = new ArrayList<>();
                     } else if (before != null && f[0].equals("A")) {
-                        at = parseRow(f);
+                        at = parseRow(f, old);
                     } else if (before != null && f[0].equals("B")) {
-                        Sample s = parseRow(f);
+                        Sample s = parseRow(f, old);
                         if (s != null) before.add(s);
                     }
                 } catch (RuntimeException e) {

@@ -44,9 +44,12 @@ $44E at F3 85 86, but the length of one count is only inferred), so fuel flow, m
 another grid, and filing it would mix with the 5.9's learned trim map); misfire counts and the switch byte (2e, 2f, 1a 01 mean something else there); stored codes (another list and
 other numbers). Clearing codes, engine tests, engine tools, the value scan, the Lab and the sniff are refused on the Ram.
 
-## Fuel trim scale: the 5.9 readings look 25% small
+## Fuel trim scale: 0.26 % a count on both
 Both programs multiply fuel by 1 + count/384 and both convert to PID 06/07 with the same constant (0x5500; 5.9 at 13E44 and 1DE1E, Ram at 1D66E), which is 0.26 % a
-count. The dash has always shown the 5.9 at 0.196 %. The Ram is shown at the traced 0.26 %; the 5.9 is left as it was. To compare: 5.9 figure x 1.33.
+count. Up to dash-403 the dash showed the 5.9 at 0.196 %, so older logs and notes are 25 % small (x 1.33 puts them right); now both are 0.26 %.
+`core/TrimScale` converts what was saved before: logs by the number itself (an old one is a whole number of 0.196 steps, all 43,350 trims in 12 real
+logs were), averages by a mark in each store ("j2" lines, "scale 2", "normal-readings 2", "code-snapshots 2"). Originals: the same preference
+name plus `_before_trim_fix`, and `code_snapshots.txt_before_trim_fix`. A drive kept by dash-403 on the Ram would be converted wrongly; none exists.
 
 ## Drive log
 A Jeep drive log ends with a `computer` column: 56041519 or 56040273, empty until told.

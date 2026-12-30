@@ -23,11 +23,30 @@ public class DashApp extends Application {
 
     static final String CRASH_FILE = "last-crash.txt";
 
+    /**
+     * Keeps the saved text of every store that still has fuel trims on the old scale (see core TrimScale) under its own name plus
+     * "_before_trim_fix", once, before anything reads and converts it. Both live in the same settings file, so the converted text can
+     * never be on disk without the original.
+     */
+    private void keepOldTrims() {
+        SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+        SharedPreferences.Editor e = null;
+        for (String k : new String[]{LinkService.TRIM_PREF, LinkService.JEEP_DRIVE_REPORTS_PREF, LinkService.TUNE_DRIVES_PREF,
+                com.strickland.jeepdash.core.NormalReadings.storeKey(com.strickland.jeepdash.core.Vehicle.JEEP)}) {
+            String kept = k + com.strickland.jeepdash.core.TrimScale.KEPT, text = p.getString(k, null);
+            if (p.contains(kept) || !com.strickland.jeepdash.core.TrimScale.oldText(text)) continue;
+            if (e == null) e = p.edit();
+            e.putString(kept, text);
+        }
+        if (e != null) e.apply();
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
         catchCrashes();
         Catalog.useVehicle(vehicle(this));
+        keepOldTrims();
         // the last run's crash report is written now, while the system log still has why it stopped
         Thread keep = new Thread(() -> { quiet(); exitReport(this, false); copyJavaCrash(this); }, "keep-crash-report");
         keep.setDaemon(true);

@@ -82,7 +82,7 @@ public final class JeepDriveReport {
     private static double d(String s) { return "-".equals(s) ? Double.NaN : Double.parseDouble(s); }
 
     public String line() {
-        String base = "j," + startMs + "," + n(startCoolantF) + "," + n(warmMin) + "," + n(idleMap) + "," + n(idleLtft) + "," + n(idleRpmSd)
+        String base = TrimScale.REPORT_MARK + "," + startMs + "," + n(startCoolantF) + "," + n(warmMin) + "," + n(idleMap) + "," + n(idleLtft) + "," + n(idleRpmSd)
                 + "," + n(minVolts) + "," + stalls + "," + n(miles) + "," + n(minutes);
         if (tune.isEmpty() && Double.isNaN(cruiseLtft) && Double.isNaN(zeroSixty) && Double.isNaN(maxPulled) && Double.isNaN(mpg) && Double.isNaN(quarter))
             return base + (Double.isNaN(maxCoolantF) && Double.isNaN(idleStft)
@@ -92,11 +92,13 @@ public final class JeepDriveReport {
                 + "," + (tune.isEmpty() ? "-" : tune) + "," + n(cruiseLtft) + "," + n(zeroSixty) + "," + n(maxPulled) + "," + n(mpg) + "," + n(quarter);
     }
 
-    /** A stored line back, or null when it is not one. */
+    /** A stored line back, or null when it is not one. A line that starts with "j" has its trims on the old scale (see {@link TrimScale}). */
     public static JeepDriveReport parse(String line) {
         try {
             String[] f = line.trim().split(",");
-            if ((f.length != 11 && f.length != 13 && f.length != 15 && f.length != 21) || !f[0].equals("j")) return null;
+            if ((f.length != 11 && f.length != 13 && f.length != 15 && f.length != 21) || !f[0].equals("j") && !f[0].equals(TrimScale.REPORT_MARK)) return null;
+            if (f[0].equals("j")) for (int i : new int[]{5, 14, 16})
+                if (i < f.length && !f[i].equals("-")) f[i] = String.valueOf(TrimScale.average(d(f[i])));
             return new JeepDriveReport(Long.parseLong(f[1]), d(f[2]), d(f[3]), d(f[4]), d(f[5]), d(f[6]), d(f[7]),
                     Integer.parseInt(f[8]), d(f[9]), d(f[10]), f.length >= 13 ? d(f[11]) : Double.NaN, f.length >= 13 ? d(f[12]) : Double.NaN,
                     f.length >= 15 ? d(f[13]) : Double.NaN, f.length >= 15 ? d(f[14]) : Double.NaN,

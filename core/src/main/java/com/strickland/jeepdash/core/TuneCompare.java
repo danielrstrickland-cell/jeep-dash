@@ -56,8 +56,8 @@ public final class TuneCompare {
 
     /** One compared figure: how it is read, how big a gap counts, and which way is better (0 = neither, 1 = higher, -1 = lower, 2 = nearer zero). */
     public enum Fig {
-        IDLE_LTFT("Idle fuel trim", "%+.1f", " %", 1.0, 2, false),
-        CRUISE_LTFT("Cruise fuel trim", "%+.1f", " %", 1.0, 2, false),
+        IDLE_LTFT("Idle fuel trim", "%+.1f", " %", 1.3, 2, false),
+        CRUISE_LTFT("Cruise fuel trim", "%+.1f", " %", 1.3, 2, false),
         IDLE_MAP("Idle MAP", "%.0f", " kPa", 2.0, 0, false),
         IDLE_STEADY("Idle steadiness", "%.0f", " rpm SD", 5.0, -1, false),
         ZERO_SIXTY("0-60", "%.2f", " s", 0.3, -1, true),

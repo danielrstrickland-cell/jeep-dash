@@ -43,9 +43,9 @@ public class CatalogTest {
         T.near(95, sci("batt_temp", "11 63"), 0.1, "battery temperature");
         T.near(0.137, sci("o2_front", "1b 07"), 0.001, "front O2");
         T.near(4.627, sci("o2_rear", "48 ec"), 0.001, "rear O2, cold");
-        T.near(1.568, sci("stft", "44 08"), 0.001, "short-term trim adding fuel");
-        T.near(-0.98, sci("stft", "44 fb"), 0.001, "short-term trim pulling fuel");
-        T.near(-11.76, sci("ltft", "2b c4"), 0.001, "long-term trim");
+        T.near(2.083, sci("stft", "44 08"), 0.001, "short-term trim adding fuel");
+        T.near(-1.302, sci("stft", "44 fb"), 0.001, "short-term trim pulling fuel");
+        T.near(-15.625, sci("ltft", "2b c4"), 0.001, "long-term trim");
         T.near(6.426, sci("inj_ms", "06 28 6d"), 0.001, "injector pulse");
         T.near(98.5, sci("baro", "19 ef"), 0.1, "barometer");
         T.near(2.176, sci("fuel_v", "de 6f"), 0.001, "fuel sender");

@@ -30,7 +30,7 @@ public final class KindleBoardTest {
 
     /** A drive line as LinkService stores it (see JeepDriveReport.line). */
     private static JeepDriveReport drive() {
-        return JeepDriveReport.parse("j," + at(18, 40) + ",78.00,7.50,34.00,-4.10,41.20,13.80,0,18.40,34.00");
+        return JeepDriveReport.parse("j2," + at(18, 40) + ",78.00,7.50,34.00,-4.10,41.20,13.80,0,18.40,34.00");
     }
 
     private static KindleBoard.Data parked() {

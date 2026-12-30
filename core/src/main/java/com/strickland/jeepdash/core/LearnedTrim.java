@@ -27,7 +27,7 @@ public final class LearnedTrim {
     /** Trim colouring: under {@link #FINE_PCT} either way is fine, under {@link #WORTH_PCT} worth a look, above is far out. */
     public static final double FINE_PCT = 5, WORTH_PCT = 12;
     /** The scale of a full-colour cell on the strip, percent. */
-    public static final double FULL_PCT = 15;
+    public static final double FULL_PCT = 20;
 
     /**
      * The adaptive-cell grid (docs/sci-decode-3.md section 4): the cell id is split by 3, row = cell / 3 (manifold pressure
@@ -124,10 +124,11 @@ public final class LearnedTrim {
         return a < FINE_PCT ? PanelData.GOOD : a < WORTH_PCT ? PanelData.WARN : PanelData.BAD;
     }
 
-    // ---------------- storage: "id,n,last,mean" per cell, one a line ----------------
+    // ---------------- storage: "id,n,last,mean" per cell, one a line, after a line that says the trims are on the right scale ----------------
 
     public synchronized String serialize() {
-        StringBuilder sb = new StringBuilder();
+        if (cells.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder(TrimScale.CELLS_MARK).append('\n');
         for (Cell c : cells.values())
             sb.append(c.id).append(',').append(c.n).append(',').append(String.format(Locale.US, "%.3f,%.3f", c.last, c.mean)).append('\n');
         return sb.toString();
@@ -136,12 +137,13 @@ public final class LearnedTrim {
     public static LearnedTrim parse(String text) {
         LearnedTrim t = new LearnedTrim();
         if (text == null) return t;
+        double fix = text.startsWith(TrimScale.CELLS_MARK + "\n") ? 1 : TrimScale.FIX;       // see TrimScale
         for (String line : text.split("\n")) {
             try {
                 String[] f = line.trim().split(",");
                 if (f.length != 4) continue;
                 int id = Integer.parseInt(f[0]), n = Integer.parseInt(f[1]);
-                double last = Double.parseDouble(f[2]), mean = Double.parseDouble(f[3]);
+                double last = Double.parseDouble(f[2]) * fix, mean = Double.parseDouble(f[3]) * fix;
                 if (id < 0 || id > 255 || n < 1 || t.cells.size() >= MAX_CELLS || Double.isNaN(last) || Double.isNaN(mean)) continue;
                 Cell c = new Cell(id);
                 c.n = n; c.last = last; c.mean = mean;

@@ -253,7 +253,7 @@ public class MapTest {
         T.eq("#ff3b30", SegmentColors.rgb(1), "red end");
         T.eq("180F", c.legend()[0], "legend low");
         T.eq("220F", c.legend()[2], "legend high");
-        T.eq("+15%", SegmentColors.Metric.FUEL_TRIM.legend()[2], "trim legend");
+        T.eq("+20%", SegmentColors.Metric.FUEL_TRIM.legend()[2], "trim legend");
     }
 
     @SuppressWarnings("unchecked")

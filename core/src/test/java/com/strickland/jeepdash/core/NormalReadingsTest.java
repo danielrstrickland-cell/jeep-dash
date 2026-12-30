@@ -282,7 +282,7 @@ public class NormalReadingsTest {
     public static void smallChangesNeverFlagWhenLearningWasSteady() {
         // every learning drive the same: no spread, so the minimums decide
         String[][] cases = {{"map_kpa", "52", "54.5", "55.5"}, {"rpm", "700", "740", "760"},
-                {"stft", "0", "2.5", "3.5"}, {"batt_v", "14", "13.75", "13.65"}, {"iac", "30", "38", "42"},
+                {"stft", "0", "3.5", "4.5"}, {"batt_v", "14", "13.75", "13.65"}, {"iac", "30", "38", "42"},
                 {"inj_ms", "3", "3.25", "3.35"}};
         for (String[] c : cases) {
             double normal = Double.parseDouble(c[1]), small = Double.parseDouble(c[2]), big = Double.parseDouble(c[3]);

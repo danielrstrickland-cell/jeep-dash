@@ -30,14 +30,14 @@ selectors, never data (matches `Protocols.allowed`). The complete id→RAM map w
 | 18 | $9D | A*0.412 kPa | MAP |
 | 1e | $A7 | A−64 °C | IAT |
 | 27/28 | $2B8 | AB/256 ms | injector pulse width (word) |
-| 2b | $285 | signed A*0.196 % | LTFT |
+| 2b | $285 | signed A*100/384 (0.26) % | LTFT |
 | 2f | $449 | signed A*0.5° | spark advance |
 | 35/36 | $121 | AB/8 rpm | target idle (word) |
 | 37 | $690 | A | commanded IAC steps |
 | 3a | $360 | A*0.0625 V | charging target |
 | 3e | $811 | A | actual IAC steps |
 | 43 | $938 | A | active adaptive-fuel cell |
-| 44 | $293 | signed A*0.196 % | STFT |
+| 44 | $293 | signed A*100/384 (0.26) % | STFT |
 | e3 | $8BA | A*100/255 % | engine load |
 
 ### The specific ones asked about

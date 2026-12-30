@@ -19,9 +19,6 @@ public final class RamLive {
     private static final Map<String, Param> BY_ID = new LinkedHashMap<>();
     private static final java.util.Set<Integer> IDS = new java.util.HashSet<>();
 
-    /** The fuel calculation multiplies by 1 + count/384, and the program's own PID 06/07 uses the same scale. */
-    static final double TRIM = 100 / 384.0;
-
     /** Same meaning and same scale as the 5.9's value: only the ids differ. */
     private static void same(String id, int... ids) { put(id, null, ids); }
 
@@ -37,8 +34,8 @@ public final class RamLive {
         same("map_v", 0x27);
         same("baro", 0x29);
         same("spark", 0x5a);
-        put("stft", (a, b) -> (byte) a * TRIM, 0x89);
-        put("ltft", (a, b) -> (byte) a * TRIM, 0x8b);
+        same("stft", 0x89);
+        same("ltft", 0x8b);
         same("coolant", 0x41);
         same("iat", 0x45);
         same("throttle", 0x2c);

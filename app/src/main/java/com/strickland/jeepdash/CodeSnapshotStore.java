@@ -42,6 +42,10 @@ final class CodeSnapshotStore {
                 }
             }
             log = CodeSnapshots.Log.parse(text);
+            File kept = new File(f.getPath() + com.strickland.jeepdash.core.TrimScale.KEPT);
+            if (com.strickland.jeepdash.core.TrimScale.oldText(text) && !kept.exists()) {          // the original stays, next to the converted one
+                try { java.nio.file.Files.copy(f.toPath(), kept.toPath()); } catch (IOException e) { Diag.info("CODES", "snapshot original not kept: " + e.getMessage()); }
+            }
         }
         return log;
     }

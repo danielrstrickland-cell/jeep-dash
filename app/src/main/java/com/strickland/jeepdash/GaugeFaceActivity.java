@@ -55,7 +55,7 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
             {"batt_v", "Battery", "volts", 1, false, GREEN, 10.0, 16.0, 1},
             {"map_kpa", "Intake manifold", "inHg", 1, false, BLUE, 0.0, 30.0, 2},
             {"iat", "Intake air", "°F", 0, false, PURPLE, 40.0, 200.0, 2},
-            {"ltft", "Fuel trim", "%", 1, false, GREEN, -25.0, 25.0, 2},
+            {"ltft", "Fuel trim", "%", 1, false, GREEN, -35.0, 35.0, 2},
             {"throttle", "Throttle", "%", 0, false, BLUE, 0.0, 100.0, 3},
             {"load", "Engine load", "%", 0, false, PURPLE, 0.0, 100.0, 3},
             {FUEL_LEFT, "Fuel left (estimate)", "gal", 1, false, 0xFFFFB020, 0.0, 23.0, 3},
@@ -68,7 +68,7 @@ public class GaugeFaceActivity extends Activity implements ServiceConnection {
         for (int i = 0; i < t.length; i++) {
             Object[] o = JEEP_TILES[i].clone();
             if ("map_kpa".equals(o[0])) { o[0] = "boost_c"; o[1] = "Boost"; o[2] = "psi"; o[6] = -15.0; o[7] = 20.0; }
-            else if ("ltft".equals(o[0])) { o[0] = "trim_1"; o[1] = "Fuel trim bank 1"; }
+            else if ("ltft".equals(o[0])) { o[0] = "trim_1"; o[1] = "Fuel trim bank 1"; o[6] = -25.0; o[7] = 25.0; }
             t[i] = o;
         }
         return t;

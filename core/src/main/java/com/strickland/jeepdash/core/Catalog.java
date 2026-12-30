@@ -72,10 +72,10 @@ public final class Catalog {
                 null, null, 0, 5, 2));
         add(new Param("o2_rear", "O2 rear", "V", new int[]{0x48}, (a, b) -> a * VOLT,
                 null, null, 0, 5, 1));
-        add(new Param("stft", "Fuel trim short", "%", new int[]{0x44}, (a, b) -> signed(a) * 0.196,
-                0x06, (a, b) -> (a - 128) * 100 / 128.0, -25, 25, 2));
-        add(new Param("ltft", "Fuel trim long", "%", new int[]{0x2b}, (a, b) -> signed(a) * 0.196,
-                0x07, (a, b) -> (a - 128) * 100 / 128.0, -25, 25, 1));
+        add(new Param("stft", "Fuel trim short", "%", new int[]{0x44}, (a, b) -> TrimScale.pct(a),
+                0x06, (a, b) -> (a - 128) * 100 / 128.0, -35, 35, 2));
+        add(new Param("ltft", "Fuel trim long", "%", new int[]{0x2b}, (a, b) -> TrimScale.pct(a),
+                0x07, (a, b) -> (a - 128) * 100 / 128.0, -35, 35, 1));
         add(new Param("inj_ms", "Injector", "ms", new int[]{0x27, 0x28}, (a, b) -> (a * 256 + b) / 256.0,
                 null, null, 0, 20, 2));
         add(new Param("baro", "Barometer", "kPa", new int[]{0x19}, (a, b) -> a * KPA,

@@ -10,7 +10,7 @@ public final class SegmentColors {
     public enum Metric {
         SPEED("Speed", "speed", "mph", 0, 70, false),
         COOLANT("Coolant", "coolant", "F", 180, 220, false),
-        FUEL_TRIM("Fuel trim", "stft", "%", -15, 15, true),
+        FUEL_TRIM("Fuel trim", "stft", "%", -20, 20, true),
         MISFIRES("Misfires", "misfire_cyls", "cyl", 0, 4, false),
         GRADE("Grade", null, "%", -15, 15, true),
         RPM("RPM", "rpm", "rpm", 800, 4000, false);

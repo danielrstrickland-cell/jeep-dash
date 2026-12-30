@@ -56,7 +56,7 @@ public final class StallWatch {
     public static final long STRUGGLE_MS = 3000;
     /** The starter pulls the volts and RPM down: nothing counts until the engine has run this long. */
     public static final long SETTLE_MS = 5000;
-    public static final double DIP_VOLTS = 0.8, TRIM_JUMP = 15, MAP_DRIFT = 8;
+    public static final double DIP_VOLTS = 0.8, TRIM_JUMP = 20, MAP_DRIFT = 8;
     public static final long WINDOW_MS = 6000, COOLDOWN_MS = 60000;
 
     private static final class S {
