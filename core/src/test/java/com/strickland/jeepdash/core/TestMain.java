@@ -21,6 +21,7 @@ public final class TestMain {
             LayoutTest.class,
             LayoutCodecTest.class,
             DriveLogWriterTest.class,
+            ReplayTest.class,
             LogNamesTest.class,
             ReleaseTagTest.class,
             CrashReportTest.class,

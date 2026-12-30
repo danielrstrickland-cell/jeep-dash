@@ -105,7 +105,7 @@ public class LogsActivity extends GlassActivity {
                 list.addView(row(e), l);
             }
         }
-        TextView note = HomeGlassUi.text(this, "Tap a file to share it. Every log the app writes is here: drive logs, captures, engine tests and tools, backup checks, Diag REC, "
+        TextView note = HomeGlassUi.text(this, "Tap a file to share it; Replay plays a drive or capture back on the dash. Every log the app writes is here: drive logs, captures, engine tests and tools, backup checks, Diag REC, "
                 + "link log, crash reports, performance and graphics logs, probes, scans, power runs, brake tests, trail logs. Files live in Downloads/JeepDash; "
                 + "crash reports and misfire captures are also kept in the app's own folder. The debug bundle is one zip for a bug report.", 12, ink.faint, HomeGlassUi.REG);
         note.setSingleLine(false);
@@ -127,6 +127,13 @@ public class LogsActivity extends GlassActivity {
         name.setPadding(0, px(2), 0, 0);
         left.addView(name);
         r.addView(left, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (ReplayActivity.canReplay(e)) {
+            TextView replay = pill("Replay", PLAIN);
+            replay.setOnClickListener(v -> startActivity(ReplayActivity.intent(this, e)));
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rp.rightMargin = px(12);
+            r.addView(replay, rp);
+        }
         LinearLayout right = new LinearLayout(this);
         right.setOrientation(LinearLayout.VERTICAL);
         right.setGravity(Gravity.END);
