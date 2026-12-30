@@ -662,6 +662,11 @@ public class LinkService extends Service {
         refreshActive();
         LosslessPlayer p = player;
         if (p != null) p.refilter();
+        // opening the effect and setting its bands takes up to half a second: not on the screen's thread
+        java.util.concurrent.ScheduledExecutorService t = ticker;
+        try {
+            if (t != null) { t.execute(() -> sound.tick(this, values, now())); return; }
+        } catch (java.util.concurrent.RejectedExecutionException e) { /* the service is closing: do it here */ }
         sound.tick(this, values, now());
     }
 

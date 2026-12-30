@@ -144,7 +144,13 @@ public final class MapStyle {
         }
     }
 
-    private static String num(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.format(Locale.US, "%.3f", v); }
+    private static String num(double v) { 
+        if (v == Math.rint(v)) return String.valueOf((long) v);
+        // three decimals by hand: a style has hundreds of these, and String.format is far slower
+        long m = Math.round(Math.abs(v) * 1000);
+        String f = String.valueOf(1000 + m % 1000).substring(1);
+        return (v < 0 && m > 0 ? "-" : "") + m / 1000 + "." + f;
+    }
 
     private static String q(String s) { return "\"" + s + "\""; }
 

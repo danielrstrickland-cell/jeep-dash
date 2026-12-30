@@ -459,9 +459,16 @@ final class ManualStore {
 
     // ---------------- charm.li ----------------
 
-    synchronized List<CharmTopics.Topic> topics() { return CharmTopics.decode(read(new File(charmDir, "topics.txt"))); }
+    /** The topic list as last read or saved (thousands of lines: read once, not on every search and every redraw). */
+    private List<CharmTopics.Topic> topicCache;
+    private int savedCache = -1;
 
-    synchronized void saveTopics(List<CharmTopics.Topic> ts) { write(new File(charmDir, "topics.txt"), CharmTopics.encode(ts)); }
+    synchronized List<CharmTopics.Topic> topics() {
+        if (topicCache == null) topicCache = CharmTopics.decode(read(new File(charmDir, "topics.txt")));
+        return new ArrayList<>(topicCache);
+    }
+
+    synchronized void saveTopics(List<CharmTopics.Topic> ts) { topicCache = null; write(new File(charmDir, "topics.txt"), CharmTopics.encode(ts)); }
 
     /** Topic-list pages already in the store (imported or fetched), so the full download does not fetch them again. */
     synchronized java.util.Set<String> topicLists() {
@@ -515,6 +522,7 @@ final class ManualStore {
     }
 
     synchronized void addCharmPage(String url, String title, String text) {
+        savedCache = -1;
         List<String[]> ps = charmPages();
         ps.removeIf(p -> p[0].equals(url));
         ps.add(new String[]{url, title, text.length() > 60000 ? text.substring(0, 60000) : text});
@@ -525,5 +533,8 @@ final class ManualStore {
 
     File archiveFile(String url) { return new File(charmDir, Integer.toHexString(url.hashCode()) + ".mht"); }
 
-    synchronized int charmSaved() { return charmPages().size(); }
+    synchronized int charmSaved() {
+        if (savedCache < 0) savedCache = charmPages().size();
+        return savedCache;
+    }
 }

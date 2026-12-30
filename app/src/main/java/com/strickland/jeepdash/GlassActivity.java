@@ -101,6 +101,7 @@ abstract class GlassActivity extends Activity implements ServiceConnection {
         if ("day".equals(m)) return true;
         if ("night".equals(m)) return false;
         Boolean dark = night.dark();
+        if (dark == null) dark = NightSensor.remembered(this);
         if (dark != null) return !dark;
         int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
         return h >= 7 && h < 19;

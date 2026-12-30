@@ -104,8 +104,12 @@ final class DriveShare {
         Set<String> done = prefs(c).getStringSet(K_DONE, new HashSet<>());
         java.util.ArrayList<Uri> out = new java.util.ArrayList<>();
         List<Uri> all = candidates(c);
+        // every name from one look at the folder: asking for them one file at a time held the screen for seconds
+        java.util.Map<String, String> names = new java.util.HashMap<>();
+        for (com.strickland.jeepdash.core.CenterLogs.Entry e : DriveLogStore.listAll(c)) names.put(e.where, e.name);
         for (Uri u : all) {
-            String n = DriveLogStore.nameOf(c, u);
+            String n = names.get(u.toString());
+            if (n == null) n = DriveLogStore.nameOf(c, u);
             if (n != null && !done.contains(n) && !n.equals(DriveLogStore.openName())) out.add(u);
             if (out.size() >= 20) break;
         }

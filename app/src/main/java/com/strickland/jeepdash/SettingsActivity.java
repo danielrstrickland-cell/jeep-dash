@@ -140,7 +140,8 @@ public class SettingsActivity extends Activity implements ServiceConnection {
     @Override
     protected void onResume() {
         super.onResume();
-        refreshPane();                         // what the screens opened from here may have changed
+        if (shownOnce) refreshPane();          // what the screens opened from here may have changed
+        shownOnce = true;                      // just built in onCreate: once is enough
     }
 
     @Override
@@ -163,6 +164,29 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         if (!query.isEmpty()) { search.setText(""); return; }
         if (!wide && !phoneList) { phoneList = true; build(); return; }
         HomeNav.back(this, true);
+    }
+
+    private boolean shownOnce;
+
+    /** The offline status line reads many files: worked out off the main thread, and the row filled in when it is known. */
+    private String offlineLine = "";
+    private long offlineAt;
+
+    private String offlineLine() {
+        long t = android.os.SystemClock.elapsedRealtime();
+        if (offlineAt == 0 || t - offlineAt > 10_000) {
+            offlineAt = t;
+            final Context c = getApplicationContext();
+            new Thread(() -> {
+                String s = OfflineAll.statusLine(c);
+                runOnUiThread(() -> {
+                    if (isDestroyed() || s.equals(offlineLine)) return;
+                    offlineLine = s;
+                    refreshPane();
+                });
+            }, "settings-offline-status").start();
+        }
+        return offlineLine;
     }
 
     // ---------------- layout ----------------
@@ -645,7 +669,7 @@ public class SettingsActivity extends Activity implements ServiceConnection {
                 String age = Catalog.porsche() ? service.cableAgeText() : "";
                 return "Connected · " + service.readsPerSecond() + " reads/s" + (src.isEmpty() ? "" : " · " + src) + (age.isEmpty() ? "" : " · " + age);
             }
-            case SettingsModel.OFFLINE_STATUS: return OfflineAll.statusLine(this);
+            case SettingsModel.OFFLINE_STATUS: return offlineLine();
             case SettingsModel.OFFLINE_ALL: return OfflineAll.running() ? "Stop" : "Start";
             case SettingsModel.MILKDROP: return MilkDrop.packInstalled(this) ? "Installed" : "Not downloaded";
             case SettingsModel.MAINT_DUE: { String l = MaintStore.get(this).oilLine(); return l == null ? "" : l; }
@@ -770,6 +794,8 @@ public class SettingsActivity extends Activity implements ServiceConnection {
         String m = prefs.getString("home_day", "auto");
         if ("day".equals(m)) return true;
         if ("night".equals(m)) return false;
+        Boolean dark = NightSensor.remembered(this);
+        if (dark != null) return !dark;
         int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
         return h >= 7 && h < 19;
     }

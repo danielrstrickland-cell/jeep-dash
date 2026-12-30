@@ -1262,10 +1262,22 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
     }
 
     private void showLogs() {
-        final List<Uri> logs = DriveLogStore.list(this);
-        String[] names = new String[logs.size() + 1];
-        names[0] = "Send all unsent logs (share sheet, pick Drive)";
-        for (int i = 1; i < names.length; i++) names[i] = DriveLogStore.label(this, logs.get(i - 1));
+        final android.content.Context app = getApplicationContext();
+        new Thread(() -> {                     // hundreds of files to look up: not on the screen's thread
+            final List<Uri> logs = DriveLogStore.list(app);
+            final java.util.Map<String, com.strickland.jeepdash.core.CenterLogs.Entry> all = new java.util.HashMap<>();
+            for (com.strickland.jeepdash.core.CenterLogs.Entry e : DriveLogStore.listAll(app)) all.put(e.where, e);
+            final String[] names = new String[logs.size() + 1];
+            names[0] = "Send all unsent logs (share sheet, pick Drive)";
+            for (int i = 1; i < names.length; i++) {
+                com.strickland.jeepdash.core.CenterLogs.Entry e = all.get(logs.get(i - 1).toString());
+                names[i] = e == null ? DriveLogStore.label(app, logs.get(i - 1)) : e.name + "  (" + Math.max(1, e.size / 1024) + " KB)";
+            }
+            ui.post(() -> { if (!isFinishing() && !isDestroyed()) showLogs(logs, names); });
+        }, "drive-log-list").start();
+    }
+
+    private void showLogs(List<Uri> logs, String[] names) {
         AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle(logs.isEmpty() ? "Drive logs" : "Drive logs: tap one to share")
                 .setNeutralButton("Auto-share" + (DriveShare.on(this) ? " (on)" : ""), (dlg, w) -> showAutoShare())

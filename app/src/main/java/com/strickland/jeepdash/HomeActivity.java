@@ -67,9 +67,6 @@ public class HomeActivity extends Activity implements ServiceConnection {
     private static final String ORDER_PREF = "home_order", LAYOUT_PREF = "home_layout", MODE_PREF = "home_glass_mode", DAY_PREF = "home_day", HIDDEN_PREF = "home_hidden";
     static final String DAY_AUTO = "auto", DAY_ON = "day", DAY_OFF = "night";
     private static final long REFRESH_MS = 1000;
-    private static final String DARK_LAST = "home_dark_last", DARK_AT = "home_dark_at";
-    /** How long the light sensor's last answer is believed when Home opens again, before it has a new one. */
-    private static final long DARK_KEEP_MS = 30 * 60_000L;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
@@ -140,22 +137,14 @@ public class HomeActivity extends Activity implements ServiceConnection {
         if (DAY_ON.equals(m)) return true;
         if (DAY_OFF.equals(m)) return false;
         Boolean dark = night.dark();
+        if (dark == null) dark = NightSensor.remembered(this);
         if (dark != null) return !dark;
-        // just opened: what the sensor last said, so Home is not built by the clock and then all over again by the sensor
-        long age = System.currentTimeMillis() - prefs.getLong(DARK_AT, 0);
-        if (age >= 0 && age < DARK_KEEP_MS) return !prefs.getBoolean(DARK_LAST, true);
         int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
         return h >= 7 && h < 19;
     }
 
     private void onNightChanged() {
-        keepDark();
         if (ink != null && ink.day != dayNow()) build();
-    }
-
-    private void keepDark() {
-        Boolean d = night.dark();
-        if (d != null) prefs.edit().putBoolean(DARK_LAST, d).putLong(DARK_AT, System.currentTimeMillis()).apply();
     }
 
     /** Runs once the frame now due has been drawn: for what the first look at Home does not need (the map, the link, the music). */
@@ -1350,7 +1339,6 @@ public class HomeActivity extends Activity implements ServiceConnection {
         if (fellBack) { super.onStop(); return; }
         main.removeCallbacksAndMessages(null);
         music.stop();
-        keepDark();
         night.stop();
         if (mapCard != null) mapCard.stop();
         started = false;

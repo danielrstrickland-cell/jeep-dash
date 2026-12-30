@@ -44,6 +44,10 @@ public class LogsActivity extends GlassActivity {
         super.onDestroy();
     }
 
+    /** How many logs are listed, newest first; the button under them adds more. */
+    private static final int MORE = 60;
+    private int limit = MORE;
+
     private void reload() {
         if (loading) return;
         loading = true;
@@ -98,7 +102,16 @@ public class LogsActivity extends GlassActivity {
         }
         if (entries != null) {
             boolean first = true;
+            int shown = 0;
             for (CenterLogs.Entry e : entries) {
+                if (shown++ == limit) {          // hundreds of rows at once held the screen for over a second
+                    TextView more = pill("Show older logs (" + (entries.size() - limit) + ")", PLAIN);
+                    more.setOnClickListener(v -> { limit += MORE; rebuild(); });
+                    LinearLayout.LayoutParams m = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    m.topMargin = px(16);
+                    list.addView(more, m);
+                    break;
+                }
                 LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 l.topMargin = px(first ? 14 : 8);
                 first = false;

@@ -690,12 +690,23 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         }
     }
 
+    private volatile Integer unsentKnown;
+    private long unsentAt;
+
+    /** How many logs wait to be sent, as counted in the last 20 seconds; the count itself reads the folder on its own thread. */
     private Integer unsentCount() {
-        try {
-            return CenterLogs.unsent(allLogs(), DriveShare.sentNames(this), DriveLogStore.openName()).size();
-        } catch (RuntimeException e) {
-            return null;
+        long t = android.os.SystemClock.elapsedRealtime();
+        if (unsentAt == 0 || t - unsentAt > 20_000) {
+            unsentAt = t;
+            new Thread(() -> {
+                try {
+                    unsentKnown = CenterLogs.unsent(allLogs(), DriveShare.sentNames(this), DriveLogStore.openName()).size();
+                } catch (RuntimeException e) {
+                    unsentKnown = null;
+                }
+            }, "center-unsent").start();
         }
+        return unsentKnown;
     }
 
     // ---------------- codes, reports, tests ----------------
@@ -767,10 +778,23 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         refreshLogs();
     }
 
+    /** How many logs are listed, newest first; the button under them adds more. */
+    private static final int MORE_LOGS = 80;
+    private int logLimit = MORE_LOGS;
+
     private void refreshLogs() {
-        if (logsHolder == null) return;
+        final LinearLayout holder = logsHolder;
+        if (holder == null) return;
+        if (holder.getChildCount() == 0) holder.addView(note("Reading the files…"));
+        new Thread(() -> {                     // the whole folder: not on the screen's thread
+            final List<CenterLogs.Entry> all = allLogs();
+            runOnUiThread(() -> { if (logsHolder == holder && !isDestroyed()) showLogs(all); });
+        }, "center-logs").start();
+    }
+
+    private void showLogs(List<CenterLogs.Entry> found) {
         logsHolder.removeAllViews();
-        logEntries = allLogs();
+        logEntries = found;
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         TextView all = button("Share all unsent", true);
@@ -786,7 +810,13 @@ public class JeepCenterActivity extends Activity implements ServiceConnection {
         for (View b : new View[]{all, bundle, save, refresh, downloads}) bar.addView(b, gapped());
         logsHolder.addView(bar);
         logsHolder.addView(mono(CenterLogs.summary(logEntries) + "  ·  auto-share: " + DriveShare.status(this), 12, DIM, false), pad(px(8), px(8), px(8), px(4)));
-        for (CenterLogs.Entry e : logEntries) logsHolder.addView(logRow(e, false));
+        int n = Math.min(logLimit, logEntries.size());
+        for (CenterLogs.Entry e : logEntries.subList(0, n)) logsHolder.addView(logRow(e, false));
+        if (n < logEntries.size()) {
+            TextView more = button("Show older logs (" + (logEntries.size() - n) + ")", false);
+            more.setOnClickListener(v -> { logLimit += MORE_LOGS; showLogs(logEntries); });
+            logsHolder.addView(more, gapped());
+        }
         logsHolder.addView(note("Every log the app writes: drive logs, captures (mark, engine stopped, stall watch, misfire), engine tests and tools, backup checks, "
                 + "Diag REC, link log, crash reports, performance, benchmark and graphics logs, probes, scans, value scans, power runs, brake tests, trail logs. "
                 + "Files live in Downloads/JeepDash; crash reports and misfire captures are also kept in the app's own folder. The debug bundle is one zip for a bug report."));

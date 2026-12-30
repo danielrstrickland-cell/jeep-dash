@@ -40,6 +40,25 @@ final class NightSensor implements SensorEventListener {
     /** True for dark, false for light, null when nothing is known yet. */
     Boolean dark() { return last; }
 
+    private static final String LAST_PREF = "night_last", LAST_AT_PREF = "night_last_at";
+    /** How long the last answer is believed by a screen that has just opened and has no reading of its own yet. */
+    private static final long KEEP_MS = 30 * 60_000L;
+
+    /**
+     * What the sensor last said on any screen, or null when that is too long ago. A screen that opens with this is
+     * not built by the clock first and then all over again once the sensor has settled (10 seconds later).
+     */
+    static Boolean remembered(Context c) {
+        android.content.SharedPreferences p = c.getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE);
+        long age = System.currentTimeMillis() - p.getLong(LAST_AT_PREF, 0);
+        return age < 0 || age > KEEP_MS ? null : (Boolean) p.getBoolean(LAST_PREF, true);
+    }
+
+    private void remember() {
+        if (last != null && app != null) app.getSharedPreferences(DashApp.PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(LAST_PREF, last).putLong(LAST_AT_PREF, System.currentTimeMillis()).apply();
+    }
+
     /** Whether this tablet has a light sensor (false before start). */
     boolean hasLightSensor() { return hasSensor; }
 
@@ -57,6 +76,7 @@ final class NightSensor implements SensorEventListener {
     void stop() {
         if (!running) return;
         running = false;
+        remember();
         main.removeCallbacks(tick);
         if (sensors != null) sensors.unregisterListener(this);
     }
@@ -71,6 +91,7 @@ final class NightSensor implements SensorEventListener {
         Boolean d = auto.dark(now, System.currentTimeMillis());
         if (d != null && !d.equals(last)) {
             last = d;
+            remember();
             onChange.run();
         }
         main.postDelayed(tick, TICK_MS);
