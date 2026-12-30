@@ -113,11 +113,24 @@ public class DashApp extends Application {
     static void clearCrash(Context c) { new java.io.File(c.getFilesDir(), CRASH_FILE).delete(); }
 
     /**
+     * The app stopped while the Drive scene's new look was on screen: go back to the Classic look rather than
+     * lose the 3D view. False when that is not what was running (or Classic itself stopped): 3D is then turned off.
+     */
+    static boolean backToClassic(android.content.SharedPreferences p) {
+        if (!p.getBoolean(DashActivity.SCENE_LIVE, false) || !p.getBoolean(HoloSettingsDialog.DRIVE, false)
+                || p.getBoolean(HoloSettingsDialog.CLASSIC, false)) return false;
+        p.edit().putBoolean(HoloSettingsDialog.CLASSIC, true).remove(DashActivity.SCENE_LIVE).commit();
+        return true;
+    }
+
+    /**
      * After any crash: 3D off for this build, and a Jeep dash left on Holo goes back to Jeep style, so the next
      * start opens whatever broke. Returns a line for the crash box saying what was changed.
      */
     static String safeAfterCrash(Context c) {
         android.content.SharedPreferences p = c.getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (backToClassic(p)) return "\n\nSafe start: the 3D truck is back to its Classic look. "
+                + "If it stops again, the 3D view turns off until the next update.";
         android.content.SharedPreferences.Editor e = p.edit()
                 .putLong(DashActivity.SCENE_OFF, build(c))
                 .remove(DashActivity.SCENE_LIVE);

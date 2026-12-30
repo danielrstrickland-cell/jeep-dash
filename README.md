@@ -231,7 +231,9 @@ the road moving and the wheels turning as if at 55 mph; the gauges keep showing 
 paint, chrome and glass now mirror the actual garage tubes and the highway's sky and trees, and a faint reflection of
 the truck sits on the garage floor. The highway follows the time of day where you are (dawn, day, dusk, night, picked
 from the sun's height): at night the road is dark and the headlamps and tail lamps light it. Holo settings > Highway
-time of day holds one look instead (Dawn, Day, Dusk or Night) to see them all from the driveway.
+time of day holds one look instead (Dawn, Day, Dusk or Night) to see them all from the driveway. Truck look switches between
+New and Classic (the older, lighter look: no reflections or lamps on the road, one time of day). If the app ever stops
+while the new look is on screen, the truck goes back to Classic by itself.
 
 **Map ground (Setup > Look > 3D truck, Jeep only).** A switch in the Holo settings, off by default, for the Drive scene: instead of the painted
 garage and highway, the truck stands on the real ground where the Jeep is. The ground is the satellite picture you downloaded

@@ -59,6 +59,8 @@ final class Backdrop {
     private final List<Piece> pieces = new ArrayList<>();
     private final Map<String, Texture> pictures = new HashMap<>();
     private final Texture blank;
+    /** The look from before the lamps, the times of day and the floor's reflection: its own materials, which have no lamp parameters. */
+    private final boolean classic;
     private Piece tv;
     /** The shadows under the truck: they go where it goes. */
     private final List<Piece> shadows = new ArrayList<>();
@@ -69,12 +71,13 @@ final class Backdrop {
     private boolean lampsLit;
     private int loaded, showing;
 
-    Backdrop(Context c, Engine e, Scene s, double yawRad) throws IOException {
+    Backdrop(Context c, Engine e, Scene s, double yawRad, boolean classic) throws IOException {
         context = c;
         engine = e;
         scene = s;
-        solid = material("scene/scenery.filamat");
-        seeThrough = material("scene/scenery_blend.filamat");
+        this.classic = classic;
+        solid = material(classic ? "scene/scenery_classic.filamat" : "scene/scenery.filamat");
+        seeThrough = material(classic ? "scene/scenery_blend_classic.filamat" : "scene/scenery_blend.filamat");
         ByteBuffer ib = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder());
         for (short i : new short[]{0, 1, 2, 0, 2, 3}) ib.putShort(i);
         ib.flip();
@@ -88,6 +91,7 @@ final class Backdrop {
         float[] place = Mat4.toFloat(placed);
         TransformManager tm = e.getTransformManager();
         for (DriveArt.Sheet sheet : DriveArt.sheets()) {
+            if (classic && "g_gloss".equals(sheet.name)) continue;
             Piece p = new Piece();
             p.sheet = sheet;
             double[] xyz = sheet.corners(), uv = sheet.uvs();
@@ -119,8 +123,10 @@ final class Backdrop {
             p.instance.setParameter("tint", 1f, 1f, 1f, 1f);
             setHaze(p);
             p.instance.setParameter("hazeRange", HAZE_FROM, HAZE_OVER);
-            p.instance.setParameter("lampPos", 0f, 0f, 0f, 0f);
-            p.instance.setParameter("lampDir", 0f, 1f, 0f, (float) (1 / DriveScene.UNIT));
+            if (!classic) {                     // setting a parameter a material lacks aborts the app
+                p.instance.setParameter("lampPos", 0f, 0f, 0f, 0f);
+                p.instance.setParameter("lampDir", 0f, 1f, 0f, (float) (1 / DriveScene.UNIT));
+            }
             p.entity = EntityManager.get().create();
             new RenderableManager.Builder(1)
                     .boundingBox(new Box(0, 0, 0, 400, 400, 400))
@@ -266,7 +272,7 @@ final class Backdrop {
         int level = DriveScene.level(blur);
         float blend = (float) DriveScene.blend(blur);
         // the truck's lamps on the road (the highway at night): where it is, which way it faces, how bright
-        boolean lamps = look.lamps && showing == DriveArt.HIGHWAY;
+        boolean lamps = !classic && look.lamps && showing == DriveArt.HIGHWAY;
         float nx = (float) Math.sin(truckYawRad), nz = (float) Math.cos(truckYawRad);
         float head = lamps ? (float) (DayLight.HEAD_GAIN * look.lampGain) * gain : 0f,
                 back = lamps ? (float) (DayLight.TAIL_GAIN * look.lampGain) * gain * tail : 0f;

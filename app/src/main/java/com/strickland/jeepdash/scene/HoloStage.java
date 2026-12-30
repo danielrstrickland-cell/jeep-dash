@@ -140,6 +140,19 @@ public final class HoloStage implements Stage {
 
     public boolean drive() { return drive; }
 
+    /** The Drive scene's older look (no reflections, one time of day) or the new one: the scene is made again with its own files. */
+    public void setClassic(boolean on) {
+        if (on == classic) return;
+        classic = on;
+        if (!attached || !drive) return;
+        leaveDrive();
+        enterDrive();
+        lastYaw = Double.NaN;
+        host.requestFrame();
+    }
+
+    private boolean classic;
+
     /** The wall TV's picture in the garage (DriveArt.TV_W by TV_H), drawn by the dash. */
     public void setTv(android.graphics.Bitmap b) {
         pendingTv = b;
@@ -206,11 +219,11 @@ public final class HoloStage implements Stage {
         Engine e = host.engine;
         Trail.step("drive scene: enter");
         try {
-            if (backdrop == null) backdrop = new Backdrop(context, e, host.scene, Math.toRadians(DRIVE_YAW_DEG));
+            if (backdrop == null) backdrop = new Backdrop(context, e, host.scene, Math.toRadians(DRIVE_YAW_DEG), classic);
         } catch (java.io.IOException | RuntimeException ex) {
             backdrop = null;
         }
-        garageIbl = light("scene/garage_ibl.ktx", GARAGE_IBL_LUX);
+        garageIbl = light(classic ? "scene/garage_classic_ibl.ktx" : "scene/garage_ibl.ktx", GARAGE_IBL_LUX);
         highwayIbl = null;                      // the time of day's map loads when the highway first shows (place)
         iblLook = -1;
         lookWant = pickLook(0);
@@ -261,6 +274,7 @@ public final class HoloStage implements Stage {
 
     /** The highway's time of day (DayLight): what the clock and place say, or the Holo setting's choice. */
     private int pickLook(long nowMs) {
+        if (classic) return com.strickland.jeepdash.core.DayLight.DUSK;       // the one it was painted under
         double lat = com.strickland.jeepdash.core.DayLight.HOME_LAT, lon = com.strickland.jeepdash.core.DayLight.HOME_LON;
         if (groundSource != null && nowMs != 0 && groundSource.fix(nowMs, lookFix)) {
             lat = lookFix.lat;
@@ -278,7 +292,8 @@ public final class HoloStage implements Stage {
         place = where;
         boolean road = where != com.strickland.jeepdash.core.DriveArt.GARAGE;
         if (road) {
-            lookNow = lookWant;
+            // the Map ground has its own night (MAP_NIGHT): it keeps the light it always had
+            lookNow = where == MAP ? com.strickland.jeepdash.core.DayLight.DUSK : lookWant;
             if (backdrop != null) backdrop.setLook(com.strickland.jeepdash.core.DayLight.look(lookNow));
         }
         if (backdrop != null) backdrop.show(where == MAP ? 0 : where);
@@ -287,7 +302,7 @@ public final class HoloStage implements Stage {
         if (road && iblLook != lookNow) {
             // the map for this time of day: loaded, set, and only then the old one let go
             Ibl old = highwayIbl;
-            highwayIbl = light("scene/highway_" + com.strickland.jeepdash.core.DayLight.NAMES[lookNow] + "_ibl.ktx",
+            highwayIbl = light("scene/highway_" + (classic ? "classic" : com.strickland.jeepdash.core.DayLight.NAMES[lookNow]) + "_ibl.ktx",
                     (float) com.strickland.jeepdash.core.DayLight.look(lookNow).iblLux);
             iblLook = lookNow;
             if (highwayIbl != null) host.scene.setIndirectLight(highwayIbl.light);
@@ -518,7 +533,7 @@ public final class HoloStage implements Stage {
                 lookCheckedMs = nowMs;
                 lastChoice = state.timeChoice;
                 lookWant = pickLook(nowMs);
-                if (chosen && lookWant != lookNow && place != 0 && place != com.strickland.jeepdash.core.DriveArt.GARAGE) {
+                if (chosen && lookWant != lookNow && place == com.strickland.jeepdash.core.DriveArt.HIGHWAY) {
                     place(place);
                     lastLight = -1;
                 }
@@ -587,7 +602,7 @@ public final class HoloStage implements Stage {
             double yaw = map ? mapYaw : Math.toRadians((drive ? DRIVE_YAW_DEG : BASE_YAW_DEG) + spin.value());
             double open = Math.toRadians(hood.value());
             boolean hoodPart = truck.rig.hood.length > 0;
-            boolean lightsOn = (drive ? com.strickland.jeepdash.core.DayLight.look(lookNow).lamps : night) && speed > 0.5;
+            boolean lightsOn = (drive && !classic && !map ? com.strickland.jeepdash.core.DayLight.look(lookNow).lamps : night) && speed > 0.5;
             truck.setLamps(com.strickland.jeepdash.core.LampLogic.tail(lamps.brake(), lightsOn), com.strickland.jeepdash.core.LampLogic.head(lightsOn));
             truck.pose(yaw, feed.motion.rollDeg(), feed.motion.pitchDeg(), Math.toRadians(feed.motion.steerDeg()), wheel,
                     hoodPart ? open : 0, hoodPart ? 0 : open, along * com.strickland.jeepdash.core.DriveScene.UNIT, onGround);

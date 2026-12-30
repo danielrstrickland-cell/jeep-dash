@@ -152,8 +152,11 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             SceneHost sc = scene;
             return hl != null && sc != null && hl.running() && sc.moving();
         });
-        if (prefs.getBoolean(SCENE_LIVE, false))
-            prefs.edit().putLong(SCENE_OFF, buildNumber()).remove(SCENE_LIVE).commit();
+        if (prefs.getBoolean(SCENE_LIVE, false)) {
+            if (DashApp.backToClassic(prefs)) android.widget.Toast.makeText(this,
+                    "The 3D view stopped last time, so the truck is back to its Classic look (menu > 3D truck).", android.widget.Toast.LENGTH_LONG).show();
+            else prefs.edit().putLong(SCENE_OFF, buildNumber()).remove(SCENE_LIVE).commit();
+        }
         applyLook();
         syncNight();
         music = new MusicSession(this, this::onMusic);
@@ -699,6 +702,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             stage.setMode(q);
             boolean drive = prefs.getBoolean(HoloSettingsDialog.DRIVE, false);
             holoState.dashCam = prefs.getBoolean(HoloSettingsDialog.DASH_CAM, false);
+            stage.setClassic(prefs.getBoolean(HoloSettingsDialog.CLASSIC, false));          // before setDrive, so the scene is made once, with the right files
             int timeChoice = prefs.getInt(HoloSettingsDialog.HIGHWAY_TIME, 0);
             if (timeChoice != holoState.timeChoice) {
                 holoState.timeChoice = timeChoice;

@@ -30,9 +30,10 @@ final class HoloSettingsDialog {
     private HoloSettingsDialog() { }
 
     static final String MOTION = "truck_motion", LIGHT = "truck_ev", QUALITY = "holo_quality", EFFECTS = "holo_effects",
-            CALM = "holo_calm", DRIVE = "holo_trail", DASH_CAM = "holo_dashcam", ROAD_DEMO = "holo_road_demo", HIGHWAY_TIME = "holo_time",
+            CALM = "holo_calm", DRIVE = "holo_trail", DASH_CAM = "holo_dashcam", ROAD_DEMO = "holo_road_demo", HIGHWAY_TIME = "holo_time", CLASSIC = "holo_classic",
             MAP_GROUND = GroundData.PREF;
     static final String[] SCENES = {"Projector room", "Drive: garage parked, highway moving"};
+    static final String[] TRUCK_LOOKS = {"New: reflections, lamps, time of day", "Classic: the lighter, older look"};
     static final String[] GAUGE_LOOKS = {"Cinematic", "Dash cam"};
 
     interface Actions {
@@ -111,6 +112,13 @@ final class HoloSettingsDialog {
         sceneSpin.setAdapter(sa);
         sceneSpin.setSelection(prefs.getBoolean(DRIVE, false) ? 1 : 0);
         box.addView(sceneSpin);
+        box.addView(text(a, "Truck look (Drive scene)", 13));
+        Spinner truckSpin = new Spinner(a);
+        ArrayAdapter<String> tl = new ArrayAdapter<>(a, android.R.layout.simple_spinner_item, TRUCK_LOOKS);
+        tl.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        truckSpin.setAdapter(tl);
+        truckSpin.setSelection(prefs.getBoolean(CLASSIC, false) ? 1 : 0);
+        box.addView(truckSpin);
         box.addView(text(a, "Highway gauges (Drive scene)", 13));
         Spinner lookSpin = new Spinner(a);
         ArrayAdapter<String> la = new ArrayAdapter<>(a, android.R.layout.simple_spinner_item, GAUGE_LOOKS);
@@ -118,7 +126,7 @@ final class HoloSettingsDialog {
         lookSpin.setAdapter(la);
         lookSpin.setSelection(prefs.getBoolean(DASH_CAM, false) ? 1 : 0);
         box.addView(lookSpin);
-        box.addView(text(a, "Highway time of day", 13));
+        box.addView(text(a, "Highway time of day (new look)", 13));
         Spinner timeSpin = new Spinner(a);
         ArrayAdapter<String> ta = new ArrayAdapter<>(a, android.R.layout.simple_spinner_item, com.strickland.jeepdash.core.DayLight.CHOICES);
         ta.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -170,6 +178,7 @@ final class HoloSettingsDialog {
                     .putBoolean(CALM, calm.isChecked())
                     .putBoolean(TabletHealth.PREF_PROTECT, heat.isChecked())
                     .putBoolean(DRIVE, sceneSpin.getSelectedItemPosition() == 1)
+                    .putBoolean(CLASSIC, truckSpin.getSelectedItemPosition() == 1)
                     .putBoolean(DASH_CAM, lookSpin.getSelectedItemPosition() == 1)
                     .putBoolean(ROAD_DEMO, demo.isChecked())
                     .putInt(HIGHWAY_TIME, timeSpin.getSelectedItemPosition())
@@ -197,6 +206,7 @@ final class HoloSettingsDialog {
         quality.setOnItemSelectedListener(picked);
         sceneSpin.setOnItemSelectedListener(picked);
         lookSpin.setOnItemSelectedListener(picked);
+        truckSpin.setOnItemSelectedListener(picked);
         timeSpin.setOnItemSelectedListener(picked);
         for (CheckBox c : new CheckBox[]{effects, calm, heat, demo}) c.setOnCheckedChangeListener((b, on) -> save.run());
         mapGround.setOnCheckedChangeListener((b, on) -> {

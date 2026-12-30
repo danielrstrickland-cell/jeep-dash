@@ -93,8 +93,8 @@ final class MapGround {
         engine = e;
         scene = s;
         Trail.step("map ground: make");
-        solid = material("scene/scenery.filamat");
-        seeThrough = material("scene/scenery_blend.filamat");
+        solid = material("scene/scenery_classic.filamat");      // the plain scenery: no lamps are used here
+        seeThrough = material("scene/scenery_blend_classic.filamat");
         Bitmap one = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
         one.eraseColor(0xff000000);
         blank = texture(1, 1, false);
