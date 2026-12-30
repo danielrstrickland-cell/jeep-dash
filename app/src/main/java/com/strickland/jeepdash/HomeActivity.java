@@ -965,7 +965,10 @@ public class HomeActivity extends Activity implements ServiceConnection {
         next.setOnClickListener(v -> music.transport(1));
         c.right.setText("");
         final Bitmap[] shown = {null};
+        final List<View> extras = new ArrayList<>();
+        final String[] offered = {""};
         c.update = () -> {
+            musicExtras(ctl, extras, offered);
             if (!music.hasSession()) {
                 set(title, "Nothing playing");
                 set(artist, "Tap to open your music");
@@ -983,6 +986,35 @@ public class HomeActivity extends Activity implements ServiceConnection {
             Bitmap b = music.art();
             if (b != shown[0]) { art.setImageBitmap(b); shown[0] = b; }
         };
+    }
+
+    /**
+     * The music app's own buttons (shuffle, save, ...) at the ends of the controls row, as many as fit. Rebuilt
+     * only when what it offers changes.
+     */
+    private void musicExtras(LinearLayout ctl, List<View> added, String[] offered) {
+        List<android.media.session.PlaybackState.CustomAction> list = music.extras();
+        int room = (ctl.getWidth() - px(48 + 58 + 48)) / px(44);
+        int n = Math.max(0, Math.min(list.size(), room));
+        StringBuilder now = new StringBuilder();
+        for (int i = 0; i < n; i++) now.append(list.get(i).getAction()).append(list.get(i).getIcon()).append(';');
+        if (now.toString().equals(offered[0])) return;
+        offered[0] = now.toString();
+        for (View v : added) ctl.removeView(v);
+        added.clear();
+        for (int i = 0; i < n; i++) {
+            final int which = i;
+            ImageView b = new ImageView(this);
+            b.setImageDrawable(music.extraIcon(list.get(i)));
+            b.setColorFilter(ink.text);
+            b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            b.setPadding(px(10), px(10), px(10), px(10));
+            b.setContentDescription(list.get(i).getName());
+            b.setOnClickListener(v -> music.extra(which));
+            boolean left = i < (n + 1) / 2;
+            ctl.addView(b, left ? i : ctl.getChildCount(), new LinearLayout.LayoutParams(px(44), px(44)));
+            added.add(b);
+        }
     }
 
     private void refreshMusic() {

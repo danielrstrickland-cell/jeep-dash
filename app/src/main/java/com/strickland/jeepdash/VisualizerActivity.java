@@ -20,6 +20,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
 import com.strickland.jeepdash.core.LiveValues;
+import com.strickland.jeepdash.core.AlbumColors;
 import com.strickland.jeepdash.core.NowPlaying;
 import com.strickland.jeepdash.core.Spectrum;
 import com.strickland.jeepdash.theme.Theme;
@@ -103,8 +104,8 @@ public class VisualizerActivity extends Activity
         view.painter.trackPos = music::positionMs;
         view.painter.music = MusicSession.buttonOn(this);
         if (!view.painter.music) view.painter.musicOpen = false;
-        else {
-            music.start();
+        if (view.painter.music || MusicSession.hasAccess(this)) music.start();     // the Album colors need it too
+        if (view.painter.music) {
             if (!MusicSession.hasAccess(this)) view.post(() -> { if (!isFinishing() && !music.access()) MusicSession.promptAccess(this); });
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startMic();
@@ -311,15 +312,38 @@ public class VisualizerActivity extends Activity
         m.musicTitle = NowPlaying.titleLine(a, on, music.title(), music.artist(), 60);
         m.musicArtist = NowPlaying.artistLine(a, on, music.title(), music.artist(), 60);
         m.musicPlaying = music.playing();
+        m.musicExtras = music.extraIcons();
+        albumColors(a && on && music.playing() ? music.art() : null);
         String t = a && on ? music.title() : null, by = a && on ? music.artist() : null;
         view.painter.trackTitle = t == null ? null : by == null || by.isEmpty() ? t : by + " - " + t;
         view.invalidate();
+    }
+
+    private int coverSeen;
+
+    /** The cover's colours for the "Album" profile, worked out once per cover; no cover leaves the usual colours. */
+    private void albumColors(android.graphics.Bitmap art) {
+        if (art == null) {
+            coverSeen = 0;
+            view.painter.album = null;
+            return;
+        }
+        android.graphics.Bitmap small = android.graphics.Bitmap.createScaledBitmap(art, 48, 48, true);
+        if (small.getConfig() == android.graphics.Bitmap.Config.HARDWARE)
+            small = small.copy(android.graphics.Bitmap.Config.ARGB_8888, false);
+        int[] px = new int[48 * 48];
+        small.getPixels(px, 0, 48, 0, 0, 48, 48);
+        int seen = java.util.Arrays.hashCode(px);
+        if (seen == coverSeen) return;
+        coverSeen = seen;
+        view.painter.album = AlbumColors.pick(px);
     }
 
     @Override
     public void onMusic(String part) {
         if (music == null) return;
         if ("window".equals(part)) music.windowTap();
+        else if (part.startsWith("extra")) music.extra(part.charAt(5) - '0');
         else music.transport("prev".equals(part) ? -1 : "next".equals(part) ? 1 : 0);
     }
 

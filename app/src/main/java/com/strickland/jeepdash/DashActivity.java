@@ -1145,6 +1145,10 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
             case "music:play": music.transport(0); break;
             case "music:next": music.transport(1); break;
             case "music:window": music.windowTap(); break;
+            case "music:extra0": music.extra(0); break;
+            case "music:extra1": music.extra(1); break;
+            case "music:extra2": music.extra(2); break;
+            case "music:extra3": music.extra(3); break;
             case "heat": showTabletHeat(); break;
             case "codes": if (service != null) CodesDialog.show(this, service); break;
             case "swipe:next": case "swipe:prev": swipeLook(); break;
@@ -1376,6 +1380,7 @@ public class DashActivity extends Activity implements LinkService.Listener, Serv
         view.chrome.musicTitle = NowPlaying.titleLine(a, on, t, r, 60);
         view.chrome.musicArtist = NowPlaying.artistLine(a, on, t, r, 60);
         view.chrome.musicPlaying = music.playing();
+        view.chrome.musicExtras = music.extraIcons();
         view.invalidate();
     }
 

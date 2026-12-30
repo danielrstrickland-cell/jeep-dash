@@ -22,7 +22,9 @@ public final class VizPainter {
     public static final int[] COUNTS = {16, 24, 32, 48, 64, 96};    // how many bars are drawn
     /** By look number; number 2 (the boom meters) was taken out, see VizTune.CHOICES. */
     public static final String[] LOOKS = {"Blocks", "Smooth", "", "Bass ring", "Swirl", "Ferrofluid", "MilkDrop", "Road", "Lava lamp", "Mandelbrot", "Street racer", "Sub cam", "DEH display"};
-    public static final String[] COLORS = {"RPM", "Vice", "Factory", "XP", "Fire", "Ice", "Classic", "80s", "Roma"};
+    public static final String[] COLORS = {"RPM", "Vice", "Factory", "XP", "Fire", "Ice", "Classic", "80s", "Roma", "Album"};
+    /** The profile that takes its colours from the song's cover. */
+    public static final int ALBUM = 9;
     /** low, middle, high, accent. The first profile follows the engine instead. */
     private static final int[][] PROFILES = {
             null,
@@ -34,6 +36,7 @@ public final class VizPainter {
             {0xFF19C23A, 0xFFE8D21A, 0xFFFF2A1A, 0xFFFFFFFF},      // Classic stereo
             {0xFF19E05A, 0xFFFFB000, 0xFFFF2A1A, 0xFFFFE9A0},      // 80s: the digital dash's green, amber, red
             {0xFF7A0A12, 0xFFD3142B, 0xFFC9CED6, 0xFFFFFFFF},      // Roma: deep red, rosso, silver
+            null,                                                  // Album: see palette()
     };
     private static final Typeface BOLD = Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
     private static final float[] SWEEP_STOPS = {0f, 0.5f, 1f};
@@ -70,6 +73,9 @@ public final class VizPainter {
     public float vu, bass, beat;
     public Double rpm;                   // null when the Jeep is not connected
     public int look, color, shown = 32;
+    /** The playing song's cover colours, or null; and the profile Album falls back to without them. */
+    public int[] album;
+    public int under = 1;
     public String message;               // shown at the bottom (microphone not allowed yet)
     public final RectF slider = new RectF();
     public VizTune tune = new VizTune(); // per-look settings from the tune window
@@ -524,7 +530,8 @@ public final class VizPainter {
     }
 
     private void palette(float dt, float seconds) {
-        int[] p = PROFILES[color];
+        if (color != ALBUM) under = color;
+        int[] p = color != ALBUM ? PROFILES[color] : album != null ? album : PROFILES[under];
         if (p != null) {
             System.arraycopy(p, 0, pal, 0, 4);
             return;
@@ -755,7 +762,7 @@ public final class VizPainter {
             colorCells[i].set(cx, cy, cx + cw, cy + ch);
             fill(xpButtonFill);
             c.drawRoundRect(colorCells[i], 6 * u, 6 * u, paint);
-            int[] p = PROFILES[i];
+            int[] p = i != ALBUM ? PROFILES[i] : album != null ? album : PROFILES[under];
             float sw = (cw - 24 * u) / 3;
             for (int k = 0; k < 3; k++) {
                 fill(p == null ? hsv(200 - k * 90, 1, 0.9f) : p[k]);

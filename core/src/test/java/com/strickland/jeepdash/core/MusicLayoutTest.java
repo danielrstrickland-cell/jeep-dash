@@ -34,6 +34,15 @@ public class MusicLayoutTest {
         T.eq(null, m.hit(m.window.l - 20, m.window.t + 20), "outside: not the window's, goes to the dash");
     }
 
+    public static void theMusicAppsOwnButtonsGetASecondRow() {
+        MusicLayout m = MusicLayout.place(1280, 800, 1100, 760, 1140, 800, 3);
+        T.eq(3, m.extra.length, "one box each");
+        T.near(752, m.window.b, 0.01, "still just above the button");
+        T.ok(m.extra[0].t > m.play.b && m.extra[2].b < m.window.b && m.extra[0].r < m.extra[1].l, "a row below, inside");
+        T.eq("extra2", m.hit(m.extra[2].cx(), m.extra[2].cy()), "the third one");
+        T.eq(4, MusicLayout.place(1280, 800, 600, 760, 680, 800, 9).extra.length, "never more than four");
+    }
+
     public static void theButtonsSitInsideTheWindowInARow() {
         MusicLayout m = MusicLayout.place(1280, 800, 600, 760, 680, 800);
         T.ok(m.prev.r < m.play.l && m.play.r < m.next.l, "in order, apart");

@@ -7,6 +7,9 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.res.Resources;
+import android.graphics.drawable.Drawable;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
@@ -19,6 +22,8 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.view.KeyEvent;
 
+import com.strickland.jeepdash.core.DiagLog;
+import com.strickland.jeepdash.core.MusicLayout;
 import com.strickland.jeepdash.core.NowPlaying;
 
 import java.util.ArrayList;
@@ -198,7 +203,75 @@ final class MusicSession implements MediaSessionManager.OnActiveSessionsChangedL
         int i = NowPlaying.pick(playing, since);
         followed = i < 0 ? null : watched.get(i);
         followedState = followed == null ? null : followed.getPlaybackState();
+        logActions();
         onChange.run();
+    }
+
+    // ---- the music app's own buttons (Spotify: shuffle, save and whatever else it offers) ----
+
+    private final java.util.Map<String, Drawable> icons = new java.util.HashMap<>();
+    private String logged = "";
+
+    /** The followed app's custom actions whose icon can be loaded, at most MusicLayout.MAX_EXTRAS, in its order. */
+    List<PlaybackState.CustomAction> extras() {
+        List<PlaybackState.CustomAction> out = new ArrayList<>();
+        PlaybackState s = followedState;
+        if (followed == null || s == null) return out;
+        String pkg = followed.getPackageName();
+        for (PlaybackState.CustomAction a : s.getCustomActions()) {
+            if (out.size() < MusicLayout.MAX_EXTRAS && icon(pkg, a.getIcon()) != null) out.add(a);
+        }
+        return out;
+    }
+
+    /** The icons of extras(), the music app's own, ready to draw. */
+    Drawable[] extraIcons() {
+        List<PlaybackState.CustomAction> list = extras();
+        Drawable[] out = new Drawable[list.size()];
+        for (int i = 0; i < out.length; i++) out[i] = icon(followed.getPackageName(), list.get(i).getIcon());
+        return out;
+    }
+
+    Drawable extraIcon(PlaybackState.CustomAction a) {
+        return followed == null ? null : icon(followed.getPackageName(), a.getIcon());
+    }
+
+    private Drawable icon(String pkg, int id) {
+        String key = pkg + "/" + id;
+        if (!icons.containsKey(key)) {
+            Drawable d = null;
+            try {
+                Resources r = context.getPackageManager().getResourcesForApplication(pkg);
+                d = r.getDrawable(id, null).mutate();
+            } catch (PackageManager.NameNotFoundException | RuntimeException e) {
+                Diag.warn(DiagLog.GFX, "music button icon from " + pkg + ": " + e.getMessage());
+            }
+            icons.put(key, d);
+        }
+        return icons.get(key);
+    }
+
+    /** Presses the i-th of extras(). */
+    void extra(int i) {
+        List<PlaybackState.CustomAction> list = extras();
+        if (i < 0 || i >= list.size()) return;
+        try {
+            followed.getTransportControls().sendCustomAction(list.get(i), list.get(i).getExtras());
+        } catch (RuntimeException ignored) {
+            // the music app went away between the tap and now
+        }
+    }
+
+    /** Puts what the music app offers in the app's log, once per change, so it can be checked from a log. */
+    private void logActions() {
+        if (followed == null || followedState == null) return;
+        StringBuilder b = new StringBuilder("music buttons offered by ").append(followed.getPackageName()).append(':');
+        for (PlaybackState.CustomAction a : followedState.getCustomActions())
+            b.append(' ').append(a.getName()).append(" [").append(a.getAction()).append(']');
+        String s = b.toString();
+        if (s.equals(logged)) return;
+        logged = s;
+        Diag.info(DiagLog.GFX, s);
     }
 
     boolean access() { return access; }

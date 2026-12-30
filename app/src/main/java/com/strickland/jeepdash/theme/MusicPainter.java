@@ -88,6 +88,7 @@ public final class MusicPainter {
         button(c, m.prev, d, -1, false);
         button(c, m.play, d, 0, s.musicPlaying);
         button(c, m.next, d, 1, false);
+        for (int i = 0; i < m.extra.length && i < s.musicExtras.length; i++) extra(c, m.extra[i], d, s.musicExtras[i]);
     }
 
     private static void button(Canvas c, MusicLayout.Box b, Dress d, int kind, boolean playing) {
@@ -111,6 +112,22 @@ public final class MusicPainter {
             c.drawRect(Math.min(bar, bar + dir * 3), cy - s, Math.max(bar, bar + dir * 3), cy + s, FILL);
         }
         FILL.clearShadowLayer();
+    }
+
+    /** One of the music app's own buttons, with its own icon in the look's ink. */
+    private static void extra(Canvas c, MusicLayout.Box b, Dress d, android.graphics.drawable.Drawable icon) {
+        fill(d.button, null);
+        c.drawRoundRect(rect(b.l, b.t, b.r, b.b), 8, 8, FILL);
+        line(d.buttonEdge, 1.5f);
+        c.drawRoundRect(rect(b.l, b.t, b.r, b.b), 8, 8, LINE);
+        // drawn four times size and scaled down, so the whole-number bounds stay sharp in dp
+        c.save();
+        c.translate(b.cx() - 13, b.cy() - 13);
+        c.scale(0.25f, 0.25f);
+        icon.setTint(d.buttonInk);
+        icon.setBounds(0, 0, 104, 104);
+        icon.draw(c);
+        c.restore();
     }
 
     /** A triangle pointing right (or left) from its back edge at x. */

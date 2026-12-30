@@ -85,6 +85,7 @@ public final class TestMain {
             AutoStartTest.class,
             SpeedVolumeTest.class,
             MusicLayoutTest.class,
+            AlbumColorsTest.class,
             SpeedCorrectionTest.class,
             CarMotionTest.class,
             GravityTest.class,
