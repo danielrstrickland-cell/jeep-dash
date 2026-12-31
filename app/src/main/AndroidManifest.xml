@@ -72,6 +72,11 @@
             android:exported="false"
             android:label="Gauges" />
         <activity
+            android:name=".DriveWatchActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="Drive watch" />
+        <activity
             android:name=".AmbientActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
             android:exported="false"

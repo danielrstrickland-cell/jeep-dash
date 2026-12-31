@@ -141,6 +141,7 @@ public final class TestMain {
             SettingsTest.class,
             HomeGlassTest.class,
             ScenicTest.class,
+            DriveWatchTest.class,
             EngineComputerTest.class, RamCodesTest.class, TrimScaleTest.class        // last: it changes which computer the labels speak of
     };
 
