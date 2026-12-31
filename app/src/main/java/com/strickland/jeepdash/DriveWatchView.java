@@ -140,10 +140,9 @@ final class DriveWatchView extends View {
             if (none) text(c, "No reading", vx, cy + 12 * u, 34 * u, vw, ink.dim, false, Paint.Align.LEFT);
             else text(c, row.value, vx, cy + 19 * u, 58 * u, vw, ink.text, false, Paint.Align.LEFT);
             float bx0 = x0 + rw * 0.46f, bx1 = x0 + rw - 28 * u, bw = bx1 - bx0;
-            String detail = row.detail;
+            String detail = row.detail + (!none && !row.worst.isEmpty() ? "  ·  " + row.worst : "");
             int dc = l == Level.WARN ? ink.warn : l == Level.ALERT ? ink.bad : ink.dim;
             text(c, detail, bx0, y0 + rh * 0.33f, 20 * u, bw, dc, false, Paint.Align.LEFT);
-            if (!none && !row.worst.isEmpty()) text(c, row.worst, bx1, y0 + rh * 0.88f, 18 * u, bw * 0.3f, ink.dim, false, Paint.Align.RIGHT);
             drawBar(c, row, bx0, bx1, y0 + rh * 0.56f, u, none);
             double[] b = DriveWatch.band(row.id);
             float a = (float) (bx0 + (b[2] - b[0]) / (b[1] - b[0]) * bw), z = (float) (bx0 + (b[3] - b[0]) / (b[1] - b[0]) * bw);
