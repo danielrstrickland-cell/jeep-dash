@@ -248,6 +248,7 @@ public class CodesActivity extends GlassActivity {
         r.addView(HomeGlassUi.dot(this, !trans && (likely || waiting) ? ink.warn : ink.bad, 10));
         TextView c = HomeGlassUi.text(this, label(code), 20, ink.text, HomeGlassUi.REG);
         c.setPadding(px(16), 0, px(24), 0);
+        if (!narrow()) c.setMinWidth(px(250));                 // one column for the words, "(pending)" or not
         r.addView(c);
         r.addView(HomeGlassUi.text(this, describe(code), 16, ink.dim, HomeGlassUi.REG), lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         TextView tap = HomeGlassUi.text(this, trans ? "transmission, tap" : likely ? "likely here, tap" : "tap for details", 13, trans ? ink.bad : ink.faint, HomeGlassUi.REG);
