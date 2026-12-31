@@ -15,7 +15,7 @@ public final class HomeTiles {
     private HomeTiles() { }
 
     public static final String DASH = "dash", MAP = "map", VISUALIZER = "visualizer", SOUND = "sound", CENTER = "center", CODES = "codes",
-            TESTS = "tests", REPORTS = "reports", MAINT = "maint", MANUAL = "manual", LAB = "lab", LOGS = "logs", TUNE = "tune", SETTINGS = "settings";
+            TESTS = "tests", REPORTS = "reports", MAINT = "maint", MANUAL = "manual", LAB = "lab", LOGS = "logs", TUNE = "tune", SETTINGS = "settings", WATCH = "watch";
 
     public static final class Tile {
         public final String id, title, hint;
@@ -29,6 +29,7 @@ public final class HomeTiles {
             new Tile(MAP, "Map", "offline maps & GPS", 1),
             new Tile(VISUALIZER, "Visualizer", "music & light show", 2),
             new Tile(SOUND, "Sound", "EQ, DSP & stereo", 2),
+            new Tile(WATCH, "Drive watch", "trims, timing, temps", 4),
             new Tile(CENTER, "Center", "live data & system", 3),
             new Tile(CODES, "Codes", "trouble codes", 4),
             new Tile(TESTS, "Engine tools", "tests & tools", 5),
@@ -62,6 +63,7 @@ public final class HomeTiles {
                 case MAP: keep = mapAvailable || v == Vehicle.JEEP; break;
                 case SOUND: keep = v != Vehicle.SILVERADO; break;
                 case TESTS: keep = v == Vehicle.JEEP; break;
+                case WATCH: keep = v == Vehicle.JEEP; break;
                 case REPORTS: keep = v != Vehicle.SILVERADO; break;
                 case CODES: keep = true; break;
                 case LAB: keep = v == Vehicle.JEEP || v == Vehicle.PORSCHE; break;

@@ -89,6 +89,11 @@ final class HomeIcons {
                 q.cubicTo(14.5f, 17.5f, 18.5f, 17.5f, 21, 18.5f); q.lineTo(21, 5.5f); q.cubicTo(18.5f, 4.5f, 14.5f, 4.5f, 12, 6.5f);
                 c.drawPath(q, p);
                 break;
+            case HomeTiles.WATCH:                                  // pulse line in a ring
+                c.drawCircle(12, 12, 9, p);
+                q.moveTo(5, 12.5f); q.lineTo(9, 12.5f); q.lineTo(10.8f, 8); q.lineTo(13.4f, 16); q.lineTo(15, 12.5f); q.lineTo(19, 12.5f);
+                c.drawPath(q, p);
+                break;
             case HomeTiles.LAB:                                    // magnifier with a plus
                 c.drawCircle(10, 10, 6.5f, p);
                 c.drawLine(14.8f, 14.8f, 21, 21, p);
