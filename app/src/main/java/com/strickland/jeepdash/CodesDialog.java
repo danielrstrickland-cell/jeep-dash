@@ -136,11 +136,12 @@ final class CodesDialog {
         boolean any = list != null && !list.isEmpty();
         String text = any ? "Tap a code to look it up on Google." : CodeText.listing(list);
         if (cleared != null) text = SciCodes.say(cleared) + (any ? "\n\nStored now. " : "\n\n") + text;
+        if (!service.codesNote().isEmpty()) text += "\n\n" + service.codesNote();
         status.setText(text);
         showHistory();
         rows.clear();
         if (any) for (int raw : list) rows.add(CodeText.listing(java.util.Collections.singletonList(raw)));
         dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setEnabled(true);
-        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(any);
+        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(any && service.codesClearable());
     }
 }

@@ -103,19 +103,19 @@ public class EngineComputerTest {
         for (String f : r.car.sent) T.ok(!f.startsWith("61 04 00 02 2f") && !f.startsWith("61 04 00 01 2e") && !f.equals(Switches.FRAME), "not sent to the Ram: " + f);
     }
 
-    public static void codesClearsTestsAndScansAreRefusedOnTheRam() throws Exception {
+    public static void clearsTestsAndScansAreRefusedOnTheRam() throws Exception {
         PollRunnerTest.Rig r = rig("ram", EngineComputer.ZJ, "rpm");
-        T.eq(null, r.runner.readCodes(), "no codes rather than wrong ones, even as the first thing asked");
+        T.eq(new ArrayList<Integer>(), r.runner.readCodes(), "its own list, even as the first thing asked");
         T.eq(EngineComputer.RAM, r.runner.computer(), "told while reading codes");
         r.car.sent.clear();
         T.eq(SciCodes.Outcome.NOT_ANSWERING, r.runner.clearCodes().outcome, "no clear");
-        T.ok(SciCodes.say(SciCodes.Outcome.NOT_ANSWERING).contains("Ram") && SciCodes.listing(null).contains("Ram"), "and the screen says why");
+        T.ok(SciCodes.say(SciCodes.Outcome.NOT_ANSWERING).contains("Ram"), "and the screen says why");
         T.eq(null, r.runner.scanRead(0x0a), "no scan of its snapshot page");
         PollRunnerTest.Rig u = rig("ram", EngineComputer.ZJ, "rpm");     // a test asked for before anything was read
         ActuatorRun run = u.runner.runTest(ActuatorTests.all().get(0), true, () -> false, null);
         T.eq(EngineComputer.NOT_ON_RAM, run.reason(), "no test");
         for (PollRunnerTest.Rig x : new PollRunnerTest.Rig[]{r, u}) for (String f : x.car.sent)
-            T.ok(Protocols.allowed(Hex.bytes(f)) || Protocols.allowedFlashRead(Hex.bytes(f)), "nothing but reads went out: " + f);
+            T.ok(Protocols.allowed(Hex.bytes(f)) || Protocols.allowedFlashRead(Hex.bytes(f)) || RamCodes.allowed(Hex.bytes(f)), "nothing but reads went out: " + f);
     }
 
     public static void noAnswerToThePartNumberTakesTheLastOne() throws Exception {

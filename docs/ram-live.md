@@ -41,8 +41,8 @@ On the 5.9 every other frame is the same, in the same order (`EngineComputerTest
 ## Left blank on the Ram
 Engine load, time since start, closed-loop timer, fuel sender volts, knock sensor volts (no variable traced that means the same); injector ms (the variable is
 $44E at F3 85 86, but the length of one count is only inferred), so fuel flow, mpg and duty from it are blank too; fuel trim cell (F3 8d is numbered 0 to 21,
-another grid, and filing it would mix with the 5.9's learned trim map); misfire counts and the switch byte (2e, 2f, 1a 01 mean something else there); stored codes (another list and
-other numbers). Clearing codes, engine tests, engine tools, the value scan, the Lab and the sniff are refused on the Ram.
+another grid, and filing it would mix with the 5.9's learned trim map); misfire counts and the switch byte (2e, 2f, 1a 01 mean something else there). Stored and
+pending codes are read their own way, docs/ram-codes.md. Clearing codes, engine tests, engine tools, the value scan, the Lab and the sniff are refused on the Ram.
 
 ## Fuel trim scale: 0.26 % a count on both
 Both programs multiply fuel by 1 + count/384 and both convert to PID 06/07 with the same constant (0x5500; 5.9 at 13E44 and 1DE1E, Ram at 1D66E), which is 0.26 % a

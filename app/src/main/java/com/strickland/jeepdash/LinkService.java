@@ -509,7 +509,7 @@ public class LinkService extends Service {
         String k = keyOn.sample(values, t);
         if (k != null) note("-- " + k);
         if (keyOn.needsCodes() && codesJob == null) {
-            askCodes(new CodesJob(false, (codes, o) -> keyOn.codesRead(codes == null ? null : codes.size())));
+            askCodes(new CodesJob(false, (codes, o) -> keyOn.codesRead(codes == null ? null : com.strickland.jeepdash.core.RamCodes.storedCount(codes))));
         }
         if (log != null && codesJob == null && codePlan.want(t, values.get("rpm", t), values.get("speed", t))) {
             note("-- reading stored codes for this drive's code record (stopped)");
@@ -1635,6 +1635,15 @@ public class LinkService extends Service {
 
     /** Reads the stored codes between two live-data reads. The answer comes on the main thread. */
     public void readCodes(CodesListener l) { askCodes(new CodesJob(false, l)); }
+
+    /** What the last read of the codes could not get, or empty (see PollRunner.codesNote). */
+    public String codesNote() {
+        Object r = runner;
+        return jeep() && r instanceof PollRunner ? ((PollRunner) r).codesNote() : "";
+    }
+
+    /** False on the Ram computer: its codes can be read, clearing them stays off. */
+    public boolean codesClearable() { return !(jeep() && ramComputer()); }
 
     /** Clears the stored codes (the one thing the dash ever changes in the engine computer), then reads them back. */
     public void clearCodes(CodesListener l) { askCodes(new CodesJob(true, l)); }
