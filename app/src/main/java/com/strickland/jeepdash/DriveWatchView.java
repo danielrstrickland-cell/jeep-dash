@@ -143,18 +143,18 @@ final class DriveWatchView extends View {
             String detail = row.detail + (!none && !row.worst.isEmpty() ? "  ·  " + row.worst : "");
             int dc = l == Level.WARN ? ink.warn : l == Level.ALERT ? ink.bad : ink.dim;
             text(c, detail, bx0, y0 + rh * 0.33f, 20 * u, bw, dc, false, Paint.Align.LEFT);
-            drawBar(c, row, bx0, bx1, y0 + rh * 0.56f, u, none);
-            double[] b = DriveWatch.band(row.id);
+            drawBar(c, row, bx0, bx1, y0 + rh * 0.52f, u, none);
+            double[] b = row.band;
             float a = (float) (bx0 + (b[2] - b[0]) / (b[1] - b[0]) * bw), z = (float) (bx0 + (b[3] - b[0]) / (b[1] - b[0]) * bw);
-            float ny = y0 + rh * 0.88f;
-            text(c, num(row.id, b[2]), a, ny, 18 * u, 80 * u, ink.faint, false, Paint.Align.CENTER);
-            text(c, num(row.id, b[3]), z, ny, 18 * u, 80 * u, ink.faint, false, Paint.Align.CENTER);
+            float ny = y0 + rh * 0.91f;
+            if (b[2] > b[0]) text(c, num(row.id, b[2]), a, ny, 22 * u, 90 * u, ink.dim, true, Paint.Align.CENTER);
+            if (b[3] < b[1]) text(c, num(row.id, b[3]), z, ny, 22 * u, 90 * u, ink.dim, true, Paint.Align.CENTER);
         }
         if (live) text(c, footer, w / 2, h - pad + 4 * u, 20 * u, w - 2 * pad, ink.faint, false, Paint.Align.CENTER);
     }
 
     private void drawBar(Canvas c, DriveWatch.Row row, float x0, float x1, float y, float u, boolean none) {
-        double[] b = DriveWatch.band(row.id);
+        double[] b = row.band;
         float bw = x1 - x0, th = 14 * u;
         p.setStyle(Paint.Style.FILL);
         p.setColor(ink.chip);

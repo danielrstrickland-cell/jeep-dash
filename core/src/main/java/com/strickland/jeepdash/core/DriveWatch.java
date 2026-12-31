@@ -53,7 +53,9 @@ public final class DriveWatch {
         public String worst = "";
         /** The reading as a number for the range bar (trim: short plus long), or null with no reading. */
         public Double number;
-        Row(String id, String label) { this.id = id; this.label = label; }
+        /** The green zone of the range bar: {axis low, axis high, ok low, ok high}. A reading inside it has no warning; the dot and the bar always agree. */
+        public double[] band;
+        Row(String id, String label) { this.id = id; this.label = label; this.band = band(id, null, false); }
     }
 
     private final Row[] rows = new Row[ROWS.length];
@@ -84,6 +86,8 @@ public final class DriveWatch {
     /** A verdict before holding: the level, the words, and how far past the limit (for the worst-seen line). */
     private static final class V {
         final Level level; final String detail, value; final double score;
+        boolean notJudged;
+        V nj() { notJudged = true; return this; }
         V(Level level, String value, String detail, double score) { this.level = level; this.value = value; this.detail = detail; this.score = score; }
     }
 
@@ -114,7 +118,7 @@ public final class DriveWatch {
             Row r = rows[i];
             V x = v[i];
             if (x.level == Level.NO_DATA) {
-                r.level = Level.NO_DATA; r.value = "No reading"; r.detail = x.detail; r.number = null; breachSince[i] = -1;
+                r.level = Level.NO_DATA; r.value = "No reading"; r.detail = x.detail; r.number = null; r.band = band(r.id, s, stopped); breachSince[i] = -1;
                 continue;
             }
             Level shown = Level.OK;
@@ -133,7 +137,8 @@ public final class DriveWatch {
                 breachSince[i] = -1;
             }
             r.value = x.value;
-            r.number = number(i, s);
+            r.number = x.notJudged ? null : number(i, s);
+            r.band = band(r.id, s, stopped);
             if (shown == Level.OK && lastShown[i] >= 0 && nowMs - lastShown[i] < LATCH_MS) {
                 r.level = shownLevel[i]; r.detail = shownDetail[i];      // stays up a few seconds so a glance still catches it
             } else {
@@ -160,15 +165,18 @@ public final class DriveWatch {
         }
     }
 
-    /** The range bar of a row: {axis low, axis high, normal low, normal high}, from the 5.9 logs (trans: the logged 144 to 174 F). */
-    public static double[] band(String id) {
+    /**
+     * The green zone of a row's bar: {axis low, axis high, ok low, ok high}, the warning limits as they stand now (they follow the load
+     * and whether the Jeep is stopped). A reading inside it has no warning. {@code s} may be null (before any reading).
+     */
+    static double[] band(String id, Snapshot s, boolean stopped) {
         switch (id) {
-            case TRIM: return new double[]{-30, 30, -26, 10};
-            case SPARK: return new double[]{0, 42, 0, 34};
-            case COOLANT: return new double[]{140, 240, 181, 207};
-            case TRANS: return new double[]{100, 260, 144, 174};
-            case IDLE: return new double[]{400, 1100, 663, 740};
-            default: return new double[]{11, 16, 13.2, 14.1};
+            case TRIM: return new double[]{-40, 30, TRIM_RICH_WARN, stopped ? TRIM_IDLE_WARN : TRIM_MOVING_WARN};
+            case SPARK: return new double[]{0, 42, 0, s != null && s.mapKpa != null && s.mapKpa >= LOAD_KPA ? SPARK_WARN : 42};
+            case COOLANT: return new double[]{140, 240, 140, COOLANT_WARN_F};
+            case TRANS: return new double[]{100, 260, 100, TRANS_WARN_F};
+            case IDLE: return new double[]{400, 1100, IDLE_LOW_WARN, IDLE_HIGH_WARN};
+            default: return new double[]{11, 16, VOLTS_LOW_WARN, VOLTS_HIGH_WARN};
         }
     }
 
@@ -179,7 +187,7 @@ public final class DriveWatch {
         double t = s.stft + s.ltft;
         String val = sgn(t) + " %";
         String parts = "short " + sgn(s.stft) + ", long " + sgn(s.ltft);
-        if (!warm) return new V(Level.OK, val, "judged once warm · " + parts, 0);
+        if (!warm) return new V(Level.OK, val, "judged once warm · " + parts, 0).nj();
         boolean idleNow = stopped;
         double w = idleNow ? TRIM_IDLE_WARN : TRIM_MOVING_WARN, a = idleNow ? TRIM_IDLE_ALERT : TRIM_MOVING_ALERT;
         if (t > a) return new V(Level.ALERT, val, "lean: computer adding " + f0(t) + " % fuel · " + parts, t);
@@ -191,12 +199,12 @@ public final class DriveWatch {
     private static V spark(Snapshot s) {
         if (s.spark == null) return nodata("timing not arriving");
         String val = f0(s.spark) + "°";
-        if (s.mapKpa == null) return new V(Level.OK, val, "load not arriving, not judged", 0);
+        if (s.mapKpa == null) return new V(Level.OK, val, "load not arriving, not judged", 0).nj();
         if (s.mapKpa >= LOAD_KPA) {
             if (s.spark > SPARK_ALERT) return new V(Level.ALERT, val, "timing high for this load (" + f0(s.mapKpa) + " kPa)", s.spark);
             if (s.spark > SPARK_WARN) return new V(Level.WARN, val, "timing high for this load (" + f0(s.mapKpa) + " kPa)", s.spark);
         }
-        return new V(Level.OK, val, f0(s.mapKpa) + " kPa", 0);
+        return new V(Level.OK, val, f0(s.mapKpa) + " kPa · checked at 85 kPa and up", 0);
     }
 
     private static V coolant(Snapshot s) {
@@ -204,7 +212,7 @@ public final class DriveWatch {
         String val = f0(s.coolant) + " °F";
         if (s.coolant >= COOLANT_ALERT_F) return new V(Level.ALERT, val, "overheating", s.coolant);
         if (s.coolant >= COOLANT_WARN_F) return new V(Level.WARN, val, "hotter than the 5.9 ever ran (top 207)", s.coolant);
-        return new V(Level.OK, val, s.coolant < WARM_F ? "warming up" : "normal 181 to 207", 0);
+        return new V(Level.OK, val, s.coolant < WARM_F ? "warming up" : "5.9 logs: 181 to 207", 0);
     }
 
     private static V trans(Snapshot s) {
@@ -219,9 +227,9 @@ public final class DriveWatch {
         if (s.rpm == null) return nodata("rpm not arriving");
         String val = f0(s.rpm) + " rpm";
         if (s.speed == null) return nodata("speed not arriving, idle not judged");
-        if (s.speed >= 1) return new V(Level.OK, "Driving", "judged when stopped", 0);
-        if (!stopped || !warm) return new V(Level.OK, val, stopped ? "judged once warm" : "judged when stopped", 0);
-        if (s.throttle != null && s.throttle >= IDLE_THROTTLE) return new V(Level.OK, val, "foot on the pedal", 0);
+        if (s.speed >= 1) return new V(Level.OK, "Driving", "judged when stopped", 0).nj();
+        if (!stopped || !warm) return new V(Level.OK, val, stopped ? "judged once warm" : "judged when stopped", 0).nj();
+        if (s.throttle != null && s.throttle >= IDLE_THROTTLE) return new V(Level.OK, val, "foot on the pedal", 0).nj();
         if (s.rpm < IDLE_LOW_ALERT) return new V(Level.ALERT, val, "idle very low, near stalling", 1000 - s.rpm);
         if (s.rpm < IDLE_LOW_WARN) return new V(Level.WARN, val, "idle low (5.9: 663 to 740)", 1000 - s.rpm);
         if (s.rpm > IDLE_HIGH_WARN) return new V(Level.WARN, val, "idle high (5.9: 663 to 740)", s.rpm);
