@@ -34,6 +34,10 @@ public class PollRunnerTest {
         String part;                      // answers the part number check: "zj", "ram", "other"; null = silent
         final java.util.Map<Integer, Integer> f3 = new java.util.HashMap<>();   // the Ram computer's live page
 
+        final java.util.Map<Integer, Integer> ram = new java.util.HashMap<>();  // the Ram computer's memory, bank 0F; -1 = no answer
+        String pending = "33 fe fe 2f";                                         // the Ram's pending codes; null = no answer
+        boolean plainShape;                                                     // answers 26 as the program sends it, else as the dongle showed it
+
         /** What a flash byte of the part number reads on each computer. */
         private int flash(int addr) {
             if ("zj".equals(part)) return addr == 0x2741 ? 0x15 : addr == 0x2742 ? 0x19 : addr == 0x1002 ? 0x00 : 0x06;
@@ -78,6 +82,14 @@ public class PollRunnerTest {
                 data(seq, String.format("%02x %02x %02x %02x %02x", hi, hi, lo, lo, flash(hi << 8 | lo)));
                 return;
             }
+            if ("ram".equals(part) && hex.startsWith("61 04 00 04 26 0f ")) {
+                int hi = inner[6] & 0xff, lo = inner[7] & 0xff, v = ram.getOrDefault(hi << 8 | lo, 0);
+                if (v < 0) reply(seq, "01 ff ff");
+                else data(seq, plainShape ? String.format("26 0f %02x %02x %02x", hi, lo, v) : String.format("%02x %02x %02x %02x %02x", hi, hi, lo, lo, v));
+                return;
+            }
+            if ("ram".equals(part) && hex.equals("61 04 00 01 33 01")) { if (pending == null) reply(seq, "01 ff ff"); else data(seq, pending); return; }
+            if ("ram".equals(part) && hex.equals(SciCodes.READ)) { data(seq, "10 fd fe 0b"); return; }     // codes or not
             if (hex.startsWith("61 04 00 02 f3 ")) { data(seq, String.format("%02x %02x", inner[5] & 0xff, f3.getOrDefault(inner[5] & 0xff, 0))); return; }
             if (hex.startsWith("61 04 00 03 f3 ")) {
                 data(seq, String.format("%02x %02x %02x", f3.getOrDefault(inner[5] & 0xff, 0), inner[6] & 0xff, f3.getOrDefault(inner[6] & 0xff, 0)));

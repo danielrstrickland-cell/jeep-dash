@@ -509,10 +509,29 @@ public final class PollRunner implements Poller {
         onJeepLine("to read codes");
         normalWait();                               // codes are read and cleared exactly as captured
         setup(Protocols.SCI_SLOW);
-        if (onRam()) return null;      // its code list is laid out differently: no codes rather than wrong ones
+        codesNote = "";
+        if (onRam()) return readRamCodes();
         byte[] list = exchange(Hex.bytes(SciCodes.READ), true, setupMs).data;
         while (list != null && identify) tellComputer();
-        return onRam() ? null : SciCodes.parse(list);
+        if (onRam()) return readRamCodes();
+        if (SciCodes.emptyShell(list)) codesNote = "It answered the way the Ram computer does. If that is the one in the Jeep, pick Ram 5.9 in Settings, Car and connection, then read again.";
+        return SciCodes.parse(list);
+    }
+
+    private volatile String codesNote = "";
+
+    /** What the last read of the codes could not get (the Ram computer's pending codes), or empty. */
+    public String codesNote() { return codesNote; }
+
+    /** The Ram computer's stored and pending codes ({@link RamCodes}), at the slow speed the line is in. Reads only. */
+    private List<Integer> readRamCodes() throws IOException {
+        note("-- stored and pending codes of the Ram computer (reads only)");
+        RamCodes.Read r = RamCodes.read(frame -> {
+            if (!RamCodes.allowed(frame)) throw new IllegalStateException("not a code read: " + Hex.str(frame));
+            return transact(frame, true, setupMs).data;
+        });
+        codesNote = r.note;
+        return r.codes;
     }
 
     /**
@@ -625,7 +644,7 @@ public final class PollRunner implements Poller {
     public synchronized SciCodes.Cleared clearCodes() throws IOException {
         List<Integer> before = readCodes();                 // also puts the dongle on the Jeep line
         if (before == null) return new SciCodes.Cleared(SciCodes.Outcome.NOT_ANSWERING, null);
-        if (onRam()) return new SciCodes.Cleared(SciCodes.Outcome.NOT_ANSWERING, null);      // readCodes says so already; never a clear there
+        if (onRam()) return new SciCodes.Cleared(SciCodes.Outcome.NOT_ANSWERING, before);      // never a clear there
         exchange(Hex.bytes(Protocols.SCI_FAST), false, ackMs);
         Double turning = ask("rpm");
         if (turning == null) return new SciCodes.Cleared(SciCodes.Outcome.NOT_ANSWERING, before);

@@ -142,7 +142,7 @@ public final class TestMain {
             HomeGlassTest.class,
             ScenicTest.class,
             DriveWatchTest.class,
-            EngineComputerTest.class, TrimScaleTest.class        // last: it changes which computer the labels speak of
+            EngineComputerTest.class, RamCodesTest.class, TrimScaleTest.class        // last: it changes which computer the labels speak of
     };
 
     public static void main(String[] args) {

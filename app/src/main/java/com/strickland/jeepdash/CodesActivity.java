@@ -13,6 +13,7 @@ import com.strickland.jeepdash.core.CodeDrives;
 import com.strickland.jeepdash.core.CodeHistory;
 import com.strickland.jeepdash.core.CodeSnapshots;
 import com.strickland.jeepdash.core.CodeText;
+import com.strickland.jeepdash.core.RamCodes;
 import com.strickland.jeepdash.core.SciCodes;
 import com.strickland.jeepdash.core.Vehicle;
 
@@ -102,10 +103,15 @@ public class CodesActivity extends GlassActivity {
         boolean any = list != null && !list.isEmpty();
         String text = list == null ? CodeText.listing(null) : any ? "" : CodeText.listing(list);
         if (cleared != null) text = SciCodes.say(cleared) + (text.isEmpty() ? "" : "  " + text);
+        String missing = service == null ? "" : service.codesNote();
+        if (!missing.isEmpty()) text = text.isEmpty() ? missing : text + "  " + missing;
         note = text;
         if (!hasSelection || (selected >= 0 && !known(selected))) { selected = any ? list.get(0) : firstHistory(); hasSelection = selected >= 0; }
         rebuild();
     }
+
+    /** Stored codes on the list, without the Ram computer's pending ones. */
+    private int storedCount() { return jeep ? RamCodes.storedCount(stored) : stored.size(); }
 
     private boolean known(int code) {
         if (stored != null && stored.contains(code)) return true;
@@ -179,10 +185,18 @@ public class CodesActivity extends GlassActivity {
         LinearLayout left = new LinearLayout(this);
         left.setOrientation(LinearLayout.VERTICAL);
         left.addView(caps("Stored now"));
-        String big = stored == null ? "—" : stored.isEmpty() ? "No codes" : stored.size() + (stored.size() == 1 ? " code" : " codes");
+        int count = stored == null ? 0 : storedCount(), waiting = stored == null ? 0 : stored.size() - count;
+        String big = stored == null ? "—" : count == 0 ? "No codes" : count + (count == 1 ? " code" : " codes");
         TextView n = HomeGlassUi.text(this, big, narrow ? 40 : 56, ink.text, HomeGlassUi.THIN);
         n.setPadding(0, px(12), 0, 0);
         left.addView(n);
+        if (waiting > 0) {
+            TextView w = HomeGlassUi.text(this, waiting + " pending: seen, but not stored yet", 13, ink.warn, HomeGlassUi.REG);
+            w.setSingleLine(false);
+            if (!narrow) w.setMaxWidth(px(260));
+            w.setPadding(0, px(8), 0, 0);
+            left.addView(w);
+        }
         if (!note.isEmpty()) {
             TextView t = HomeGlassUi.text(this, note, 13, ink.dim, HomeGlassUi.REG);
             t.setSingleLine(false);
@@ -207,7 +221,7 @@ public class CodesActivity extends GlassActivity {
         read.setOnClickListener(v -> read());
         TextView clear = pill("Clear", DANGER);
         clear.setOnClickListener(v -> clear());
-        if (porsche) clear.setVisibility(View.GONE);       // reading is on for the Cayenne; clearing its codes stays off until Dan says go
+        if (porsche || (service != null && !service.codesClearable())) clear.setVisibility(View.GONE);       // reading is on for the Cayenne; clearing its codes stays off until Dan says go
         read.setAlpha(busy ? 0.5f : 1f);
         clear.setAlpha(busy || !any ? 0.5f : 1f);
         btns.addView(read, narrow ? new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1) : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -230,12 +244,13 @@ public class CodesActivity extends GlassActivity {
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
         box(r, 16, 12);
-        r.addView(HomeGlassUi.dot(this, ink.bad, 10));
+        boolean trans = jeep && RamCodes.trans(code), likely = jeep && RamCodes.likely(code), waiting = jeep && RamCodes.pending(code);
+        r.addView(HomeGlassUi.dot(this, !trans && (likely || waiting) ? ink.warn : ink.bad, 10));
         TextView c = HomeGlassUi.text(this, label(code), 20, ink.text, HomeGlassUi.REG);
         c.setPadding(px(16), 0, px(24), 0);
         r.addView(c);
         r.addView(HomeGlassUi.text(this, describe(code), 16, ink.dim, HomeGlassUi.REG), lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView tap = HomeGlassUi.text(this, "tap for details", 13, ink.faint, HomeGlassUi.REG);
+        TextView tap = HomeGlassUi.text(this, trans ? "transmission, tap" : likely ? "likely here, tap" : "tap for details", 13, trans ? ink.bad : ink.faint, HomeGlassUi.REG);
         tap.setPadding(px(12), 0, 0, 0);
         r.addView(tap);
         r.setOnClickListener(v -> select(code));
@@ -316,18 +331,25 @@ public class CodesActivity extends GlassActivity {
             p.addView(t);
             return p;
         }
-        p.addView(caps(label(selected) + (e != null ? " · last seen " + when(e.lastMs) : nowStored ? " · stored now" : "")));
+        p.addView(caps(label(selected) + (e != null ? " · last seen " + when(e.lastMs) : nowStored ? jeep && RamCodes.pending(selected) ? " · pending now" : " · stored now" : "")));
         TextView d = HomeGlassUi.text(this, describe(selected), 20, ink.text, HomeGlassUi.REG);
         d.setSingleLine(false);
         d.setPadding(0, px(12), 0, px(16));
         p.addView(d);
+        String why = jeep ? RamCodes.note(selected) : "";
+        if (!why.isEmpty()) {
+            TextView w = HomeGlassUi.text(this, why, 15, RamCodes.trans(selected) ? ink.bad : ink.dim, HomeGlassUi.REG);
+            w.setSingleLine(false);
+            w.setPadding(0, 0, 0, px(16));
+            p.addView(w);
+        }
         LinearLayout figs = new LinearLayout(this);
         if (e != null) {
             figs.addView(fig("First seen", when(e.firstMs)));
             figs.addView(fig("Last seen", when(e.lastMs)));
             figs.addView(fig("Seen in", e.reads + (e.reads == 1 ? " read" : " reads")));
         }
-        if (nowStored) figs.addView(fig("Now", "Stored"));
+        if (nowStored) figs.addView(fig("Now", jeep && RamCodes.pending(selected) ? "Pending" : "Stored"));
         if (figs.getChildCount() > 0) p.addView(figs);
         if (jeep) addDriveLink(p);
         if (jeep) addSnapshot(p);

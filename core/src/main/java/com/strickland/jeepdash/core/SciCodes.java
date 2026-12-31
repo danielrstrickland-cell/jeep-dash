@@ -52,7 +52,8 @@ public final class SciCodes {
 
         /** The P number when it is known for certain, otherwise the Chrysler number. */
         public String label() {
-            return pcode != null ? pcode : String.format(Locale.US, "Chrysler code %02X", raw);
+            if (RamCodes.pending(raw)) return pcode + " (pending)";
+            return pcode != null ? pcode : String.format(Locale.US, "Chrysler code %02X", raw & 0xff);
         }
     }
 
@@ -71,9 +72,14 @@ public final class SciCodes {
         for (int cyl = 5; cyl <= 8; cyl++) PCODES.put(0xae + cyl - 5, "P030" + cyl);
     }
 
+    /** What the Ram computer answers to {@link #READ} whether it has codes or not (docs/ram-codes.md); the 5.9 never sends it. */
+    static boolean emptyShell(byte[] reply) {
+        return reply != null && reply.length == 4 && (reply[0] & 0xff) == LIST && (reply[1] & 0xff) == NOT_A_CODE && (reply[2] & 0xff) == END;
+    }
+
     /** The codes in a reply to {@link #READ}, in the order sent; null when the reply is not a sound list. */
     public static List<Integer> parse(byte[] reply) {
-        if (reply == null || reply.length < 3 || (reply[0] & 0xff) != LIST) return null;
+        if (reply == null || reply.length < 3 || (reply[0] & 0xff) != LIST || emptyShell(reply)) return null;
         int last = reply.length - 1, sum = 0;
         for (int i = 0; i < last; i++) sum += reply[i] & 0xff;
         if ((sum & 0xff) != (reply[last] & 0xff) || (reply[last - 1] & 0xff) != END) return null;
@@ -86,6 +92,7 @@ public final class SciCodes {
     }
 
     public static Code describe(int raw) {
+        if (RamCodes.is(raw)) return RamCodes.describe(raw);
         String name = NAMES.get(raw & 0xff);
         return new Code(raw & 0xff, PCODES.get(raw & 0xff), name != null ? name : "Not in the dash's list yet");
     }
@@ -95,6 +102,7 @@ public final class SciCodes {
 
     /** Words to search the web with for one code: its name, or its Chrysler number when the list has no name. */
     public static String searchQuery(int raw) {
+        if (RamCodes.is(raw)) return RamCodes.searchQuery(raw);
         String name = NAMES.get(raw & 0xff);
         if (name == null)
             return String.format(Locale.US, "Chrysler engine computer fault code %02X hex %s", raw & 0xff, VEHICLE);
@@ -113,7 +121,7 @@ public final class SciCodes {
 
     /** The list as the Codes screen shows it: one line per code, or a sentence when there is nothing to list. */
     public static String listing(List<Integer> codes) {
-        if (codes == null) return EngineComputer.ram() ? EngineComputer.NOT_ON_RAM : "The engine computer did not answer. Turn the key on and try again.";
+        if (codes == null) return "The engine computer did not answer. Turn the key on and try again.";
         if (codes.isEmpty()) return "No stored codes.";
         StringBuilder sb = new StringBuilder();
         for (int raw : codes) {
@@ -129,7 +137,7 @@ public final class SciCodes {
         switch (o) {
             case CLEARED: return "Codes cleared. The engine computer confirmed it.";
             case ENGINE_RUNNING: return "Nothing was cleared: the engine is running. Stop the engine, leave the key on and try again.";
-            case NOT_ANSWERING: return EngineComputer.ram() ? "Nothing was cleared. " + EngineComputer.NOT_ON_RAM : "Nothing was cleared: the engine computer did not answer. Turn the key on and try again.";
+            case NOT_ANSWERING: return EngineComputer.ram() ? "Nothing was cleared: the dash does not clear codes on the Ram computer yet." : "Nothing was cleared: the engine computer did not answer. Turn the key on and try again.";
             case DENIED: return "The engine computer refused to clear the codes. Stop the engine, leave the key on and try again.";
             default: return "The engine computer did not confirm the clear. Read the codes again to see what is stored.";
         }
