@@ -140,7 +140,7 @@ public final class DriveWatch {
                 r.level = shown; r.detail = x.detail;
             }
             if (r.level.ordinal() > worst.ordinal()) worst = r.level;
-            if (r.level == worst && first == null && (r.level == Level.WARN || r.level == Level.ALERT)) first = r.label + ": " + r.detail;
+            if (r.level == worst && first == null && (r.level == Level.WARN || r.level == Level.ALERT)) first = r.label + ": " + r.detail.split(" · ")[0];
         }
         overall = worst;
         banner = worst == Level.OK ? "In range" : first;
@@ -155,7 +155,7 @@ public final class DriveWatch {
             case 1: return s.spark;
             case 2: return s.coolant;
             case 3: return s.trans;
-            case 4: return s.rpm;
+            case 4: return s.speed != null && s.speed < 1 ? s.rpm : null;
             default: return s.volts;
         }
     }
@@ -219,6 +219,7 @@ public final class DriveWatch {
         if (s.rpm == null) return nodata("rpm not arriving");
         String val = f0(s.rpm) + " rpm";
         if (s.speed == null) return nodata("speed not arriving, idle not judged");
+        if (s.speed >= 1) return new V(Level.OK, "Driving", "judged when stopped", 0);
         if (!stopped || !warm) return new V(Level.OK, val, stopped ? "judged once warm" : "judged when stopped", 0);
         if (s.throttle != null && s.throttle >= IDLE_THROTTLE) return new V(Level.OK, val, "foot on the pedal", 0);
         if (s.rpm < IDLE_LOW_ALERT) return new V(Level.ALERT, val, "idle very low, near stalling", 1000 - s.rpm);

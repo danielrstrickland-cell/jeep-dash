@@ -75,5 +75,6 @@ public final class DriveWatchTest {
         DriveWatch w2 = new DriveWatch();
         run(w2, s, 0, 4000);
         T.eq(DriveWatch.Level.OK, w2.row("idle").level, "moving, not judged");
+        T.eq("Driving", w2.row("idle").value, "moving value");
     }
 }
